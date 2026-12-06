@@ -9,8 +9,11 @@ novels. Main job: resume reading fast, then find the next book.
 
 ## What V1 does
 
-- Login with a server address and a per-device token. Nothing is
-  hardcoded. The token is stored encrypted with an Android Keystore key.
+- Login with an ID and password plus a server address (1.2.0), or with a
+  per-device token as a fallback ("Use token instead"). Nothing is
+  hardcoded. The address field shows a hint only. The password is sent
+  to the server only and is never stored. The server returns a device
+  token, stored encrypted with an Android Keystore key.
 - Home rows: Continue reading, Recently updated, Recommended by genre,
   Random picks. Cache first, then the server answer. Big row arrows and
   swipe. Pull to refresh.
@@ -100,6 +103,8 @@ Unknown fields are ignored. Most fields may be missing or null.
   `PUT /api/books/{id}/follow` takes `{"follow": true|false}`.
 - `GET /api/updates?since=<unix seconds>` returns `{since, generated_at,
   count, items}` of cards for followed books with new chapters.
+- `POST /api/auth/login` takes `{username, password, device_name}` and
+  returns `{token, username}`. A bad ID or password is a generic 401.
 - Auth is `Authorization: Bearer <token>` on every other call. Public reads work
   without a token; writes and personal reads need one. A bad token is 401
   even on public reads.

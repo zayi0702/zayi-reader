@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.2.0 — 2026-12-07
+
+Sign in with an ID and password.
+
+- The login screen now asks for an ID and password first, with the
+  server address below. The address field shows a hint only. No
+  server address is hardcoded.
+- The password has a show and hide button. It is sent to your
+  server only and is never stored on the device. The server
+  returns a device token, stored encrypted like before.
+- A wrong ID or password gives one plain message. A network
+  failure gives a different message.
+- "Use token instead" keeps the old token login as a fallback.
+- Settings shows the signed-in ID and server. Sign out clears
+  the token. Token logins work as before.
+- Also includes every 1.1.1 audit fix below. The two lines were
+  built apart and are merged in this release.
+
 ## 1.1.1 — 2026-12-07
 
 Fixes from a full end-user UX audit on the Realme test phone.

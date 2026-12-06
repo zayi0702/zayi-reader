@@ -267,3 +267,30 @@ data class UpdatesDto(
     @SerialName("items") val updates: List<UpdateItemDto> = emptyList(),
     @Serializable(with = FlexibleLong::class) val count: Long = 0,
 )
+
+/**
+ * ID and password login (1.2.0). Wire: POST /api/auth/login with
+ * {username, password, device_name}. The password lives only in this
+ * request object in memory. It is never stored and never logged.
+ * Do not add a toString that prints it: the data class default is a
+ * risk, so toString is overridden to hide the password.
+ */
+@Serializable
+data class LoginRequestDto(
+    val username: String,
+    val password: String,
+    val deviceName: String,
+) {
+    override fun toString(): String =
+        "LoginRequestDto(username=$username, password=<hidden>, deviceName=$deviceName)"
+}
+
+/** 200 reply: {token, username}. The token is stored like a token login. */
+@Serializable
+data class LoginReplyDto(
+    val token: String = "",
+    val username: String = "",
+) {
+    override fun toString(): String =
+        "LoginReplyDto(token=<hidden>, username=$username)"
+}

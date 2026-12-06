@@ -4,6 +4,8 @@ import id.zayi.reader.data.FontStore
 import id.zayi.reader.data.formatRemaining
 import id.zayi.reader.data.isDaytime
 import id.zayi.reader.data.api.HomeDto
+import id.zayi.reader.data.api.LoginReplyDto
+import id.zayi.reader.data.api.LoginRequestDto
 import id.zayi.reader.reader.ReadiumGateway
 import id.zayi.reader.data.sync.UpdateChecker
 import id.zayi.reader.ui.common.formatChapterLabel
@@ -131,6 +133,20 @@ class CoreLogicTest {
     }
 
 
+    @Test
+    fun loginWireShapeIsSnakeCaseAndHidesPassword() {
+        val req = LoginRequestDto("fake-id", "fake-pass", "Fake Phone")
+        val wire = TestJson.encodeToString(req)
+        assertTrue(wire.contains("\"username\":\"fake-id\""))
+        assertTrue(wire.contains("\"device_name\":\"Fake Phone\""))
+        // The password must never leak through a log line.
+        assertFalse(req.toString().contains("fake-pass"))
+        val reply = TestJson.decodeFromString<LoginReplyDto>(
+            "{\"token\":\"fake-token\",\"username\":\"fake-id\",\"extra\":1}")
+        assertEquals("fake-token", reply.token)
+        assertEquals("fake-id", reply.username)
+        assertFalse(reply.toString().contains("fake-token"))
+    }
 
     private object TestJson {
         @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)

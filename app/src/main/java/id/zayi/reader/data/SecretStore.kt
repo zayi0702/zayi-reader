@@ -33,6 +33,18 @@ class SecretStore(context: Context) {
             else prefs.edit().putString(KEY_TOKEN, encrypt(value.trim())).apply()
         }
 
+    /**
+     * Signed-in ID from an ID and password login. Empty for a token
+     * login. An ID is not a secret, so it is stored plain for Settings.
+     * The password is never stored anywhere.
+     */
+    var username: String
+        get() = prefs.getString(KEY_USERNAME, "") ?: ""
+        set(value) {
+            if (value.isBlank()) prefs.edit().remove(KEY_USERNAME).apply()
+            else prefs.edit().putString(KEY_USERNAME, value.trim()).apply()
+        }
+
     /** Stable per-install id, sent with progress writes. Not a secret. */
     val deviceId: String
         get() = prefs.getString(KEY_DEVICE, null) ?: UUID.randomUUID().toString().also {
@@ -41,7 +53,10 @@ class SecretStore(context: Context) {
 
     val isLoggedIn: Boolean get() = serverUrl.isNotBlank() && token.isNotBlank()
 
-    fun clearLogin() { prefs.edit().remove(KEY_SERVER).remove(KEY_TOKEN).apply() }
+    fun clearLogin() {
+        prefs.edit().remove(KEY_SERVER).remove(KEY_TOKEN)
+            .remove(KEY_USERNAME).apply()
+    }
 
     private fun key(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -82,6 +97,7 @@ class SecretStore(context: Context) {
     private companion object {
         const val KEY_SERVER = "server_url"
         const val KEY_TOKEN = "token_enc"
+        const val KEY_USERNAME = "username"
         const val KEY_DEVICE = "device_id"
         const val KEY_ALIAS = "zayi_token_key"
         const val TRANSFORM = "AES/GCM/NoPadding"

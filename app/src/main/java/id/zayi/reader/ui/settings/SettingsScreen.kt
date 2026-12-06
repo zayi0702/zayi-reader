@@ -112,7 +112,23 @@ fun SettingsScreen(onLoggedOut: () -> Unit) {
                 color = MaterialTheme.colorScheme.primary)
         }
 
-        Section("Server")
+        Section("Account")
+        // ID login shows the ID. Token login has no ID and says so.
+        Text(
+            if (app.secrets.username.isNotBlank()) {
+                "Signed in as ${app.secrets.username}"
+            } else {
+                "Signed in with a token"
+            },
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            app.secrets.serverUrl.ifBlank { "No server address saved" },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(16.dp))
         OutlinedTextField(
             value = server, onValueChange = { server = it },
             label = { Text("Server address") }, singleLine = true,
@@ -133,22 +149,26 @@ fun SettingsScreen(onLoggedOut: () -> Unit) {
                 busy = true; notice = null
                 val oldServer = app.secrets.serverUrl
                 val oldToken = app.secrets.token
+                val oldUsername = app.secrets.username
                 val tokenChanged = token.isNotBlank()
                 app.secrets.serverUrl = server
                 if (tokenChanged) app.secrets.token = token
                 try {
                     app.api.checkLogin()
+                    // A hand-entered token has no known ID behind it.
+                    if (tokenChanged) app.secrets.username = ""
                     token = ""
                     notice = "Connected. Settings saved."
                 } catch (e: Exception) {
                     app.secrets.serverUrl = oldServer
                     app.secrets.token = oldToken
+                    app.secrets.username = oldUsername
                     notice = "Could not connect. Old settings kept. " + (e.message ?: "")
                 } finally { busy = false }
             }
         }
         Spacer(Modifier.height(12.dp))
-        SecondaryAction("Log out on this device") {
+        SecondaryAction("Sign out on this device") {
             app.secrets.clearLogin()
             SyncScheduler.cancelDailyDigest(context)
             onLoggedOut()

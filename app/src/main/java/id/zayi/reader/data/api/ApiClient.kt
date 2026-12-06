@@ -98,6 +98,54 @@ class ApiClient(private val secrets: SecretStore) {
         else -> "Request failed ($code). ${body.take(120)}"
     }
 
+    /**
+     * ID and password login: POST /api/auth/login.
+     * The caller sets secrets.serverUrl first. No bearer token is sent,
+     * so an old token can never leak into this call. The password is
+     * held only in memory for this request. It is never stored, and
+     * this client has no logging interceptor, so it is never logged.
+     * A 401 always reads the same, whatever the server body says.
+     * Network failures surface as IOException, apart from ApiException.
+     */
+    suspend fun login(
+        username: String, password: String, deviceName: String,
+    ): LoginReplyDto = withContext(Dispatchers.IO) {
+        val base = baseUrl() ?: throw ApiException(0, "Server address is not set.")
+        val url = base.resolve("/api/auth/login")
+            ?: throw ApiException(0, "Bad server address.")
+        val payload = LoginRequestDto(username, password, deviceName)
+        val body = json.encodeToString(payload)
+            .toRequestBody("application/json; charset=utf-8".toMediaType())
+        val request = Request.Builder().url(url)
+            .header("Accept", "application/json")
+            .post(body)
+            .build()
+        http.newCall(request).execute().use { resp ->
+            val text = resp.body?.string().orEmpty()
+            when {
+                resp.isSuccessful -> {
+                    val reply = runCatching {
+                        json.decodeFromString<LoginReplyDto>(text)
+                    }.getOrNull()
+                    if (reply == null || reply.token.isBlank()) {
+                        throw ApiException(resp.code,
+                            "The server sent no token. Try again later.")
+                    }
+                    reply
+                }
+                resp.code == 401 ->
+                    throw ApiException(401, "Wrong ID or password.")
+                resp.code == 404 -> throw ApiException(404,
+                    "This server does not support ID login yet. " +
+                        "Use a token instead, or try again later.")
+                resp.code in 500..599 -> throw ApiException(resp.code,
+                    "The server had an error. Try again later.")
+                else -> throw ApiException(resp.code,
+                    "Sign in failed (${resp.code}). Try again later.")
+            }
+        }
+    }
+
     /** Login check: the home call proves address and token together. */
     suspend fun checkLogin(): HomeDto = home()
 
