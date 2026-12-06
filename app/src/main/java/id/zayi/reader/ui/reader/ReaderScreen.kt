@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -25,16 +26,18 @@ import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -51,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -66,6 +70,8 @@ import id.zayi.reader.reader.ReadiumGateway
 import id.zayi.reader.ui.ReaderTheme
 import id.zayi.reader.ui.common.ErrorState
 import id.zayi.reader.ui.common.LoadingState
+import id.zayi.reader.ui.common.ThinProgressBar
+import id.zayi.reader.ui.common.formatChapterLabel
 import id.zayi.reader.ui.common.formatPercent
 import id.zayi.reader.ui.readerColors
 import kotlinx.coroutines.launch
@@ -92,18 +98,29 @@ fun ReaderScreen(bookId: Long, onBack: () -> Unit) {
     val colors = readerColors(readerSettings.theme)
     val eink = readerSettings.theme == ReaderTheme.EINK
 
-    var book by remember { mutableStateOf<OpenedBook?>(null) }
-    var fragment by remember { mutableStateOf<Fragment?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var book by remember(bookId) { mutableStateOf<OpenedBook?>(null) }
+    var fragment by remember(bookId) { mutableStateOf<Fragment?>(null) }
+    var error by remember(bookId) { mutableStateOf<String?>(null) }
     var status by remember { mutableStateOf("Preparing book") }
     var downloadProgress by remember { mutableFloatStateOf(0f) }
     var chrome by remember { mutableStateOf(true) }
     var showTextSheet by remember { mutableStateOf(false) }
-    var position by remember { mutableStateOf<ReaderPosition?>(null) }
+    var position by remember(bookId) { mutableStateOf<ReaderPosition?>(null) }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
     var pageTurns by remember { mutableIntStateOf(0) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
-    val containerId = remember { android.view.View.generateViewId() }
+    val chapterListState = rememberLazyListState()
+
+    // The drawer opens at the current chapter, not Chapter 1 (defect 1).
+    LaunchedEffect(drawerState.isOpen, position?.chapterIndex, book) {
+        val chapters = book?.chapters ?: return@LaunchedEffect
+        val current = position?.chapterIndex?.toInt() ?: return@LaunchedEffect
+        if (drawerState.isOpen && chapters.isNotEmpty()) {
+            chapterListState.scrollToItem(
+                (current - 2).coerceIn(0, chapters.lastIndex))
+        }
+    }
+    val containerId = remember(bookId) { android.view.View.generateViewId() }
 
     fun turn(forward: Boolean) {
         val frag = fragment ?: return
@@ -216,11 +233,16 @@ fun ReaderScreen(bookId: Long, onBack: () -> Unit) {
     ModalNavigationDrawer(
         drawerState = drawerState,
         gesturesEnabled = drawerState.isOpen,
+        // E-ink: no grey scrim wash over the page.
+        scrimColor = if (eink) Color.Transparent
+            else MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f),
         drawerContent = {
             ModalDrawerSheet(
                 modifier = Modifier.width(320.dp),
                 drawerContainerColor = colors.panel,
                 drawerContentColor = colors.text,
+                drawerShape = androidx.compose.foundation.shape.RoundedCornerShape(
+                    if (eink) 0.dp else 12.dp),
             ) {
                 Text(
                     book?.title ?: "Chapters",
@@ -229,11 +251,17 @@ fun ReaderScreen(bookId: Long, onBack: () -> Unit) {
                     modifier = Modifier.padding(16.dp),
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
-                LazyColumn(Modifier.fillMaxHeight()) {
+                LazyColumn(Modifier.fillMaxHeight(), state = chapterListState) {
                     items(book?.chapters ?: emptyList(), key = { it.index }) { chapter ->
                         val current = position?.chapterIndex == chapter.index.toLong()
                         Row(
                             Modifier.fillMaxWidth()
+                                .background(
+                                    when {
+                                        current && eink -> Color.Black
+                                        current -> colors.line
+                                        else -> Color.Transparent
+                                    })
                                 .clickable {
                                     val frag = fragment
                                     val opened = book
@@ -257,12 +285,33 @@ fun ReaderScreen(bookId: Long, onBack: () -> Unit) {
                                 .padding(horizontal = 16.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            if (current) {
+                                Box(
+                                    Modifier.width(4.dp).heightIn(min = 32.dp)
+                                        .background(
+                                            if (eink) Color.White else colors.accent))
+                                Spacer(Modifier.width(12.dp))
+                            }
                             Text(
                                 chapter.title,
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = if (current) colors.accent else colors.text,
+                                style = MaterialTheme.typography.bodyLarge.copy(
+                                    fontWeight = if (current) FontWeight.Bold
+                                        else FontWeight.Normal),
+                                color = when {
+                                    current && eink -> Color.White
+                                    current -> colors.accent
+                                    else -> colors.text
+                                },
                                 maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
                             )
+                            if (current) {
+                                Text(
+                                    "Reading",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (eink) Color.White else colors.accent,
+                                )
+                            }
                         }
                     }
                 }
@@ -281,10 +330,10 @@ fun ReaderScreen(bookId: Long, onBack: () -> Unit) {
                 ) {
                     LoadingState(status)
                     if (status == "Downloading book") {
-                        LinearProgressIndicator(
-                            progress = { downloadProgress },
-                            modifier = Modifier.fillMaxWidth().height(6.dp),
-                            color = colors.accent, trackColor = colors.line,
+                        ThinProgressBar(
+                            fraction = downloadProgress,
+                            color = colors.accent,
+                            trackColor = if (eink) Color(0xFFE8E8E8) else colors.line,
                         )
                         Spacer(Modifier.height(8.dp))
                         Text("${(downloadProgress * 100).toInt()}%",
@@ -306,20 +355,24 @@ fun ReaderScreen(bookId: Long, onBack: () -> Unit) {
                             }
                         }
                     },
-                    modifier = Modifier.fillMaxSize(),
+                    // Top and bottom bands are always reserved, chrome or
+                    // not. Pagination stays stable and the last line can
+                    // never hide under the footer bar (defect 3).
+                    modifier = Modifier.fillMaxSize()
+                        .padding(top = 56.dp, bottom = 56.dp),
                 )
             }
 
             if (chrome && book != null) {
                 // Top chrome: back, title, chapters, text settings.
                 Row(
-                    Modifier.align(Alignment.TopCenter).fillMaxWidth()
+                    Modifier.align(Alignment.TopCenter).fillMaxWidth().height(56.dp)
                         .background(colors.panel).padding(horizontal = 8.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back to library", tint = colors.text)
+                            contentDescription = "Back to book details", tint = colors.text)
                     }
                     Text(
                         book?.title ?: "", color = colors.text,
@@ -338,19 +391,19 @@ fun ReaderScreen(bookId: Long, onBack: () -> Unit) {
                 }
                 // Bottom chrome: thin progress bar plus chapter position.
                 Column(
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(56.dp)
                         .background(colors.panel).padding(horizontal = 16.dp, vertical = 8.dp),
                 ) {
-                    LinearProgressIndicator(
-                        progress = { (position?.percent ?: 0.0).toFloat() },
-                        modifier = Modifier.fillMaxWidth().height(3.dp),
-                        color = colors.accent, trackColor = colors.line,
+                    ThinProgressBar(
+                        fraction = (position?.percent ?: 0.0).toFloat(),
+                        color = colors.accent,
+                        trackColor = if (eink) Color(0xFFE8E8E8) else colors.line,
                     )
                     Spacer(Modifier.height(6.dp))
                     Row(Modifier.fillMaxWidth()) {
                         Text(
                             position?.chapterTitle
-                                ?: position?.let { "Chapter ${it.chapterIndex + 1}" }
+                                ?: position?.let { formatChapterLabel(it.chapterIndex) }
                                 ?: "",
                             color = colors.muted,
                             style = MaterialTheme.typography.bodySmall,
@@ -371,12 +424,21 @@ fun ReaderScreen(bookId: Long, onBack: () -> Unit) {
     if (showTextSheet) {
         ModalBottomSheet(
             onDismissRequest = { showTextSheet = false },
+            // Open fully. The half-open sheet hid the toggles below the
+            // fold with no clear scroll cue (defect 7).
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = colors.panel, contentColor = colors.text,
+            scrimColor = if (eink) Color.Transparent
+                else MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f),
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(
+                topStart = if (eink) 0.dp else 12.dp,
+                topEnd = if (eink) 0.dp else 12.dp),
         ) {
             TextSettingsSheet(
                 settings = readerSettings,
                 textColor = colors.text, mutedColor = colors.muted,
-                accentColor = colors.accent,
+                accentColor = colors.accent, panelColor = colors.panel,
+                trackColor = if (eink) Color(0xFFE8E8E8) else colors.line,
                 onChange = { next ->
                     app.settings.update { it.copy(reader = next) }
                     fragment?.let { ReadiumGateway.submitPreferences(it, next) }
@@ -390,6 +452,7 @@ fun ReaderScreen(bookId: Long, onBack: () -> Unit) {
 private fun TextSettingsSheet(
     settings: ReaderSettings,
     textColor: Color, mutedColor: Color, accentColor: Color,
+    panelColor: Color, trackColor: Color,
     onChange: (ReaderSettings) -> Unit,
 ) {
     Column(
@@ -421,27 +484,30 @@ private fun TextSettingsSheet(
             label = "Font size", valueText = "${(settings.fontScale * 16).toInt()} px",
             value = settings.fontScale.toFloat(), range = 0.8f..2.0f,
             textColor = textColor, mutedColor = mutedColor,
+            accentColor = accentColor, trackColor = trackColor,
         ) { onChange(settings.copy(fontScale = it.toDouble())) }
 
         SettingSlider(
             label = "Line spacing", valueText = "%.1f".format(settings.lineHeight),
             value = settings.lineHeight.toFloat(), range = 1.2f..1.8f,
             textColor = textColor, mutedColor = mutedColor,
+            accentColor = accentColor, trackColor = trackColor,
         ) { onChange(settings.copy(lineHeight = it.toDouble())) }
 
         SettingSlider(
             label = "Margins", valueText = "%.1f".format(settings.pageMargins),
             value = settings.pageMargins.toFloat(), range = 0.5f..2.0f,
             textColor = textColor, mutedColor = mutedColor,
+            accentColor = accentColor, trackColor = trackColor,
         ) { onChange(settings.copy(pageMargins = it.toDouble())) }
 
-        SwitchLine("Serif font", settings.serif, textColor) {
+        SwitchLine("Serif font", settings.serif, textColor, accentColor, panelColor, mutedColor) {
             onChange(settings.copy(serif = it))
         }
-        SwitchLine("Scroll instead of pages", settings.scroll, textColor) {
+        SwitchLine("Scroll instead of pages", settings.scroll, textColor, accentColor, panelColor, mutedColor) {
             onChange(settings.copy(scroll = it))
         }
-        SwitchLine("Volume keys turn pages", settings.volumeKeys, textColor) {
+        SwitchLine("Volume keys turn pages", settings.volumeKeys, textColor, accentColor, panelColor, mutedColor) {
             onChange(settings.copy(volumeKeys = it))
         }
         Spacer(Modifier.height(24.dp))
@@ -451,25 +517,49 @@ private fun TextSettingsSheet(
 @Composable
 private fun SettingSlider(
     label: String, valueText: String, value: Float, range: ClosedFloatingPointRange<Float>,
-    textColor: Color, mutedColor: Color, onValue: (Float) -> Unit,
+    textColor: Color, mutedColor: Color, accentColor: Color, trackColor: Color,
+    onValue: (Float) -> Unit,
 ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(label, style = MaterialTheme.typography.bodyLarge, color = textColor,
             modifier = Modifier.weight(1f))
         Text(valueText, style = MaterialTheme.typography.bodyMedium, color = mutedColor)
     }
-    Slider(value = value, onValueChange = onValue, valueRange = range,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp))
+    // Explicit colours. Default slider tracks were lavender in e-ink.
+    Slider(
+        value = value, onValueChange = onValue, valueRange = range,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        colors = SliderDefaults.colors(
+            thumbColor = accentColor,
+            activeTrackColor = accentColor,
+            inactiveTrackColor = trackColor,
+            activeTickColor = accentColor,
+            inactiveTickColor = mutedColor,
+        ),
+    )
 }
 
 @Composable
-private fun SwitchLine(label: String, checked: Boolean, textColor: Color, onChange: (Boolean) -> Unit) {
+private fun SwitchLine(
+    label: String, checked: Boolean, textColor: Color, accentColor: Color,
+    panelColor: Color, mutedColor: Color, onChange: (Boolean) -> Unit,
+) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, style = MaterialTheme.typography.bodyLarge, color = textColor,
             modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = onChange)
+        Switch(
+            checked = checked, onCheckedChange = onChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = panelColor,
+                checkedTrackColor = accentColor,
+                checkedBorderColor = accentColor,
+                uncheckedThumbColor = mutedColor,
+                uncheckedTrackColor = panelColor,
+                uncheckedBorderColor = mutedColor,
+            ),
+        )
     }
 }

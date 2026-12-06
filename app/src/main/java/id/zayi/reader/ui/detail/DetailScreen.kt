@@ -17,7 +17,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,6 +38,8 @@ import id.zayi.reader.ui.common.BookCover
 import id.zayi.reader.ui.common.ErrorState
 import id.zayi.reader.ui.common.LoadingState
 import id.zayi.reader.ui.common.PrimaryAction
+import id.zayi.reader.ui.common.ThinProgressBar
+import id.zayi.reader.ui.common.formatChapterLabel
 import id.zayi.reader.ui.common.SecondaryAction
 import id.zayi.reader.ui.common.formatChapters
 import id.zayi.reader.ui.common.formatPercent
@@ -56,23 +57,36 @@ fun DetailScreen(bookId: Long, onBack: () -> Unit, onRead: (Long) -> Unit, onOpe
     val context = LocalContext.current
     val app = context.applicationContext as ZayiApp
     val scope = rememberCoroutineScope()
-    var detail by remember { mutableStateOf<BookDetailDto?>(null) }
-    var cached by remember { mutableStateOf<BookCard?>(null) }
-    var downloaded by remember { mutableStateOf(false) }
-    var downloadProgress by remember { mutableStateOf<Float?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var notice by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
+    var detail by remember(bookId) { mutableStateOf<BookDetailDto?>(null) }
+    var cached by remember(bookId) { mutableStateOf<BookCard?>(null) }
+    var localPercent by remember(bookId) { mutableStateOf<Double?>(null) }
+    var localChapter by remember(bookId) { mutableStateOf<Long?>(null) }
+    var downloaded by remember(bookId) { mutableStateOf(false) }
+    var downloadProgress by remember(bookId) { mutableStateOf<Float?>(null) }
+    var error by remember(bookId) { mutableStateOf<String?>(null) }
+    var notice by remember(bookId) { mutableStateOf<String?>(null) }
+    var busy by remember(bookId) { mutableStateOf(false) }
 
     suspend fun load() {
+        // Clear the old banner first. A stale status must not sit over
+        // fresh data, and each action replaces it (defect 5).
+        notice = null
+        error = null
         cached = runCatching { app.repository.cachedCard(bookId) }.getOrNull()
         downloaded = app.repository.downloadedFile(bookId) != null
         try {
             detail = app.repository.detail(bookId)
             error = null
+            notice = null
         } catch (e: Exception) {
             if (cached == null) error = e.message ?: "Could not load this book."
             else notice = "Offline. Showing saved details."
+        }
+        // Canonical progress: the local merged position, the same source
+        // the reader footer shows (defect 4).
+        app.repository.localProgress(bookId)?.let {
+            localPercent = it.percent
+            localChapter = it.chapterIndex
         }
     }
 
@@ -132,20 +146,17 @@ fun DetailScreen(bookId: Long, onBack: () -> Unit, onRead: (Long) -> Unit, onOpe
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        val percent = d?.progress?.normalizedPercent ?: card.progressPercent
+                        val percent = localPercent ?: d?.progress?.normalizedPercent ?: card.progressPercent
                         if (percent != null && percent > 0) {
                             Spacer(Modifier.height(8.dp))
-                            LinearProgressIndicator(
-                                progress = { percent.toFloat().coerceIn(0f, 1f) },
-                                modifier = Modifier.fillMaxWidth().height(4.dp),
-                                color = MaterialTheme.colorScheme.primary,
-                                trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                            )
+                            ThinProgressBar(percent.toFloat())
                             Text(
                                 listOfNotNull(
                                     formatPercent(percent),
-                                    (d?.progress?.chapterIndex ?: card.lastChapter)
-                                        ?.takeIf { it > 0 }?.let { "Chapter $it" },
+                                    (localChapter ?: d?.progress?.chapterIndex
+                                        ?: card.lastChapter)
+                                        ?.takeIf { it >= 0 }
+                                        ?.let { formatChapterLabel(it) },
                                 ).joinToString(" · "),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -167,17 +178,13 @@ fun DetailScreen(bookId: Long, onBack: () -> Unit, onRead: (Long) -> Unit, onOpe
 
                 Column(Modifier.padding(16.dp)) {
                     PrimaryAction(
-                        if ((d?.progress?.normalizedPercent ?: card.progressPercent ?: 0.0) > 0)
+                        if ((localPercent ?: d?.progress?.normalizedPercent
+                                ?: card.progressPercent ?: 0.0) > 0)
                             "Continue reading" else "Read",
                     ) { onRead(bookId) }
                     Spacer(Modifier.height(12.dp))
                     if (downloadProgress != null) {
-                        LinearProgressIndicator(
-                            progress = { downloadProgress ?: 0f },
-                            modifier = Modifier.fillMaxWidth().height(6.dp),
-                            color = MaterialTheme.colorScheme.primary,
-                            trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                        )
+                        ThinProgressBar(downloadProgress ?: 0f)
                         Spacer(Modifier.height(8.dp))
                         Text("Downloading. ${((downloadProgress ?: 0f) * 100).toInt()}%",
                             style = MaterialTheme.typography.bodyMedium)
@@ -186,7 +193,7 @@ fun DetailScreen(bookId: Long, onBack: () -> Unit, onRead: (Long) -> Unit, onOpe
                         Spacer(Modifier.height(12.dp))
                         SecondaryAction("Delete download", enabled = !busy) {
                             scope.launch {
-                                busy = true
+                                busy = true; notice = null
                                 app.repository.deleteDownload(bookId)
                                 downloaded = false; busy = false
                                 notice = "Download deleted. Progress stays on the server."
@@ -218,11 +225,13 @@ fun DetailScreen(bookId: Long, onBack: () -> Unit, onRead: (Long) -> Unit, onOpe
                         enabled = !busy,
                     ) {
                         scope.launch {
-                            busy = true
+                            busy = true; notice = null
                             try {
                                 app.repository.setFinished(bookId, !finished)
                                 detail = detail?.copy(finished = !finished)
                                 cached = cached?.copy(finished = !finished)
+                                notice = if (!finished) "Marked finished."
+                                    else "Finished mark removed."
                             } catch (e: Exception) {
                                 notice = e.message ?: "Could not save. Try again."
                             } finally { busy = false }
@@ -235,7 +244,7 @@ fun DetailScreen(bookId: Long, onBack: () -> Unit, onRead: (Long) -> Unit, onOpe
                         enabled = !busy,
                     ) {
                         scope.launch {
-                            busy = true
+                            busy = true; notice = null
                             try {
                                 app.repository.setFollowing(bookId, !following)
                                 detail = detail?.copy(following = !following)

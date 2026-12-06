@@ -22,8 +22,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -44,6 +46,7 @@ import androidx.fragment.app.FragmentActivity
 import id.zayi.reader.data.sync.UpdateInfo
 import id.zayi.reader.ui.ZayiTheme
 import id.zayi.reader.ui.browse.BrowseScreen
+import id.zayi.reader.ui.browse.BrowseState
 import id.zayi.reader.ui.detail.DetailScreen
 import id.zayi.reader.ui.home.HomeScreen
 import id.zayi.reader.ui.library.LibraryScreen
@@ -89,6 +92,8 @@ private fun ZayiRoot() {
     val settings by app.settings.state.collectAsState()
     var loggedIn by remember { mutableStateOf(app.secrets.isLoggedIn) }
     var tab by remember { mutableStateOf(Tab.HOME) }
+    // Held here so Detail -> Back keeps the search (defect 8).
+    val browseState = remember { BrowseState() }
     var destination by remember { mutableStateOf<Destination>(Destination.Tabs) }
     var update by remember { mutableStateOf<UpdateInfo?>(null) }
     var updateNotice by remember { mutableStateOf<String?>(null) }
@@ -141,11 +146,28 @@ private fun ZayiRoot() {
                         Scaffold(
                             bottomBar = {
                                 if (!useRail) {
-                                    NavigationBar {
+                                    NavigationBar(
+                                        containerColor = MaterialTheme.colorScheme.surface,
+                                        contentColor = MaterialTheme.colorScheme.onSurface,
+                                    ) {
                                         Tab.entries.forEach { entry ->
                                             NavigationBarItem(
                                                 selected = tab == entry,
                                                 onClick = { tab = entry },
+                                                // Solid accent pill (black in
+                                                // e-ink), never lavender.
+                                                colors = NavigationBarItemDefaults.colors(
+                                                    selectedIconColor =
+                                                        MaterialTheme.colorScheme.onPrimary,
+                                                    selectedTextColor =
+                                                        MaterialTheme.colorScheme.onSurface,
+                                                    indicatorColor =
+                                                        MaterialTheme.colorScheme.primary,
+                                                    unselectedIconColor =
+                                                        MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    unselectedTextColor =
+                                                        MaterialTheme.colorScheme.onSurfaceVariant,
+                                                ),
                                                 icon = {
                                                     Icon(entry.icon,
                                                         contentDescription = entry.label)
@@ -159,11 +181,26 @@ private fun ZayiRoot() {
                         ) { padding ->
                             Row(Modifier.fillMaxSize().padding(padding)) {
                                 if (useRail) {
-                                    NavigationRail {
+                                    NavigationRail(
+                                        containerColor = MaterialTheme.colorScheme.surface,
+                                        contentColor = MaterialTheme.colorScheme.onSurface,
+                                    ) {
                                         Tab.entries.forEach { entry ->
                                             NavigationRailItem(
                                                 selected = tab == entry,
                                                 onClick = { tab = entry },
+                                                colors = NavigationRailItemDefaults.colors(
+                                                    selectedIconColor =
+                                                        MaterialTheme.colorScheme.onPrimary,
+                                                    selectedTextColor =
+                                                        MaterialTheme.colorScheme.onSurface,
+                                                    indicatorColor =
+                                                        MaterialTheme.colorScheme.primary,
+                                                    unselectedIconColor =
+                                                        MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    unselectedTextColor =
+                                                        MaterialTheme.colorScheme.onSurfaceVariant,
+                                                ),
                                                 icon = {
                                                     Icon(entry.icon,
                                                         contentDescription = entry.label)
@@ -190,6 +227,7 @@ private fun ZayiRoot() {
                                                     destination = Destination.Detail(it)
                                                 })
                                             Tab.BROWSE -> BrowseScreen(
+                                                state = browseState,
                                                 onOpenBook = {
                                                     destination = Destination.Detail(it)
                                                 })

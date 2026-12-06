@@ -16,13 +16,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -31,6 +31,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
@@ -51,11 +53,12 @@ import id.zayi.reader.ui.LocalEink
 fun BookCover(book: BookCard, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val app = context.applicationContext as? ZayiApp
+    val coverShape = RoundedCornerShape(if (LocalEink.current) 0.dp else House.Radius)
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(House.Radius))
+            .clip(coverShape)
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(House.Radius)),
+            .border(1.dp, MaterialTheme.colorScheme.outline, coverShape),
         contentAlignment = Alignment.Center,
     ) {
         Column(
@@ -84,13 +87,17 @@ fun BookCover(book: BookCard, modifier: Modifier = Modifier) {
                 model = request,
                 contentDescription = "Cover of ${book.title}",
                 contentScale = ContentScale.Crop,
+                // E-ink is pure black and white. Covers go grey, no colour.
+                colorFilter = if (LocalEink.current) {
+                    ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
+                } else null,
                 modifier = Modifier.fillMaxSize(),
             )
         }
         if (book.isNew || book.newChapters > 0 || isRecent(book.updatedAt)) {
             Box(
                 Modifier.align(Alignment.TopStart).padding(6.dp)
-                    .clip(RoundedCornerShape(6.dp))
+                    .clip(RoundedCornerShape(if (LocalEink.current) 0.dp else 6.dp))
                     .background(MaterialTheme.colorScheme.primary)
                     .padding(horizontal = 6.dp, vertical = 2.dp),
             ) {
@@ -102,6 +109,36 @@ fun BookCover(book: BookCard, modifier: Modifier = Modifier) {
             }
         }
     }
+}
+
+/**
+ * Thin progress bar: one 3dp track, one fill. Material's indicator drew
+ * two thick bars with a gap and a stop dot (milestone 4, defect 10).
+ */
+@Composable
+fun ThinProgressBar(
+    fraction: Float,
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.primary,
+    trackColor: Color = MaterialTheme.colorScheme.surfaceVariant,
+) {
+    Box(modifier.fillMaxWidth().height(3.dp).background(trackColor)) {
+        Box(
+            Modifier.fillMaxHeight()
+                .fillMaxWidth(fraction.coerceIn(0f, 1f))
+                .background(color),
+        )
+    }
+}
+
+/** One fact line on a narrow card. Never wraps, never clips a number. */
+@Composable
+private fun CardFact(text: String) {
+    Text(
+        text, style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+    )
 }
 
 /** Card for home rows: cover, title, status, chapters, size, progress. */
@@ -117,30 +154,18 @@ fun BookRowCard(book: BookCard, showProgress: Boolean, onClick: () -> Unit) {
             maxLines = 2, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.heightIn(min = 40.dp),
         )
-        Text(
-            "${statusLabel(book.status)} · ${formatChapters(book.chapters)}",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
-        )
-        Text(
-            formatSize(book.sizeBytes), style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
-        )
+        // Short facts only. The long forms clipped the chapter number
+        // off the card edge (milestone 4, defect 6).
+        CardFact(statusLabel(book.status))
+        CardFact("${formatChaptersShort(book.chapters)} · ${formatSize(book.sizeBytes)}")
         if (showProgress && book.progressPercent != null) {
             Spacer(Modifier.height(4.dp))
-            LinearProgressIndicator(
-                progress = { book.progressPercent.toFloat().coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth().height(4.dp),
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.surfaceVariant,
-            )
-            Text(
+            ThinProgressBar(book.progressPercent.toFloat())
+            CardFact(
                 listOfNotNull(
                     formatPercent(book.progressPercent),
-                    book.lastChapter?.takeIf { it > 0 }?.let { "Chapter $it" },
+                    book.lastChapter?.takeIf { it >= 0 }?.let { formatChapterShort(it) },
                 ).joinToString(" · "),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
             )
         }
     }
@@ -157,19 +182,14 @@ fun BookGridCard(book: BookCard, onClick: () -> Unit) {
             maxLines = 2, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.heightIn(min = 40.dp),
         )
-        Text(
+        CardFact(
             when {
                 book.seriesCount > 1 -> "${book.seriesCount} volumes"
                 book.volumeLabel != null -> book.volumeLabel
-                else -> "${statusLabel(book.status)} · ${formatChapters(book.chapters)}"
+                else -> statusLabel(book.status)
             },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
         )
-        Text(
-            formatSize(book.sizeBytes), style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
-        )
+        CardFact("${formatChaptersShort(book.chapters)} · ${formatSize(book.sizeBytes)}")
     }
 }
 
@@ -232,7 +252,7 @@ fun SkeletonRow() {
             Column(Modifier.width(132.dp)) {
                 Box(
                     Modifier.fillMaxWidth().aspectRatio(2f / 3f)
-                        .clip(RoundedCornerShape(House.Radius))
+                        .clip(RoundedCornerShape(if (LocalEink.current) 0.dp else House.Radius))
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                 )
                 Spacer(Modifier.height(8.dp))
@@ -251,7 +271,7 @@ fun PrimaryAction(text: String, enabled: Boolean = true, onClick: () -> Unit) {
     Button(
         onClick = onClick, enabled = enabled,
         modifier = Modifier.fillMaxWidth().heightIn(min = House.MinTarget),
-        shape = RoundedCornerShape(House.Radius),
+        shape = RoundedCornerShape(if (LocalEink.current) 0.dp else House.Radius),
     ) { Text(text, style = MaterialTheme.typography.labelLarge) }
 }
 
@@ -260,7 +280,7 @@ fun SecondaryAction(text: String, enabled: Boolean = true, onClick: () -> Unit) 
     OutlinedButton(
         onClick = onClick, enabled = enabled,
         modifier = Modifier.fillMaxWidth().heightIn(min = House.MinTarget),
-        shape = RoundedCornerShape(House.Radius),
+        shape = RoundedCornerShape(if (LocalEink.current) 0.dp else House.Radius),
     ) { Text(text, style = MaterialTheme.typography.labelLarge) }
 }
 

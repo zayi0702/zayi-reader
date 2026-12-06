@@ -63,6 +63,27 @@ class BookRepository(
         finished, following, seriesTitle,
     )
 
+    /**
+     * Local progress is the canonical display source. Server cards carry
+     * Moon+ spine indexes and percents that disagree with the reader
+     * (58% / Chapter 377 vs 57% / Chapter 374, milestone 4). After the
+     * merge step, local state already holds the newest position, so
+     * every card the UI sees is overlaid with it.
+     */
+    private suspend fun List<BookCard>.withLocalProgress(): List<BookCard> {
+        if (isEmpty()) return this
+        val local = db.progress().allProgress().associateBy { it.bookId }
+        if (local.isEmpty()) return this
+        return map { card ->
+            local[card.id]?.let {
+                card.copy(progressPercent = it.percent, lastChapter = it.chapterIndex)
+            } ?: card
+        }
+    }
+
+    private suspend fun BookCard.withLocalProgress(): BookCard =
+        listOf(this).withLocalProgress().first()
+
     /** Cache-first: Home shows at once, then refresh() replaces it. */
     suspend fun cachedHome(): HomeRows {
         val rows = db.books().homeRows()
@@ -70,7 +91,10 @@ class BookRepository(
         val byId = db.books().books(rows.map { it.bookId }.distinct()).associateBy { it.id }
         fun row(key: String) = rows.filter { it.rowKey == key }.sortedBy { it.position }
             .mapNotNull { byId[it.bookId]?.toCard() }
-        return HomeRows(row("continue"), row("updated"), row("recommended"), row("random"))
+        return HomeRows(
+            row("continue").withLocalProgress(), row("updated").withLocalProgress(),
+            row("recommended").withLocalProgress(), row("random").withLocalProgress(),
+        )
     }
 
     suspend fun refreshHome(): HomeRows {
@@ -98,10 +122,10 @@ class BookRepository(
         // Merge server progress into local state with the anti-rewind guard.
         runCatching { mergeServerProgress() }
         return HomeRows(
-            home.continueReading.map { it.toCard() },
-            home.recentlyUpdated.map { it.toCard() },
-            home.recommended.map { it.toCard() },
-            home.random.map { it.toCard() },
+            home.continueReading.map { it.toCard() }.withLocalProgress(),
+            home.recentlyUpdated.map { it.toCard() }.withLocalProgress(),
+            home.recommended.map { it.toCard() }.withLocalProgress(),
+            home.random.map { it.toCard() }.withLocalProgress(),
         )
     }
 
@@ -112,14 +136,14 @@ class BookRepository(
         val result = api.browse(genres, status, minCh, maxCh, sort, page)
         val now = System.currentTimeMillis()
         db.books().upsertBooks(result.books.map { it.toEntity(now) })
-        return result.books.map { it.toCard() } to (result.totalPages to result.genres)
+        return result.books.map { it.toCard() }.withLocalProgress() to (result.totalPages to result.genres)
     }
 
     suspend fun search(query: String): List<BookCard> {
         val result = api.search(query)
         val now = System.currentTimeMillis()
         db.books().upsertBooks(result.books.map { it.toEntity(now) })
-        return result.books.map { it.toCard() }
+        return result.books.map { it.toCard() }.withLocalProgress()
     }
 
     suspend fun detail(id: Long): BookDetailDto {
@@ -143,7 +167,8 @@ class BookRepository(
         return detail
     }
 
-    suspend fun cachedCard(id: Long): BookCard? = db.books().book(id)?.toCard()
+    suspend fun cachedCard(id: Long): BookCard? =
+        db.books().book(id)?.toCard()?.withLocalProgress()
 
     suspend fun setFinished(id: Long, value: Boolean) {
         api.putFinished(id, value); db.books().setFinished(id, value)
@@ -207,8 +232,11 @@ class BookRepository(
     ) {
         val now = System.currentTimeMillis()
         val current = db.progress().progress(bookId)
-        if (!explicit && current != null && chapterIndex < current.chapterIndex - 1) {
+        if (!explicit && current != null && chapterIndex < current.chapterIndex - 1 &&
+            percent < current.percent - 0.02) {
             return // Anti-rewind guard: stale automatic positions do not move back.
+            // A nearby percent still saves: TOC indexes replaced spine
+            // indexes, so the same place can carry a lower chapter number.
         }
         db.progress().upsertProgress(
             ProgressEntity(bookId, chapterIndex, positionInChapter, percent, now, locatorJson))
@@ -234,7 +262,11 @@ class BookRepository(
         }
         val serverNewer = updatedAtMs > local.updatedAtMs
         val bigRewind = chapterIndex < local.chapterIndex - 1
-        if (serverNewer && !bigRewind) {
+        // Same place, different counting (Moon+ spine index vs TOC index):
+        // keep the local canonical chapter so screens cannot disagree.
+        val samePlace = local.locatorJson != null &&
+            kotlin.math.abs(percent - local.percent) <= 0.02
+        if (serverNewer && !bigRewind && !samePlace) {
             db.progress().upsertProgress(
                 ProgressEntity(bookId, chapterIndex, position, percent, updatedAtMs, locatorJson))
         }
@@ -262,12 +294,18 @@ class BookRepository(
                 ))
                 db.progress().dequeue(item.bookId, item.updatedAtMs)
             } catch (e: ProgressConflictException) {
-                // Server row wins. Adopt it locally and drop the stale
-                // queue item; retrying it would conflict forever.
+                // Adopt the server row only when it is newer than this
+                // write. A newer local write can still be rejected by the
+                // server anti-rewind rule when chapter counting differs
+                // (TOC vs spine); adopting then would resurrect the stale
+                // chapter number on every screen. Drop the queue item
+                // either way; retrying it would conflict forever.
                 val c = e.canonical
-                db.progress().upsertProgress(ProgressEntity(
-                    item.bookId, c.chapterIndex, c.positionInChapter,
-                    c.normalizedPercent, c.updatedAtMs, c.locatorJson))
+                if (c.updatedAtMs >= item.updatedAtMs) {
+                    db.progress().upsertProgress(ProgressEntity(
+                        item.bookId, c.chapterIndex, c.positionInChapter,
+                        c.normalizedPercent, c.updatedAtMs, c.locatorJson))
+                }
                 db.progress().dequeue(item.bookId, item.updatedAtMs)
             } catch (e: Exception) {
                 db.progress().bumpAttempts(item.bookId)

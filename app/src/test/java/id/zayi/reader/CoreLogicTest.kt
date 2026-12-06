@@ -2,7 +2,11 @@ package id.zayi.reader
 
 import id.zayi.reader.data.api.HomeDto
 import id.zayi.reader.data.sync.UpdateChecker
+import id.zayi.reader.ui.common.formatChapterLabel
+import id.zayi.reader.ui.common.formatChapterShort
 import id.zayi.reader.ui.common.formatChapters
+import id.zayi.reader.ui.common.formatChaptersShort
+import id.zayi.reader.ui.common.formatPercent
 import id.zayi.reader.ui.common.formatSize
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -28,6 +32,30 @@ class CoreLogicTest {
         assertEquals("Chapters unknown", formatChapters(0))
         assertEquals("8.4 MB", formatSize(8_808_038))
         assertEquals("Size unknown", formatSize(0))
+    }
+
+    @Test
+    fun cardFactsStayShortAndWhole() {
+        // Milestone 4 defect 6: numbers must fit a 132dp card.
+        assertEquals("657 ch", formatChaptersShort(657))
+        assertEquals("7,633 ch", formatChaptersShort(7633))
+        assertEquals("Ch. unknown", formatChaptersShort(0))
+    }
+
+    @Test
+    fun chapterLabelsAreOneBasedEverywhere() {
+        // Milestone 4 defect 4: TOC index 373 is Chapter 374 on all screens.
+        assertEquals("Chapter 374", formatChapterLabel(373))
+        assertEquals("Ch. 374", formatChapterShort(373))
+        assertEquals("Chapter 1", formatChapterLabel(0))
+    }
+
+    @Test
+    fun percentRoundsTheSameEverywhere() {
+        assertEquals("57% read", formatPercent(0.568))
+        assertEquals("58% read", formatPercent(0.576))
+        assertEquals("0% read", formatPercent(0.0))
+        assertEquals("", formatPercent(null))
     }
 
     @Test

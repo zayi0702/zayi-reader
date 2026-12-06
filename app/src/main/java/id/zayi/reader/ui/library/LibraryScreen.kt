@@ -39,6 +39,7 @@ import id.zayi.reader.data.BookCard
 import id.zayi.reader.ui.LocalEink
 import id.zayi.reader.ui.common.BookCover
 import id.zayi.reader.ui.common.EmptyState
+import id.zayi.reader.ui.common.formatChapterLabel
 import id.zayi.reader.ui.common.formatChapters
 import id.zayi.reader.ui.common.formatPercent
 import id.zayi.reader.ui.common.formatSize
@@ -108,8 +109,8 @@ fun LibraryScreen(onOpenBook: (Long) -> Unit, onRead: (Long) -> Unit) {
                                     formatSize(download.sizeBytes),
                                     card?.progressPercent?.let { formatPercent(it) }
                                         ?.takeIf { it.isNotEmpty() },
-                                    card?.lastChapter?.takeIf { it > 0 }
-                                        ?.let { "Chapter $it" },
+                                    card?.lastChapter?.takeIf { it >= 0 }
+                                        ?.let { formatChapterLabel(it) },
                                 ).joinToString(" · "),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -16,6 +16,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
@@ -23,6 +25,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -53,6 +56,29 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
+ * Browse state lives in the root, above tab/detail navigation. Opening a
+ * book and pressing Back must return to the same query and results, not
+ * a blank browse screen (milestone 4, defect 8).
+ */
+class BrowseState {
+    var query by mutableStateOf("")
+    var genres by mutableStateOf<List<String>>(emptyList())
+    var selectedGenres by mutableStateOf<Set<String>>(emptySet())
+    var status by mutableStateOf<String?>(null)
+    var minCh by mutableStateOf("")
+    var maxCh by mutableStateOf("")
+    var sort by mutableStateOf("updated")
+    var books by mutableStateOf<List<BookCard>>(emptyList())
+    var page by mutableIntStateOf(1)
+    var totalPages by mutableLongStateOf(1)
+    var loading by mutableStateOf(true)
+    var loadingMore by mutableStateOf(false)
+    var error by mutableStateOf<String?>(null)
+    var loadedOnce by mutableStateOf(false)
+    val gridState = LazyGridState()
+}
+
+/**
  * Browse with genre (multi-select), status, chapter range, and sort.
  * Search uses the server fuzzy search, so a typo still finds the book.
  * Series arrive collapsed from the server; a series card opens its volumes
@@ -60,24 +86,25 @@ import kotlinx.coroutines.launch
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BrowseScreen(onOpenBook: (Long) -> Unit) {
+fun BrowseScreen(state: BrowseState, onOpenBook: (Long) -> Unit) {
     val context = LocalContext.current
     val app = context.applicationContext as ZayiApp
     val scope = rememberCoroutineScope()
 
-    var query by remember { mutableStateOf("") }
-    var genres by remember { mutableStateOf<List<String>>(emptyList()) }
-    var selectedGenres by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var status by remember { mutableStateOf<String?>(null) }
-    var minCh by remember { mutableStateOf("") }
-    var maxCh by remember { mutableStateOf("") }
-    var sort by remember { mutableStateOf("updated") }
-    var books by remember { mutableStateOf<List<BookCard>>(emptyList()) }
-    var page by remember { mutableIntStateOf(1) }
-    var totalPages by remember { mutableLongStateOf(1) }
-    var loading by remember { mutableStateOf(true) }
-    var loadingMore by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    // All durable state is in [state]; only the debounce job is local.
+    var query by state::query
+    var genres by state::genres
+    var selectedGenres by state::selectedGenres
+    var status by state::status
+    var minCh by state::minCh
+    var maxCh by state::maxCh
+    var sort by state::sort
+    var books by state::books
+    var page by state::page
+    var totalPages by state::totalPages
+    var loading by state::loading
+    var loadingMore by state::loadingMore
+    var error by state::error
     var searchJob by remember { mutableStateOf<Job?>(null) }
 
     suspend fun loadPage(targetPage: Int, append: Boolean) {
@@ -114,7 +141,14 @@ fun BrowseScreen(onOpenBook: (Long) -> Unit) {
         }
     }
 
-    LaunchedEffect(Unit) { reload() }
+    // First visit loads. A return from Detail keeps query, results,
+    // filters, and scroll exactly as they were (defect 8).
+    LaunchedEffect(Unit) {
+        if (!state.loadedOnce) {
+            state.loadedOnce = true
+            reload()
+        }
+    }
 
     Column(Modifier.fillMaxSize()) {
         OutlinedTextField(
@@ -150,6 +184,7 @@ fun BrowseScreen(onOpenBook: (Long) -> Unit) {
                 ) {
                     items(genres) { genre ->
                         FilterChip(
+                            colors = chipColors(),
                             selected = genre in selectedGenres,
                             onClick = {
                                 selectedGenres = if (genre in selectedGenres)
@@ -169,18 +204,21 @@ fun BrowseScreen(onOpenBook: (Long) -> Unit) {
             ) {
                 item {
                     FilterChip(status == null, { status = null; reload() },
-                        { Text("Any status") }, Modifier.heightIn(min = House.MinTarget))
+                        { Text("Any status") }, Modifier.heightIn(min = House.MinTarget),
+                        colors = chipColors())
                 }
                 items(listOf("ongoing" to "Ongoing", "completed" to "Completed",
                     "unknown" to "Unknown")) { (value, label) ->
                     FilterChip(status == value, { status = value; reload() },
-                        { Text(label) }, Modifier.heightIn(min = House.MinTarget))
+                        { Text(label) }, Modifier.heightIn(min = House.MinTarget),
+                        colors = chipColors())
                 }
                 item { Spacer(Modifier.width(16.dp)) }
                 items(listOf("updated" to "Sort: updated", "chapters" to "Sort: chapters",
                     "title" to "Sort: title")) { (value, label) ->
                     FilterChip(sort == value, { sort = value; reload() },
-                        { Text(label) }, Modifier.heightIn(min = House.MinTarget))
+                        { Text(label) }, Modifier.heightIn(min = House.MinTarget),
+                        colors = chipColors())
                 }
             }
             Row(
@@ -219,6 +257,7 @@ fun BrowseScreen(onOpenBook: (Long) -> Unit) {
                     contentPadding = PaddingValues(12.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
+                    state = state.gridState,
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     items(books, key = { it.id }) { book ->
@@ -245,3 +284,16 @@ fun BrowseScreen(onOpenBook: (Long) -> Unit) {
         }
     }
 }
+
+
+/** Selected chip is solid accent (black in e-ink). No lavender default. */
+@OptIn(ExperimentalMaterial3Api::class)
+@androidx.compose.runtime.Composable
+private fun chipColors() = FilterChipDefaults.filterChipColors(
+    containerColor = MaterialTheme.colorScheme.surface,
+    labelColor = MaterialTheme.colorScheme.onSurface,
+    iconColor = MaterialTheme.colorScheme.onSurface,
+    selectedContainerColor = MaterialTheme.colorScheme.primary,
+    selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary,
+)

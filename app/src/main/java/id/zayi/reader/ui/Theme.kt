@@ -65,35 +65,69 @@ enum class ReaderTheme { DARK, LIGHT, SEPIA, EINK }
 /** True in e-ink mode: pure black on white, no animation, 56dp rows. */
 val LocalEink = staticCompositionLocalOf { false }
 
+/**
+ * Every Material 3 colour role is set from house tokens. Roles left unset
+ * fall back to the Material baseline lavender (nav pill, slider track,
+ * switch, chip, sheet scrim). That was the e-ink colour defect, and it
+ * also leaked into the dark theme. E-ink gets black, white, and two greys
+ * only, with a white scrim so no grey wash sits over the page.
+ */
+private fun fullScheme(
+    dark: Boolean, primary: Color, onPrimary: Color, bg: Color, panel: Color,
+    bar: Color, line: Color, text: Color, muted: Color, error: Color,
+    scrim: Color,
+): ColorScheme {
+    val base = if (dark) darkColorScheme() else lightColorScheme()
+    return base.copy(
+        primary = primary, onPrimary = onPrimary,
+        primaryContainer = bar, onPrimaryContainer = text,
+        inversePrimary = primary,
+        secondary = muted, onSecondary = bg,
+        secondaryContainer = primary, onSecondaryContainer = onPrimary,
+        tertiary = primary, onTertiary = onPrimary,
+        tertiaryContainer = bar, onTertiaryContainer = text,
+        background = bg, onBackground = text,
+        surface = panel, onSurface = text,
+        surfaceVariant = bar, onSurfaceVariant = muted,
+        surfaceTint = panel,
+        inverseSurface = text, inverseOnSurface = bg,
+        error = error, onError = bg,
+        errorContainer = bar, onErrorContainer = error,
+        outline = line, outlineVariant = line, scrim = scrim,
+        surfaceBright = bar, surfaceDim = bg,
+        surfaceContainer = panel, surfaceContainerHigh = bar,
+        surfaceContainerHighest = bar, surfaceContainerLow = panel,
+        surfaceContainerLowest = bg,
+    )
+}
+
 private fun schemeFor(theme: AppTheme): ColorScheme = when (theme) {
-    AppTheme.DARK -> darkColorScheme(
-        primary = House.Copper, onPrimary = House.OnCopper,
-        background = House.Bg, onBackground = House.Text,
-        surface = House.Panel, onSurface = House.Text,
-        surfaceVariant = House.Bar, onSurfaceVariant = House.Muted,
-        outline = House.Line, error = House.Danger,
+    AppTheme.DARK -> fullScheme(
+        dark = true, primary = House.Copper, onPrimary = House.OnCopper,
+        bg = House.Bg, panel = House.Panel, bar = House.Bar, line = House.Line,
+        text = House.Text, muted = House.Muted, error = House.Danger,
+        scrim = Color.Black,
     )
-    AppTheme.LIGHT -> lightColorScheme(
-        primary = House.LightAccent, onPrimary = Color.White,
-        background = House.LightBg, onBackground = House.LightText,
-        surface = House.LightPanel, onSurface = House.LightText,
-        surfaceVariant = House.LightBg, onSurfaceVariant = House.LightMuted,
-        outline = House.LightLine,
+    AppTheme.LIGHT -> fullScheme(
+        dark = false, primary = House.LightAccent, onPrimary = Color.White,
+        bg = House.LightBg, panel = House.LightPanel, bar = House.LightBg,
+        line = House.LightLine, text = House.LightText,
+        muted = House.LightMuted, error = House.LightAccent,
+        scrim = House.LightText,
     )
-    AppTheme.SEPIA -> lightColorScheme(
-        primary = House.SepiaAccent, onPrimary = Color.White,
-        background = House.SepiaBg, onBackground = House.SepiaText,
-        surface = House.SepiaPanel, onSurface = House.SepiaText,
-        surfaceVariant = House.SepiaBg, onSurfaceVariant = House.SepiaMuted,
-        outline = House.SepiaLine,
+    AppTheme.SEPIA -> fullScheme(
+        dark = false, primary = House.SepiaAccent, onPrimary = Color.White,
+        bg = House.SepiaBg, panel = House.SepiaPanel, bar = House.SepiaBg,
+        line = House.SepiaLine, text = House.SepiaText,
+        muted = House.SepiaMuted, error = House.SepiaAccent,
+        scrim = House.SepiaText,
     )
     // E-ink: pure black on pure white, at most a few greys, no colour meaning.
-    AppTheme.EINK -> lightColorScheme(
-        primary = Color.Black, onPrimary = Color.White,
-        background = Color.White, onBackground = Color.Black,
-        surface = Color.White, onSurface = Color.Black,
-        surfaceVariant = Color(0xFFE8E8E8), onSurfaceVariant = Color(0xFF333333),
-        outline = Color.Black, error = Color.Black,
+    AppTheme.EINK -> fullScheme(
+        dark = false, primary = Color.Black, onPrimary = Color.White,
+        bg = Color.White, panel = Color.White, bar = Color(0xFFE8E8E8),
+        line = Color.Black, text = Color.Black, muted = Color(0xFF333333),
+        error = Color.Black, scrim = Color.White,
     )
 }
 
@@ -114,10 +148,11 @@ fun ZayiTheme(theme: AppTheme, content: @Composable () -> Unit) {
         MaterialTheme(
             colorScheme = schemeFor(theme),
             typography = houseTypography,
+            // E-ink: square corners and solid borders, no soft shapes.
             shapes = Shapes(
-                small = RoundedCornerShape(House.Radius),
-                medium = RoundedCornerShape(House.Radius),
-                large = RoundedCornerShape(House.Radius),
+                small = RoundedCornerShape(if (theme == AppTheme.EINK) 0.dp else House.Radius),
+                medium = RoundedCornerShape(if (theme == AppTheme.EINK) 0.dp else House.Radius),
+                large = RoundedCornerShape(if (theme == AppTheme.EINK) 0.dp else House.Radius),
             ),
             content = content,
         )

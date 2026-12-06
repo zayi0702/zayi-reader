@@ -1,6 +1,7 @@
 package id.zayi.reader.ui.home
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -165,6 +166,11 @@ private fun RowArrow(modifier: Modifier, forward: Boolean, onClick: () -> Unit) 
         modifier = modifier.padding(horizontal = 4.dp).size(size)
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.surfaceVariant)
+            // E-ink: solid black ring so the arrow reads in black and white.
+            .then(
+                if (LocalEink.current) Modifier.border(
+                    2.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
+                else Modifier)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

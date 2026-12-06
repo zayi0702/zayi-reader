@@ -186,7 +186,7 @@ object ReadiumGateway {
     ): EpubNavigatorFragment {
         val factory = EpubNavigatorFactory(book.publication)
         val initialLocator = locatorFromJson(initialLocatorJson)
-            ?: locatorFor(book, initialChapter, initialPosition)
+            ?: locatorForChapter(book, initialChapter, initialPosition)
         val fragmentFactory: FragmentFactory = factory.createFragmentFactory(
             initialLocator = initialLocator,
             initialPreferences = preferences(settings),
@@ -262,27 +262,75 @@ object ReadiumGateway {
 
     fun goToChapter(fragment: Fragment, book: OpenedBook, chapterIndex: Long): Boolean {
         val nav = fragment as? EpubNavigatorFragment ?: return false
-        val locator = locatorFor(book, chapterIndex, 0.0) ?: return false
+        val locator = locatorForChapter(book, chapterIndex, 0.0) ?: return false
         return nav.go(locator, animated = false)
     }
 
-    /** Map a Readium locator to the server progress shape. */
+    /**
+     * Chapter indexes in this app are TOC indexes (0 = first chapter).
+     * Spine (reading order) indexes differ when the EPUB carries cover,
+     * title, or contents pages before Chapter 1. That offset made Detail
+     * say Chapter 377 while the reader said Chapter 374 (milestone 4).
+     * All progress reads and writes use the TOC index from here on.
+     */
+    private fun locatorForChapter(
+        book: OpenedBook, chapterIndex: Long, position: Double,
+    ): Locator? {
+        val entry = book.chapters.getOrNull(chapterIndex.toInt())
+        if (entry != null) {
+            val href = entry.href.substringBefore('#')
+            val link = book.readingOrder.firstOrNull {
+                it.href.toString().substringBefore('#') == href
+            }
+            if (link != null) {
+                return Locator(
+                    href = link.url(),
+                    mediaType = link.mediaType ?: MediaType.XHTML,
+                    title = entry.title,
+                    locations = Locator.Locations(
+                        progression = position.coerceIn(0.0, 1.0)),
+                )
+            }
+        }
+        return locatorFor(book, chapterIndex, position)
+    }
+
+    /**
+     * Map a Readium locator to the canonical progress shape: TOC chapter
+     * index, position in chapter, and percent of chapters. Percent from
+     * chapters, not spine items, so front matter cannot shift it. This
+     * one source feeds the reader footer, Detail, Home, and the server.
+     */
     fun positionOf(book: OpenedBook, locator: Locator): ReaderPosition {
         val href = locator.href.toString().substringBefore('#')
-        val index = book.readingOrder.indexOfFirst {
+        val tocIndex = book.chapters.indexOfFirst {
+            it.href.substringBefore('#') == href
+        }
+        val spineIndex = book.readingOrder.indexOfFirst {
             it.href.toString().substringBefore('#') == href
         }.let { if (it < 0) 0 else it }
-        val inChapter = locator.locations.progression ?: 0.0
-        val total = locator.locations.totalProgression
-            ?: if (book.readingOrder.isEmpty()) 0.0
-            else (index + inChapter) / book.readingOrder.size
-        return ReaderPosition(
-            chapterIndex = index.toLong(),
-            positionInChapter = inChapter.coerceIn(0.0, 1.0),
-            percent = total.coerceIn(0.0, 1.0),
-            locatorJson = locator.toJSON().toString(),
-            chapterTitle = locator.title,
-        )
+        val inChapter = (locator.locations.progression ?: 0.0).coerceIn(0.0, 1.0)
+        return if (tocIndex >= 0 && book.chapters.isNotEmpty()) {
+            ReaderPosition(
+                chapterIndex = tocIndex.toLong(),
+                positionInChapter = inChapter,
+                percent = ((tocIndex + inChapter) / book.chapters.size)
+                    .coerceIn(0.0, 1.0),
+                locatorJson = locator.toJSON().toString(),
+                chapterTitle = book.chapters[tocIndex].title,
+            )
+        } else {
+            val total = locator.locations.totalProgression
+                ?: if (book.readingOrder.isEmpty()) 0.0
+                else (spineIndex + inChapter) / book.readingOrder.size
+            ReaderPosition(
+                chapterIndex = spineIndex.toLong(),
+                positionInChapter = inChapter,
+                percent = total.coerceIn(0.0, 1.0),
+                locatorJson = locator.toJSON().toString(),
+                chapterTitle = locator.title,
+            )
+        }
     }
 
     private fun locatorFor(book: OpenedBook, chapterIndex: Long, position: Double): Locator? {

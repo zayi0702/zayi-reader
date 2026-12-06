@@ -10,6 +10,22 @@ import kotlin.math.abs
 fun formatChapters(chapters: Long): String =
     if (chapters <= 0) "Chapters unknown" else "%,d chapters".format(chapters)
 
+/**
+ * Short chapter fact for narrow cards. "657 ch" fits beside the size.
+ * The long form clipped the number off the card edge (milestone 4).
+ */
+fun formatChaptersShort(chapters: Long): String =
+    if (chapters <= 0) "Ch. unknown" else "%,d ch".format(chapters)
+
+/**
+ * Chapter indexes are zero-based everywhere in the app (TOC order).
+ * The label a reader sees is index + 1. One function, so Home, Detail,
+ * Library, and the reader footer can never disagree by one again.
+ */
+fun formatChapterLabel(chapterIndex: Long): String = "Chapter ${chapterIndex + 1}"
+
+fun formatChapterShort(chapterIndex: Long): String = "Ch. ${chapterIndex + 1}"
+
 fun formatSize(bytes: Long): String = when {
     bytes <= 0 -> "Size unknown"
     bytes < 1024 -> "$bytes B"
@@ -18,8 +34,13 @@ fun formatSize(bytes: Long): String = when {
     else -> "%.2f GB".format(bytes / (1024.0 * 1024 * 1024))
 }
 
+/**
+ * One percent rule for every screen: round to the nearest whole percent.
+ * Truncation made the reader say 57% where Detail said 58% (milestone 4).
+ */
 fun formatPercent(percent: Double?): String =
-    if (percent == null) "" else "${(percent.coerceIn(0.0, 1.0) * 100).toInt()}% read"
+    if (percent == null) ""
+    else "${kotlin.math.round(percent.coerceIn(0.0, 1.0) * 100).toInt()}% read"
 
 fun statusLabel(status: String): String = when (status.lowercase()) {
     "ongoing" -> "Ongoing"
