@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.1.1 — 2026-12-07
+
+Fixes from a full end-user UX audit on the Realme test phone.
+
+- Updates need no setup. The GitHub repo field is gone from
+  Settings; the update source is fixed in the app. The result of
+  Check for updates now shows under the button.
+- Tap the centre of a page to show or hide the reader bars.
+  Left edge goes back, right edge goes forward.
+- Progress saves on every page turn, so resume is exact even if
+  the app is killed mid-chapter.
+- Opening a book no longer waits on a slow server progress merge.
+- Plain words: no "Status unknown", no "Signals from ...", font
+  size without "px", "Under 1% read" instead of "0% read" after
+  starting a long book, whole hours for very long books.
+
 ## 1.1.0 — 2026-12-07
 
 Reader display depth, from the Moon+ feature study adopt list.

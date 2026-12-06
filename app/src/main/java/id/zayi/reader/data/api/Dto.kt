@@ -155,8 +155,7 @@ data class SignalsDto(
                 else "Rating %.1f".format(it))
         }
         readCount?.takeIf { it > 0 }?.let { add("%,d reads".format(it)) }
-        if (sources.isNotEmpty()) add("Signals from " + sources.joinToString(", "))
-        if (stale) add("Signals may be out of date")
+        if (stale) add("Rating may be out of date")
     }
 }
 

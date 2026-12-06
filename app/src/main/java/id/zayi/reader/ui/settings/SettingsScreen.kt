@@ -63,11 +63,13 @@ fun SettingsScreen(onLoggedOut: () -> Unit) {
 
     var server by remember { mutableStateOf(app.secrets.serverUrl) }
     var token by remember { mutableStateOf("") }
-    var repo by remember { mutableStateOf(settings.updatesRepo) }
     var notice by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var update by remember { mutableStateOf<UpdateInfo?>(null) }
     var updateProgress by remember { mutableStateOf<Float?>(null) }
+    // Update results show under the button. The top notice is off screen
+    // when the reader is at the bottom of Settings.
+    var updateNotice by remember { mutableStateOf<String?>(null) }
 
     val notificationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -176,8 +178,8 @@ fun SettingsScreen(onLoggedOut: () -> Unit) {
             else "Theme saved."
         }
         Text(
-            "E-ink mode fits the Bigme B6: pure black on white, no animation, " +
-                "56dp rows, paged reading.",
+            "E-ink mode is for e-ink readers: black on white, no " +
+                "animation, larger rows.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -304,7 +306,7 @@ fun SettingsScreen(onLoggedOut: () -> Unit) {
         Text(
             "Font size, line spacing, paragraph spacing, indent, alignment, " +
                 "brightness, and filter strength are in the reader. " +
-                "Tap the centre of a page, then tap Text.",
+                "Tap the centre of a page, then tap the text icon at the top.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -328,14 +330,6 @@ fun SettingsScreen(onLoggedOut: () -> Unit) {
         Section("App updates")
         Text("Version ${BuildConfig.VERSION_NAME}",
             style = MaterialTheme.typography.bodyLarge)
-        Spacer(Modifier.height(8.dp))
-        OutlinedTextField(
-            value = repo, onValueChange = { repo = it },
-            label = { Text("GitHub update repo") },
-            placeholder = { Text("owner/zayi-reader") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-        )
         Spacer(Modifier.height(12.dp))
         if (updateProgress != null) {
             ThinProgressBar(updateProgress ?: 0f)
@@ -346,19 +340,23 @@ fun SettingsScreen(onLoggedOut: () -> Unit) {
         }
         PrimaryAction(if (busy) "Checking" else "Check for updates", enabled = !busy) {
             scope.launch {
-                busy = true; notice = null
-                app.settings.update { it.copy(updatesRepo = repo.trim()) }
+                busy = true; updateNotice = null
                 try {
-                    val found = app.updateChecker.check(repo)
+                    val found = app.updateChecker.check(settings.updatesRepo)
                     app.settings.update {
                         it.copy(lastUpdateCheckMs = System.currentTimeMillis())
                     }
-                    if (found == null) notice = "This is the latest version."
+                    if (found == null) updateNotice = "This is the latest version."
                     else update = found
                 } catch (e: Exception) {
-                    notice = e.message ?: "Update check failed."
+                    updateNotice = "Update check failed. Check your connection and try again."
                 } finally { busy = false }
             }
+        }
+        if (updateNotice != null) {
+            Spacer(Modifier.height(12.dp))
+            Text(updateNotice!!, style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.primary)
         }
         Spacer(Modifier.height(32.dp))
     }

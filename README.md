@@ -24,7 +24,7 @@ novels. Main job: resume reading fast, then find the next book.
   bottom sheet (font size, line spacing, margins, paragraph spacing,
   first-line indent, alignment, serif / sans / custom font), dark,
   light, sepia, and e-ink themes, chapter drawer, tap zones (left 1/4 back,
-  right 3/4 forward, top and bottom 1/8 for chrome), volume keys.
+  right 1/4 forward, centre for chrome), volume keys.
 - Reader display depth (1.1.0): edge slide for brightness (left edge) and
   font size (right edge), warm blue-light filter with strength control
   (never in e-ink mode), custom font import from a file (checked, stored
@@ -143,9 +143,10 @@ key, or Android refuses the update and forces an uninstall.
 Before a release: bump `versionCode` and `versionName` in
 `app/build.gradle.kts`, build, secret-scan the tree and the APK, then
 publish the APK on GitHub Releases with the changelog and a
-`SHA-256: <hex>` line in the notes. Set the repo as `owner/repo` in
-Settings, App updates, on each device. The repo is public and the APK
-holds no secrets, so no token is needed to check for updates.
+`SHA-256: <hex>` line in the notes. The update repo is fixed in the
+app (`zayi0702/zayi-reader`); there is no setting for it. The repo is
+public and the APK holds no secrets, so no token is needed to check
+for updates.
 
 ## Project layout
 

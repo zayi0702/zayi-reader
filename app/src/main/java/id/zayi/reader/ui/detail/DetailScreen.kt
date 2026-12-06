@@ -133,7 +133,7 @@ fun DetailScreen(bookId: Long, onBack: () -> Unit, onRead: (Long) -> Unit, onOpe
                                 statusLabel(d?.status ?: card.status),
                                 formatChapters(d?.chapters ?: card.chapters),
                                 formatSize(d?.sizeBytes ?: card.sizeBytes),
-                            ).joinToString(" · "),
+                            ).filter { it.isNotBlank() }.joinToString(" · "),
                             style = MaterialTheme.typography.bodyMedium,
                         )
                         formatUpdated(d?.updatedAt ?: card.updatedAt).takeIf { it.isNotEmpty() }?.let {
@@ -189,7 +189,7 @@ fun DetailScreen(bookId: Long, onBack: () -> Unit, onRead: (Long) -> Unit, onOpe
                         Text("Downloading. ${((downloadProgress ?: 0f) * 100).toInt()}%",
                             style = MaterialTheme.typography.bodyMedium)
                     } else if (downloaded) {
-                        SecondaryAction("Downloaded. Read offline is ready", enabled = false) {}
+                        SecondaryAction("Downloaded for offline reading", enabled = false) {}
                         Spacer(Modifier.height(12.dp))
                         SecondaryAction("Delete download", enabled = !busy) {
                             scope.launch {

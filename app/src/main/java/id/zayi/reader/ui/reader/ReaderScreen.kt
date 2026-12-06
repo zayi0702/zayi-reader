@@ -96,13 +96,13 @@ import id.zayi.reader.ui.readerColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.abs
 
 /**
  * Reader. Readium EPUB navigator in a fragment, Compose chrome around it.
  *
- * Tap zones: left 1/4 back, right 3/4 forward, top and bottom 1/8 show or
- * hide chrome. Volume keys turn pages. Progress saves locally on every page
+ * Tap zones: left 1/4 back, right 1/4 forward, centre and the top and
+ * bottom 1/8 show or hide chrome. Volume keys turn pages. Progress saves
+ * locally on every page
  * turn, then queues for the server. A chapter jump from the drawer is an
  * explicit write, the only kind that may rewind.
  * No TTS button in V1. Read-aloud is V2 (see reader/ReadAloud.kt).
@@ -239,7 +239,12 @@ fun ReaderScreen(
             }
             status = "Opening book"
             // Server progress merges first, so a second device resumes here.
-            runCatching { app.repository.mergeServerProgress() }
+            // Server merge must not hold the book hostage on a slow network.
+            runCatching {
+                kotlinx.coroutines.withTimeoutOrNull(4000) {
+                    app.repository.mergeServerProgress()
+                }
+            }
             val local = app.repository.localProgress(bookId)
             val fontFile = FontStore.fontFile(context, storedReader.customFontFile)
             val opened = ReadiumGateway.open(context, file, fontFile)
@@ -261,7 +266,13 @@ fun ReaderScreen(
                         true
                     }
                     x < w / 4f -> { turn(false); true }
-                    else -> { turn(true); true }
+                    x > w * 3f / 4f -> { turn(true); true }
+                    else -> {
+                        // Centre tap: show or hide chrome, like Moon+.
+                        chrome = !chrome
+                        if (chrome) contextStrip = null
+                        true
+                    }
                 }
             }
             fragment = nav
@@ -319,25 +330,18 @@ fun ReaderScreen(
         val frag = fragment ?: return@LaunchedEffect
         val opened = book ?: return@LaunchedEffect
         val flow = ReadiumGateway.locatorFlow(frag) ?: return@LaunchedEffect
-        var lastSavedChapter = -1L
-        var lastSavedPercent = -1.0
-        var lastSavedAt = 0L
         flow.collect { locator ->
             val pos = ReadiumGateway.positionOf(opened, locator)
             position = pos
             if (sessionStartPercent == null) sessionStartPercent = pos.percent
-            val now = System.currentTimeMillis()
-            val chapterChanged = pos.chapterIndex != lastSavedChapter
-            val moved = abs(pos.percent - lastSavedPercent) > 0.0005
-            if (chapterChanged || (moved && now - lastSavedAt > 2000)) {
-                lastSavedChapter = pos.chapterIndex
-                lastSavedPercent = pos.percent
-                lastSavedAt = now
-                app.repository.saveProgress(
-                    bookId, pos.chapterIndex, pos.positionInChapter,
-                    pos.percent, pos.locatorJson, explicit = false,
-                )
-            }
+            // Save every page turn. The old throttle (percent moved and
+            // 2 s passed) lost the last pages when the app was killed
+            // before exit, so resume fell back to the chapter start.
+            // The queue holds one row per book, so this stays cheap.
+            app.repository.saveProgress(
+                bookId, pos.chapterIndex, pos.positionInChapter,
+                pos.percent, pos.locatorJson, explicit = false,
+            )
         }
     }
 
@@ -601,7 +605,7 @@ fun ReaderScreen(
                                 ReadiumGateway.submitPreferences(
                                     it, readerSettings.copy(fontScale = next))
                             }
-                            hudText = "Font ${(next * 16).toInt()} px"
+                            hudText = "Font size ${(next * 16).toInt()}"
                         }
                     },
                     onEnd = { hudText = null },
@@ -822,7 +826,7 @@ private fun TextSettingsSheet(
         }
 
         SettingSlider(
-            label = "Font size", valueText = "${(settings.fontScale * 16).toInt()} px",
+            label = "Font size", valueText = "${(settings.fontScale * 16).toInt()}",
             value = settings.fontScale.toFloat(), range = 0.8f..2.0f,
             textColor = textColor, mutedColor = mutedColor,
             accentColor = accentColor, trackColor = trackColor,

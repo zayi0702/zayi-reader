@@ -16,6 +16,9 @@ enum class FontChoice { SERIF, SANS, CUSTOM }
 enum class AutoTheme { OFF, SYSTEM, SCHEDULE }
 
 /** Reader and app settings. Plain preferences; no secrets here. */
+/** Where app updates come from. Machinery, not a user setting. */
+const val UPDATE_REPO = "zayi0702/zayi-reader"
+
 data class ReaderSettings(
     val theme: ReaderTheme = ReaderTheme.DARK,
     /** Font size as a Readium scale. 1.19 is about 19px on a 16px base. */
@@ -56,8 +59,8 @@ data class AppSettings(
     val reader: ReaderSettings = ReaderSettings(),
     val wifiOnlyDownloads: Boolean = true,
     val dailyDigest: Boolean = true,
-    /** "owner/repo" for GitHub Releases updates. Empty means not set yet. */
-    val updatesRepo: String = "",
+    /** GitHub Releases repo for updates. Fixed in code, never shown. */
+    val updatesRepo: String = UPDATE_REPO,
     val lastUpdateCheckMs: Long = 0L,
     val lastDigestCheckMs: Long = 0L,
     /** Auto day/night switch. E-ink mode always wins over this. */
@@ -107,7 +110,7 @@ class SettingsStore(context: Context) {
             ),
             wifiOnlyDownloads = prefs.getBoolean("wifi_only", true),
             dailyDigest = prefs.getBoolean("daily_digest", true),
-            updatesRepo = prefs.getString("updates_repo", "") ?: "",
+            updatesRepo = UPDATE_REPO,
             lastUpdateCheckMs = prefs.getLong("last_update_check", 0L),
             lastDigestCheckMs = prefs.getLong("last_digest_check", 0L),
             autoTheme = enumOr("auto_theme", AutoTheme.OFF),
@@ -172,6 +175,10 @@ fun formatRemaining(chapterMinutes: Double?, bookMinutes: Double?): String {
     fun span(minutes: Double): String = when {
         minutes < 1.0 -> "under 1 min"
         minutes < 60.0 -> "${minutes.toInt().coerceAtLeast(1)} min"
+        minutes >= 600.0 ->
+            // Long books: whole hours only. "180 h 9 min" is false
+            // precision for an estimate.
+            "${kotlin.math.round(minutes / 60).toInt()} hours"
         else -> {
             val h = (minutes / 60).toInt()
             val m = (minutes % 60).toInt()

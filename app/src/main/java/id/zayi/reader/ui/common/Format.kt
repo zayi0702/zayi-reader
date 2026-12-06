@@ -38,14 +38,18 @@ fun formatSize(bytes: Long): String = when {
  * One percent rule for every screen: round to the nearest whole percent.
  * Truncation made the reader say 57% where Detail said 58% (milestone 4).
  */
-fun formatPercent(percent: Double?): String =
-    if (percent == null) ""
-    else "${kotlin.math.round(percent.coerceIn(0.0, 1.0) * 100).toInt()}% read"
+fun formatPercent(percent: Double?): String = when {
+    percent == null -> ""
+    // Started but under one percent: "0% read · Ch. 28" reads as a bug.
+    percent > 0.0 && percent < 0.005 -> "Under 1% read"
+    else -> "${kotlin.math.round(percent.coerceIn(0.0, 1.0) * 100).toInt()}% read"
+}
 
 fun statusLabel(status: String): String = when (status.lowercase()) {
     "ongoing" -> "Ongoing"
     "completed", "complete" -> "Completed"
-    else -> "Status unknown"
+    // Unknown status is missing data, not a fact for the reader.
+    else -> ""
 }
 
 /** Accepts ISO-8601, epoch seconds, or epoch milliseconds. */

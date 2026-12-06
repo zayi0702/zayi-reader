@@ -134,6 +134,7 @@ fun ThinProgressBar(
 /** One fact line on a narrow card. Never wraps, never clips a number. */
 @Composable
 private fun CardFact(text: String) {
+    if (text.isBlank()) return
     Text(
         text, style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,

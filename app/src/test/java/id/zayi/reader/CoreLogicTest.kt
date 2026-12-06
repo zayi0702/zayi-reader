@@ -59,6 +59,7 @@ class CoreLogicTest {
         assertEquals("57% read", formatPercent(0.568))
         assertEquals("58% read", formatPercent(0.576))
         assertEquals("0% read", formatPercent(0.0))
+        assertEquals("Under 1% read", formatPercent(0.0037))
         assertEquals("", formatPercent(null))
     }
 
@@ -107,6 +108,9 @@ class CoreLogicTest {
         assertEquals("about under 1 min left in chapter",
             formatRemaining(0.4, null))
         assertEquals("", formatRemaining(null, null))
+        // Long books: whole hours, no false precision.
+        assertEquals("about 180 hours left in book",
+            formatRemaining(null, 10809.0))
     }
 
     @Test
