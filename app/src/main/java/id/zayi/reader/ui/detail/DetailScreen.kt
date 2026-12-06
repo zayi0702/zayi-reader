@@ -1,0 +1,305 @@
+package id.zayi.reader.ui.detail
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import id.zayi.reader.ZayiApp
+import id.zayi.reader.data.BookCard
+import id.zayi.reader.data.api.BookDetailDto
+import id.zayi.reader.ui.LocalEink
+import id.zayi.reader.ui.common.BookCover
+import id.zayi.reader.ui.common.ErrorState
+import id.zayi.reader.ui.common.LoadingState
+import id.zayi.reader.ui.common.PrimaryAction
+import id.zayi.reader.ui.common.SecondaryAction
+import id.zayi.reader.ui.common.formatChapters
+import id.zayi.reader.ui.common.formatPercent
+import id.zayi.reader.ui.common.formatSize
+import id.zayi.reader.ui.common.formatUpdated
+import id.zayi.reader.ui.common.statusLabel
+import kotlinx.coroutines.launch
+
+/**
+ * Book detail. One primary action: Read. Then download, finished, follow.
+ * Series volumes list below when the book is part of a series.
+ */
+@Composable
+fun DetailScreen(bookId: Long, onBack: () -> Unit, onRead: (Long) -> Unit, onOpenBook: (Long) -> Unit) {
+    val context = LocalContext.current
+    val app = context.applicationContext as ZayiApp
+    val scope = rememberCoroutineScope()
+    var detail by remember { mutableStateOf<BookDetailDto?>(null) }
+    var cached by remember { mutableStateOf<BookCard?>(null) }
+    var downloaded by remember { mutableStateOf(false) }
+    var downloadProgress by remember { mutableStateOf<Float?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+
+    suspend fun load() {
+        cached = runCatching { app.repository.cachedCard(bookId) }.getOrNull()
+        downloaded = app.repository.downloadedFile(bookId) != null
+        try {
+            detail = app.repository.detail(bookId)
+            error = null
+        } catch (e: Exception) {
+            if (cached == null) error = e.message ?: "Could not load this book."
+            else notice = "Offline. Showing saved details."
+        }
+    }
+
+    LaunchedEffect(bookId) { load() }
+
+    val d = detail
+    val title = d?.title ?: cached?.title
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack, modifier = Modifier.heightIn(min = 48.dp)) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+            }
+            Text("Book details", style = MaterialTheme.typography.titleLarge)
+        }
+        when {
+            title == null && error != null -> ErrorState(error!!) { scope.launch { load() } }
+            title == null -> LoadingState("Loading book")
+            else -> {
+                val card = cached ?: BookCard(
+                    id = bookId, title = title, author = d?.author,
+                    status = d?.status ?: "unknown", chapters = d?.chapters ?: 0,
+                    sizeBytes = d?.sizeBytes ?: 0,
+                    coverUrl = app.api.coverUrl(bookId, d?.coverUrl),
+                    genres = d?.genres ?: emptyList(), updatedAt = d?.updatedAt,
+                    isNew = false, newChapters = 0,
+                    progressPercent = d?.progress?.normalizedPercent,
+                    lastChapter = d?.progress?.chapterIndex,
+                    finished = d?.finished ?: false, following = d?.following ?: false,
+                    seriesTitle = d?.seriesTitle,
+                )
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                    BookCover(card, Modifier.width(132.dp).aspectRatio(2f / 3f))
+                    Spacer(Modifier.width(16.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(title, style = MaterialTheme.typography.headlineMedium)
+                        (d?.author ?: card.author)?.takeIf { it.isNotBlank() }?.let {
+                            Spacer(Modifier.height(4.dp))
+                            Text(it, style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            listOf(
+                                statusLabel(d?.status ?: card.status),
+                                formatChapters(d?.chapters ?: card.chapters),
+                                formatSize(d?.sizeBytes ?: card.sizeBytes),
+                            ).joinToString(" · "),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        formatUpdated(d?.updatedAt ?: card.updatedAt).takeIf { it.isNotEmpty() }?.let {
+                            Text(it, style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        val genres = d?.genres ?: card.genres
+                        if (genres.isNotEmpty()) {
+                            Text(genres.joinToString(", "),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        val percent = d?.progress?.normalizedPercent ?: card.progressPercent
+                        if (percent != null && percent > 0) {
+                            Spacer(Modifier.height(8.dp))
+                            LinearProgressIndicator(
+                                progress = { percent.toFloat().coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth().height(4.dp),
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                            )
+                            Text(
+                                listOfNotNull(
+                                    formatPercent(percent),
+                                    (d?.progress?.chapterIndex ?: card.lastChapter)
+                                        ?.takeIf { it > 0 }?.let { "Chapter $it" },
+                                ).joinToString(" · "),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+
+                if (notice != null) {
+                    Text(notice!!, Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium)
+                }
+                d?.signalLines?.forEach { signal ->
+                    Text(signal, Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+
+                Column(Modifier.padding(16.dp)) {
+                    PrimaryAction(
+                        if ((d?.progress?.normalizedPercent ?: card.progressPercent ?: 0.0) > 0)
+                            "Continue reading" else "Read",
+                    ) { onRead(bookId) }
+                    Spacer(Modifier.height(12.dp))
+                    if (downloadProgress != null) {
+                        LinearProgressIndicator(
+                            progress = { downloadProgress ?: 0f },
+                            modifier = Modifier.fillMaxWidth().height(6.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                            trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text("Downloading. ${((downloadProgress ?: 0f) * 100).toInt()}%",
+                            style = MaterialTheme.typography.bodyMedium)
+                    } else if (downloaded) {
+                        SecondaryAction("Downloaded. Read offline is ready", enabled = false) {}
+                        Spacer(Modifier.height(12.dp))
+                        SecondaryAction("Delete download", enabled = !busy) {
+                            scope.launch {
+                                busy = true
+                                app.repository.deleteDownload(bookId)
+                                downloaded = false; busy = false
+                                notice = "Download deleted. Progress stays on the server."
+                            }
+                        }
+                    } else {
+                        SecondaryAction("Download for offline", enabled = !busy) {
+                            scope.launch {
+                                busy = true; notice = null; downloadProgress = 0f
+                                try {
+                                    app.repository.download(bookId) { done, total ->
+                                        if (total > 0) downloadProgress =
+                                            done.toFloat() / total.toFloat()
+                                    }
+                                    downloaded = true
+                                    notice = "Downloaded. You can read this book offline."
+                                } catch (e: Exception) {
+                                    notice = e.message ?: "Download failed. Try again."
+                                } finally {
+                                    downloadProgress = null; busy = false
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    val finished = d?.finished ?: card.finished
+                    SecondaryAction(
+                        if (finished) "Finished. Tap to undo" else "Mark finished",
+                        enabled = !busy,
+                    ) {
+                        scope.launch {
+                            busy = true
+                            try {
+                                app.repository.setFinished(bookId, !finished)
+                                detail = detail?.copy(finished = !finished)
+                                cached = cached?.copy(finished = !finished)
+                            } catch (e: Exception) {
+                                notice = e.message ?: "Could not save. Try again."
+                            } finally { busy = false }
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    val following = d?.following ?: card.following
+                    SecondaryAction(
+                        if (following) "Following. Tap to stop" else "Follow for new chapters",
+                        enabled = !busy,
+                    ) {
+                        scope.launch {
+                            busy = true
+                            try {
+                                app.repository.setFollowing(bookId, !following)
+                                detail = detail?.copy(following = !following)
+                                cached = cached?.copy(following = !following)
+                                notice = if (!following)
+                                    "Following. One daily note will name new chapters."
+                                else "No longer following this book."
+                            } catch (e: Exception) {
+                                notice = e.message ?: "Could not save. Try again."
+                            } finally { busy = false }
+                        }
+                    }
+                }
+
+                d?.synopsis?.takeIf { it.isNotBlank() }?.let { synopsis ->
+                    Text("About this book", style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.padding(horizontal = 16.dp))
+                    Spacer(Modifier.height(8.dp))
+                    // Server synopses carry literal &#10; line breaks.
+                    Text(synopsis.replace("&#10;", "\n").replace("&#13;", ""),
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.padding(horizontal = 16.dp))
+                    Spacer(Modifier.height(16.dp))
+                }
+
+                val volumes = d?.volumes ?: emptyList()
+                if (volumes.isNotEmpty()) {
+                    Text(
+                        d?.seriesTitle?.let { "Volumes: $it" } ?: "Series volumes",
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    volumes.forEach { volume ->
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .clickable(enabled = volume.id != bookId) { onOpenBook(volume.id) }
+                                .heightIn(min = if (LocalEink.current) 56.dp else 48.dp)
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    volume.volumeLabel ?: volume.title,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = if (volume.id == bookId)
+                                        MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    "${formatChapters(volume.chapters)} · ${formatSize(volume.sizeBytes)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (volume.id == bookId) {
+                                Text("This book", style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(32.dp))
+            }
+        }
+    }
+}

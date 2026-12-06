@@ -1,0 +1,279 @@
+package id.zayi.reader.data
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import id.zayi.reader.data.api.ApiClient
+import id.zayi.reader.data.api.BookCardDto
+import id.zayi.reader.data.api.BookDetailDto
+import id.zayi.reader.data.api.HomeDto
+import id.zayi.reader.data.api.ProgressConflictException
+import id.zayi.reader.data.api.ProgressWriteDto
+import id.zayi.reader.data.db.BookEntity
+import id.zayi.reader.data.db.DownloadEntity
+import id.zayi.reader.data.db.HomeRowEntity
+import id.zayi.reader.data.db.ProgressEntity
+import id.zayi.reader.data.db.ProgressQueueEntity
+import id.zayi.reader.data.db.ZayiDatabase
+import id.zayi.reader.data.sync.SyncScheduler
+import kotlinx.coroutines.flow.Flow
+import java.io.File
+
+/** Domain card the UI renders. Built from DTOs or from the Room cache. */
+data class BookCard(
+    val id: Long, val title: String, val author: String?, val status: String,
+    val chapters: Long, val sizeBytes: Long, val coverUrl: String?,
+    val genres: List<String>, val updatedAt: String?, val isNew: Boolean,
+    val newChapters: Long, val progressPercent: Double?, val lastChapter: Long?,
+    val finished: Boolean, val following: Boolean, val seriesTitle: String?,
+    val seriesCount: Long = 0, val volumeLabel: String? = null,
+)
+
+data class HomeRows(
+    val continueReading: List<BookCard> = emptyList(),
+    val recentlyUpdated: List<BookCard> = emptyList(),
+    val recommended: List<BookCard> = emptyList(),
+    val random: List<BookCard> = emptyList(),
+) { val isEmpty get() = continueReading.isEmpty() && recentlyUpdated.isEmpty() &&
+        recommended.isEmpty() && random.isEmpty() }
+
+class BookRepository(
+    private val context: Context,
+    private val api: ApiClient,
+    private val db: ZayiDatabase,
+    private val secrets: SecretStore,
+    private val settings: SettingsStore,
+) {
+    private fun BookCardDto.toCard() = BookCard(
+        id, title, author, status, chapters, sizeBytes, api.coverUrl(id, coverUrl),
+        genres, updatedAt, isNew, newChapters, progressPercent, lastChapter,
+        finished, following, seriesTitle, seriesCount, volumeLabel,
+    )
+
+    private fun BookCardDto.toEntity(now: Long) = BookEntity(
+        id, title, author, status, chapters, sizeBytes, coverUrl,
+        genres.joinToString(","), updatedAt, isNew, newChapters, progressPercent,
+        lastChapter, finished, following, seriesTitle, now,
+    )
+
+    private fun BookEntity.toCard() = BookCard(
+        id, title, author, status, chapters, sizeBytes, api.coverUrl(id, coverUrl),
+        if (genresCsv.isBlank()) emptyList() else genresCsv.split(","),
+        updatedAt, isNew, newChapters, progressPercent, lastChapter,
+        finished, following, seriesTitle,
+    )
+
+    /** Cache-first: Home shows at once, then refresh() replaces it. */
+    suspend fun cachedHome(): HomeRows {
+        val rows = db.books().homeRows()
+        if (rows.isEmpty()) return HomeRows()
+        val byId = db.books().books(rows.map { it.bookId }.distinct()).associateBy { it.id }
+        fun row(key: String) = rows.filter { it.rowKey == key }.sortedBy { it.position }
+            .mapNotNull { byId[it.bookId]?.toCard() }
+        return HomeRows(row("continue"), row("updated"), row("recommended"), row("random"))
+    }
+
+    suspend fun refreshHome(): HomeRows {
+        val home: HomeDto = api.home()
+        val now = System.currentTimeMillis()
+        val all = (home.continueReading + home.recentlyUpdated +
+            home.recommended + home.random).distinctBy { it.id }
+        db.books().upsertBooks(all.map { it.toEntity(now) })
+        db.books().clearHomeRows()
+        fun rows(key: String, list: List<BookCardDto>) =
+            list.mapIndexed { i, b -> HomeRowEntity(key, b.id, i) }
+        db.books().insertHomeRows(
+            rows("continue", home.continueReading) + rows("updated", home.recentlyUpdated) +
+                rows("recommended", home.recommended) + rows("random", home.random)
+        )
+        // Seed local progress from card progress first. Continue-row
+        // positions can come from Moon+ and may not exist in the server
+        // progress table, so /api/progress alone cannot seed resume.
+        for (card in all) {
+            card.progress?.let {
+                mergeProgress(card.id, it.chapterIndex, it.positionInChapter,
+                    it.normalizedPercent, it.updatedAtMs, it.locatorJson)
+            }
+        }
+        // Merge server progress into local state with the anti-rewind guard.
+        runCatching { mergeServerProgress() }
+        return HomeRows(
+            home.continueReading.map { it.toCard() },
+            home.recentlyUpdated.map { it.toCard() },
+            home.recommended.map { it.toCard() },
+            home.random.map { it.toCard() },
+        )
+    }
+
+    suspend fun browse(
+        genres: List<String>, status: String?, minCh: Long?, maxCh: Long?,
+        sort: String, page: Int,
+    ): Pair<List<BookCard>, Pair<Long, List<String>>> {
+        val result = api.browse(genres, status, minCh, maxCh, sort, page)
+        val now = System.currentTimeMillis()
+        db.books().upsertBooks(result.books.map { it.toEntity(now) })
+        return result.books.map { it.toCard() } to (result.totalPages to result.genres)
+    }
+
+    suspend fun search(query: String): List<BookCard> {
+        val result = api.search(query)
+        val now = System.currentTimeMillis()
+        db.books().upsertBooks(result.books.map { it.toEntity(now) })
+        return result.books.map { it.toCard() }
+    }
+
+    suspend fun detail(id: Long): BookDetailDto {
+        val detail = api.bookDetail(id)
+        db.books().upsertBook(detail.toCard().toEntity(System.currentTimeMillis()))
+        val seed = detail.progress
+        if (seed != null) {
+            mergeProgress(seed.bookId.takeIf { b -> b != 0L } ?: id,
+                seed.chapterIndex, seed.positionInChapter, seed.normalizedPercent,
+                seed.updatedAtMs, seed.locatorJson)
+        } else {
+            // No canonical row: fall back to the cached card position
+            // (Moon+ continue data) so resume still works.
+            cachedCard(id)?.let { card ->
+                if (card.lastChapter != null && (card.progressPercent ?: 0.0) > 0) {
+                    mergeProgress(id, card.lastChapter, 0.0,
+                        card.progressPercent ?: 0.0, 0L, null)
+                }
+            }
+        }
+        return detail
+    }
+
+    suspend fun cachedCard(id: Long): BookCard? = db.books().book(id)?.toCard()
+
+    suspend fun setFinished(id: Long, value: Boolean) {
+        api.putFinished(id, value); db.books().setFinished(id, value)
+    }
+
+    suspend fun setFollowing(id: Long, value: Boolean) {
+        api.putFollow(id, value); db.books().setFollowing(id, value)
+    }
+
+    // ---- Downloads -------------------------------------------------------
+
+    fun bookFile(bookId: Long): File =
+        File(File(context.filesDir, "books"), "$bookId.epub")
+
+    suspend fun downloadedFile(bookId: Long): File? {
+        val row = db.downloads().download(bookId) ?: return null
+        return File(row.filePath).takeIf { it.exists() && it.length() > 0 }
+    }
+
+    val downloadsFlow: Flow<List<DownloadEntity>> = db.downloads().allFlow()
+    val downloadBytesFlow: Flow<Long> = db.downloads().totalBytesFlow()
+
+    fun onWifi(): Boolean {
+        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return false
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+    }
+
+    /** Throws with a plain message when Wi-Fi-only blocks the download. */
+    suspend fun download(bookId: Long, onProgress: (Long, Long) -> Unit = { _, _ -> }): File {
+        downloadedFile(bookId)?.let { return it }
+        if (settings.state.value.wifiOnlyDownloads && !onWifi()) {
+            throw IllegalStateException(
+                "Wi-Fi only is on and this device is not on Wi-Fi. " +
+                    "Join Wi-Fi, or turn the setting off in Settings.")
+        }
+        val target = bookFile(bookId)
+        val bytes = api.downloadBook(bookId, target, onProgress)
+        db.downloads().upsert(
+            DownloadEntity(bookId, target.absolutePath, bytes, System.currentTimeMillis()))
+        return target
+    }
+
+    suspend fun deleteDownload(bookId: Long) {
+        db.downloads().download(bookId)?.let { File(it.filePath).delete() }
+        bookFile(bookId).delete()
+        db.downloads().delete(bookId)
+    }
+
+    // ---- Progress ----------------------------------------------------------
+
+    /**
+     * Save a reading position. Local first, always. Then queue the server
+     * write and let WorkManager flush it. [explicit] is true only for a
+     * manual chapter jump; automatic saves never rewind (design section 5).
+     */
+    suspend fun saveProgress(
+        bookId: Long, chapterIndex: Long, positionInChapter: Double,
+        percent: Double, locatorJson: String?, explicit: Boolean = false,
+    ) {
+        val now = System.currentTimeMillis()
+        val current = db.progress().progress(bookId)
+        if (!explicit && current != null && chapterIndex < current.chapterIndex - 1) {
+            return // Anti-rewind guard: stale automatic positions do not move back.
+        }
+        db.progress().upsertProgress(
+            ProgressEntity(bookId, chapterIndex, positionInChapter, percent, now, locatorJson))
+        db.progress().enqueue(
+            ProgressQueueEntity(bookId, chapterIndex, positionInChapter, percent, now,
+                explicit, locatorJson))
+        SyncScheduler.enqueueProgressSync(context)
+    }
+
+    suspend fun localProgress(bookId: Long): ProgressEntity? =
+        db.progress().progress(bookId)
+
+    /** Latest timestamp wins; a big rewind needs to be newer by a clear margin. */
+    private suspend fun mergeProgress(
+        bookId: Long, chapterIndex: Long, position: Double, percent: Double,
+        updatedAtMs: Long, locatorJson: String?,
+    ) {
+        val local = db.progress().progress(bookId)
+        if (local == null) {
+            db.progress().upsertProgress(
+                ProgressEntity(bookId, chapterIndex, position, percent, updatedAtMs, locatorJson))
+            return
+        }
+        val serverNewer = updatedAtMs > local.updatedAtMs
+        val bigRewind = chapterIndex < local.chapterIndex - 1
+        if (serverNewer && !bigRewind) {
+            db.progress().upsertProgress(
+                ProgressEntity(bookId, chapterIndex, position, percent, updatedAtMs, locatorJson))
+        }
+    }
+
+    suspend fun mergeServerProgress() {
+        api.allProgress().forEach {
+            mergeProgress(it.bookId, it.chapterIndex, it.positionInChapter,
+                it.normalizedPercent, it.updatedAtMs, it.locatorJson)
+        }
+    }
+
+    /** Flush the offline queue. Returns true when the queue is empty. */
+    suspend fun flushProgressQueue(): Boolean {
+        var allSent = true
+        for (item in db.progress().queue()) {
+            try {
+                api.putProgress(item.bookId, ProgressWriteDto(
+                    deviceId = secrets.deviceId,
+                    chapterIndex = item.chapterIndex,
+                    positionInChapter = item.positionInChapter,
+                    percent = item.percent,
+                    updatedAt = item.updatedAtMs / 1000,
+                    explicit = item.explicit,
+                ))
+                db.progress().dequeue(item.bookId, item.updatedAtMs)
+            } catch (e: ProgressConflictException) {
+                // Server row wins. Adopt it locally and drop the stale
+                // queue item; retrying it would conflict forever.
+                val c = e.canonical
+                db.progress().upsertProgress(ProgressEntity(
+                    item.bookId, c.chapterIndex, c.positionInChapter,
+                    c.normalizedPercent, c.updatedAtMs, c.locatorJson))
+                db.progress().dequeue(item.bookId, item.updatedAtMs)
+            } catch (e: Exception) {
+                db.progress().bumpAttempts(item.bookId)
+                allSent = false
+            }
+        }
+        return allSent
+    }
+}

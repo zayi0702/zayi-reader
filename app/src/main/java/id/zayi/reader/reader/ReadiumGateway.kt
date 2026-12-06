@@ -1,0 +1,306 @@
+package id.zayi.reader.reader
+
+import android.content.Context
+import androidx.fragment.app.Fragment
+import androidx.fragment.app.FragmentFactory
+import id.zayi.reader.data.ReaderSettings
+import id.zayi.reader.ui.ReaderTheme
+import id.zayi.reader.ui.readerColors
+import kotlinx.coroutines.flow.StateFlow
+import org.readium.r2.navigator.epub.EpubNavigatorFactory
+import org.readium.r2.navigator.epub.EpubNavigatorFragment
+import org.readium.r2.navigator.preferences.FontFamily
+import org.readium.r2.navigator.input.DragEvent
+import org.readium.r2.navigator.input.InputListener
+import org.readium.r2.navigator.input.KeyEvent
+import org.readium.r2.navigator.input.TapEvent
+import org.readium.r2.navigator.preferences.Theme
+import org.readium.r2.shared.publication.Link
+import org.readium.r2.shared.publication.Locator
+import org.readium.r2.shared.publication.Publication
+import org.readium.r2.shared.util.AbsoluteUrl
+import org.readium.r2.shared.util.asset.AssetRetriever
+import org.readium.r2.shared.util.http.DefaultHttpClient
+import org.readium.r2.shared.util.mediatype.MediaType
+import org.readium.r2.streamer.PublicationOpener
+import org.readium.r2.streamer.parser.DefaultPublicationParser
+import java.io.File
+import java.util.zip.CRC32
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
+
+/**
+ * ALL Readium calls live in this file. The rest of the app never imports
+ * Readium, so a toolkit API change is fixed in one place.
+ *
+ * Signatures verified against the Readium 3.1.2 AARs on first compile
+ * (2026-12-06): PublicationOpener.open returns Try (getOrNull, not
+ * getOrElse); Link.href is an Href (link.url() gives the Url a Locator
+ * wants) and Link.mediaType is nullable; EpubNavigatorFragment.Listener
+ * has no onTap — taps arrive via addInputListener(InputListener), and the
+ * listener must implement onExternalLinkActivated.
+ */
+
+data class ChapterEntry(val title: String, val href: String, val index: Int)
+
+data class ReaderPosition(
+    val chapterIndex: Long,
+    val positionInChapter: Double,
+    val percent: Double,
+    val locatorJson: String?,
+    val chapterTitle: String?,
+)
+
+class OpenedBook(
+    val publication: Publication,
+    val title: String,
+    val chapters: List<ChapterEntry>,
+    internal val readingOrder: List<Link>,
+) {
+    fun close() { runCatching { publication.close() } }
+}
+
+object ReadiumGateway {
+
+    /**
+     * Library EPUBs use epub:type without declaring xmlns:epub. Moon+
+     * tolerates that; the Readium WebView XML parser does not and shows
+     * an error page instead of the chapter. Patch a cached copy once:
+     * declare the namespace on the html element of each XHTML entry.
+     * The downloaded original is never modified.
+     */
+    internal fun ensureReadable(file: File): File {
+        val patched = File(file.parentFile, file.nameWithoutExtension + ".fixed.epub")
+        if (patched.exists() && patched.length() > 0 &&
+            patched.lastModified() >= file.lastModified()) return patched
+        val needsPatch = runCatching {
+            ZipFile(file).use { zip ->
+                zip.entries().asSequence()
+                    .filter { it.name.endsWith(".xhtml") || it.name.endsWith(".html") }
+                    .any { entry ->
+                        val text = zip.getInputStream(entry).readBytes()
+                            .toString(Charsets.UTF_8)
+                        text.contains("epub:") && !text.contains("xmlns:epub")
+                    }
+            }
+        }.getOrDefault(false)
+        if (!needsPatch) return file
+        val tmp = File(file.parentFile, patched.name + ".part")
+        ZipFile(file).use { zip ->
+            ZipOutputStream(tmp.outputStream().buffered()).use { out ->
+                val entries = zip.entries().toList()
+                    .sortedBy { if (it.name == "mimetype") 0 else 1 }
+                for (entry in entries) {
+                    val bytes = zip.getInputStream(entry).readBytes()
+                    val fixed = if (entry.name.endsWith(".xhtml") ||
+                        entry.name.endsWith(".html")) {
+                        val text = bytes.toString(Charsets.UTF_8)
+                        if (text.contains("epub:") && !text.contains("xmlns:epub")) {
+                            text.replaceFirst(
+                                Regex("<html(?=[\\s>])"),
+                                "<html xmlns:epub=\"http://www.idpf.org/2007/ops\"",
+                            ).toByteArray(Charsets.UTF_8)
+                        } else bytes
+                    } else bytes
+                    val outEntry = ZipEntry(entry.name)
+                    if (entry.name == "mimetype") {
+                        outEntry.method = ZipEntry.STORED
+                        outEntry.size = fixed.size.toLong()
+                        outEntry.crc = CRC32().apply { update(fixed) }.value
+                    }
+                    out.putNextEntry(outEntry)
+                    out.write(fixed)
+                    out.closeEntry()
+                }
+            }
+        }
+        if (patched.exists()) patched.delete()
+        check(tmp.renameTo(patched)) { "Could not prepare this book file." }
+        patched.setLastModified(file.lastModified())
+        return patched
+    }
+
+    suspend fun open(context: Context, file: File): OpenedBook {
+        val readable = ensureReadable(file)
+        val httpClient = DefaultHttpClient()
+        val assetRetriever = AssetRetriever(context.contentResolver, httpClient)
+        val url = AbsoluteUrl(readable.toURI().toString())
+            ?: error("Bad book file path.")
+        val asset = assetRetriever.retrieve(url).getOrNull()
+            ?: error("Could not open this book file.")
+        val parser = DefaultPublicationParser(
+            context = context,
+            httpClient = httpClient,
+            assetRetriever = assetRetriever,
+            pdfFactory = null,
+        )
+        val opener = PublicationOpener(parser)
+        // PublicationOpener.open returns Try<Publication, OpenError> in 3.1.2.
+        val publication = opener.open(asset, allowUserInteraction = false).getOrNull()
+            ?: error("Could not read this EPUB. The file may be damaged.")
+        val toc = publication.tableOfContents
+        val chapters = if (toc.isNotEmpty()) {
+            flattenToc(toc)
+        } else {
+            publication.readingOrder.mapIndexed { i, link ->
+                ChapterEntry(link.title ?: "Chapter ${i + 1}", link.href.toString(), i)
+            }
+        }
+        return OpenedBook(
+            publication = publication,
+            title = publication.metadata.title ?: file.nameWithoutExtension,
+            chapters = chapters,
+            readingOrder = publication.readingOrder,
+        )
+    }
+
+    private fun flattenToc(links: List<Link>): List<ChapterEntry> {
+        val out = mutableListOf<ChapterEntry>()
+        fun walk(list: List<Link>) {
+            for (link in list) {
+                out += ChapterEntry(
+                    link.title ?: "Chapter ${out.size + 1}",
+                    link.href.toString(), out.size,
+                )
+                walk(link.children)
+            }
+        }
+        walk(links)
+        return out
+    }
+
+    /**
+     * Build the navigator fragment for [book]. [onTap] receives the tap point
+     * in view pixels plus the view size; return true when the tap is handled
+     * (page turn or chrome toggle) so Readium does not also act on it.
+     */
+    @OptIn(org.readium.r2.shared.ExperimentalReadiumApi::class)
+    fun createNavigator(
+        book: OpenedBook,
+        settings: ReaderSettings,
+        initialLocatorJson: String?,
+        initialChapter: Long,
+        initialPosition: Double,
+        onTap: (x: Float, y: Float, width: Int, height: Int) -> Boolean,
+    ): EpubNavigatorFragment {
+        val factory = EpubNavigatorFactory(book.publication)
+        val initialLocator = locatorFromJson(initialLocatorJson)
+            ?: locatorFor(book, initialChapter, initialPosition)
+        val fragmentFactory: FragmentFactory = factory.createFragmentFactory(
+            initialLocator = initialLocator,
+            initialPreferences = preferences(settings),
+            listener = object : EpubNavigatorFragment.Listener {
+                // External links do nothing in V1. The reader stays in the book.
+                override fun onExternalLinkActivated(url: AbsoluteUrl) = Unit
+            },
+        )
+        val fragment = fragmentFactory.instantiate(
+            EpubNavigatorFragment::class.java.classLoader!!,
+            EpubNavigatorFragment::class.java.name,
+        ) as EpubNavigatorFragment
+        fragment.addInputListener(object : InputListener {
+            override fun onTap(event: TapEvent): Boolean =
+                onTap(event.point.x, event.point.y, 0, 0)
+            override fun onDrag(event: DragEvent): Boolean = false
+            override fun onKey(event: KeyEvent): Boolean = false
+        })
+        return fragment
+    }
+
+    fun preferences(settings: ReaderSettings): org.readium.r2.navigator.epub.EpubPreferences {
+        val colors = readerColors(settings.theme)
+        return org.readium.r2.navigator.epub.EpubPreferences(
+            theme = when (settings.theme) {
+                ReaderTheme.DARK -> Theme.DARK
+                ReaderTheme.LIGHT -> Theme.LIGHT
+                ReaderTheme.SEPIA -> Theme.SEPIA
+                ReaderTheme.EINK -> Theme.LIGHT
+            },
+            // House colours on top of the base theme. E-ink stays pure B/W.
+            backgroundColor = org.readium.r2.navigator.preferences.Color(
+                android.graphics.Color.argb(
+                    255,
+                    (colors.bg.red * 255).toInt(),
+                    (colors.bg.green * 255).toInt(),
+                    (colors.bg.blue * 255).toInt(),
+                )
+            ),
+            textColor = org.readium.r2.navigator.preferences.Color(
+                android.graphics.Color.argb(
+                    255,
+                    (colors.text.red * 255).toInt(),
+                    (colors.text.green * 255).toInt(),
+                    (colors.text.blue * 255).toInt(),
+                )
+            ),
+            fontFamily = if (settings.serif) FontFamily.SERIF else FontFamily.SANS_SERIF,
+            fontSize = settings.fontScale,
+            lineHeight = settings.lineHeight,
+            pageMargins = settings.pageMargins,
+            scroll = settings.scroll,
+            publisherStyles = false,
+            paragraphSpacing = 0.6,
+        )
+    }
+
+    fun submitPreferences(fragment: Fragment, settings: ReaderSettings) {
+        (fragment as? EpubNavigatorFragment)?.submitPreferences(preferences(settings))
+    }
+
+    @OptIn(org.readium.r2.shared.ExperimentalReadiumApi::class)
+    fun locatorFlow(fragment: Fragment): StateFlow<Locator>? =
+        (fragment as? EpubNavigatorFragment)?.currentLocator
+
+    fun goForward(fragment: Fragment, animated: Boolean) {
+        (fragment as? EpubNavigatorFragment)?.goForward(animated)
+    }
+
+    fun goBackward(fragment: Fragment, animated: Boolean) {
+        (fragment as? EpubNavigatorFragment)?.goBackward(animated)
+    }
+
+    fun goToChapter(fragment: Fragment, book: OpenedBook, chapterIndex: Long): Boolean {
+        val nav = fragment as? EpubNavigatorFragment ?: return false
+        val locator = locatorFor(book, chapterIndex, 0.0) ?: return false
+        return nav.go(locator, animated = false)
+    }
+
+    /** Map a Readium locator to the server progress shape. */
+    fun positionOf(book: OpenedBook, locator: Locator): ReaderPosition {
+        val href = locator.href.toString().substringBefore('#')
+        val index = book.readingOrder.indexOfFirst {
+            it.href.toString().substringBefore('#') == href
+        }.let { if (it < 0) 0 else it }
+        val inChapter = locator.locations.progression ?: 0.0
+        val total = locator.locations.totalProgression
+            ?: if (book.readingOrder.isEmpty()) 0.0
+            else (index + inChapter) / book.readingOrder.size
+        return ReaderPosition(
+            chapterIndex = index.toLong(),
+            positionInChapter = inChapter.coerceIn(0.0, 1.0),
+            percent = total.coerceIn(0.0, 1.0),
+            locatorJson = locator.toJSON().toString(),
+            chapterTitle = locator.title,
+        )
+    }
+
+    private fun locatorFor(book: OpenedBook, chapterIndex: Long, position: Double): Locator? {
+        val link = book.readingOrder.getOrNull(chapterIndex.toInt()) ?: return null
+        return Locator(
+            href = link.url(),
+            mediaType = link.mediaType ?: MediaType.XHTML,
+            title = link.title,
+            locations = Locator.Locations(progression = position.coerceIn(0.0, 1.0)),
+        )
+    }
+
+    private fun locatorFromJson(json: String?): Locator? {
+        if (json.isNullOrBlank()) return null
+        return try {
+            Locator.fromJSON(org.json.JSONObject(json))
+        } catch (e: Exception) {
+            null
+        }
+    }
+}

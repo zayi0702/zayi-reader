@@ -1,0 +1,260 @@
+package id.zayi.reader
+
+import android.os.Bundle
+import android.view.KeyEvent
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.fragment.app.FragmentActivity
+import id.zayi.reader.data.sync.UpdateInfo
+import id.zayi.reader.ui.ZayiTheme
+import id.zayi.reader.ui.browse.BrowseScreen
+import id.zayi.reader.ui.detail.DetailScreen
+import id.zayi.reader.ui.home.HomeScreen
+import id.zayi.reader.ui.library.LibraryScreen
+import id.zayi.reader.ui.login.LoginScreen
+import id.zayi.reader.ui.reader.ReaderScreen
+import id.zayi.reader.ui.reader.VolumeKeyBus
+import id.zayi.reader.ui.settings.SettingsScreen
+import kotlinx.coroutines.launch
+import java.util.concurrent.TimeUnit
+
+/**
+ * One activity. Manual navigation state: four tabs, plus detail and reader
+ * pushed on top. Bottom bar on phones, navigation rail at 600dp and up
+ * (tablet), same screens. Reader needs FragmentActivity for Readium.
+ */
+class MainActivity : FragmentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent { ZayiRoot() }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+        VolumeKeyBus.onKey(event) || super.dispatchKeyEvent(event)
+}
+
+private enum class Tab(val label: String, val icon: ImageVector) {
+    HOME("Home", Icons.Filled.Home),
+    BROWSE("Browse", Icons.Filled.Search),
+    LIBRARY("Library", Icons.AutoMirrored.Filled.MenuBook),
+    SETTINGS("Settings", Icons.Filled.Settings),
+}
+
+private sealed interface Destination {
+    data object Tabs : Destination
+    data class Detail(val bookId: Long) : Destination
+    data class Reader(val bookId: Long) : Destination
+}
+
+@Composable
+private fun ZayiRoot() {
+    val context = LocalContext.current
+    val app = context.applicationContext as ZayiApp
+    val settings by app.settings.state.collectAsState()
+    var loggedIn by remember { mutableStateOf(app.secrets.isLoggedIn) }
+    var tab by remember { mutableStateOf(Tab.HOME) }
+    var destination by remember { mutableStateOf<Destination>(Destination.Tabs) }
+    var update by remember { mutableStateOf<UpdateInfo?>(null) }
+    var updateNotice by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    // Update check on launch, at most once a day. Manual check is in Settings.
+    LaunchedEffect(loggedIn) {
+        if (!loggedIn) return@LaunchedEffect
+        val repo = settings.updatesRepo
+        val due = System.currentTimeMillis() - settings.lastUpdateCheckMs >
+            TimeUnit.DAYS.toMillis(1)
+        if (repo.isNotBlank() && due) {
+            runCatching { app.updateChecker.check(repo) }.onSuccess { found ->
+                app.settings.update {
+                    it.copy(lastUpdateCheckMs = System.currentTimeMillis())
+                }
+                if (found != null) update = found
+            }
+        }
+    }
+
+    ZayiTheme(settings.appTheme) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            if (!loggedIn) {
+                LoginScreen(onLoggedIn = { loggedIn = true })
+                return@Surface
+            }
+
+            BackHandler(enabled = destination != Destination.Tabs) {
+                destination = when (val current = destination) {
+                    is Destination.Reader -> Destination.Detail(current.bookId)
+                    else -> Destination.Tabs
+                }
+            }
+
+            when (val current = destination) {
+                is Destination.Reader -> ReaderScreen(
+                    bookId = current.bookId,
+                    onBack = { destination = Destination.Detail(current.bookId) },
+                )
+                is Destination.Detail -> DetailScreen(
+                    bookId = current.bookId,
+                    onBack = { destination = Destination.Tabs },
+                    onRead = { destination = Destination.Reader(it) },
+                    onOpenBook = { destination = Destination.Detail(it) },
+                )
+                Destination.Tabs -> {
+                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                        val useRail = maxWidth >= 600.dp
+                        Scaffold(
+                            bottomBar = {
+                                if (!useRail) {
+                                    NavigationBar {
+                                        Tab.entries.forEach { entry ->
+                                            NavigationBarItem(
+                                                selected = tab == entry,
+                                                onClick = { tab = entry },
+                                                icon = {
+                                                    Icon(entry.icon,
+                                                        contentDescription = entry.label)
+                                                },
+                                                label = { Text(entry.label) },
+                                            )
+                                        }
+                                    }
+                                }
+                            },
+                        ) { padding ->
+                            Row(Modifier.fillMaxSize().padding(padding)) {
+                                if (useRail) {
+                                    NavigationRail {
+                                        Tab.entries.forEach { entry ->
+                                            NavigationRailItem(
+                                                selected = tab == entry,
+                                                onClick = { tab = entry },
+                                                icon = {
+                                                    Icon(entry.icon,
+                                                        contentDescription = entry.label)
+                                                },
+                                                label = { Text(entry.label) },
+                                            )
+                                        }
+                                    }
+                                }
+                                Box(Modifier.weight(1f)) {
+                                    Column(Modifier.fillMaxSize()) {
+                                        if (updateNotice != null) {
+                                            Text(
+                                                updateNotice!!,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.padding(16.dp),
+                                            )
+                                        }
+                                        Box(Modifier.weight(1f)) {
+                                        when (tab) {
+                                            Tab.HOME -> HomeScreen(
+                                                onOpenBook = {
+                                                    destination = Destination.Detail(it)
+                                                })
+                                            Tab.BROWSE -> BrowseScreen(
+                                                onOpenBook = {
+                                                    destination = Destination.Detail(it)
+                                                })
+                                            Tab.LIBRARY -> LibraryScreen(
+                                                onOpenBook = {
+                                                    destination = Destination.Detail(it)
+                                                },
+                                                onRead = {
+                                                    destination = Destination.Reader(it)
+                                                })
+                                            Tab.SETTINGS -> SettingsScreen(
+                                                onLoggedOut = {
+                                                    loggedIn = false
+                                                    destination = Destination.Tabs
+                                                    tab = Tab.HOME
+                                                })
+                                        }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        update?.let { info ->
+            AlertDialog(
+                onDismissRequest = { update = null },
+                title = { Text("Update to ${info.version}?") },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        Text(info.changelog.ifBlank { "No release notes." },
+                            style = MaterialTheme.typography.bodyMedium)
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val toInstall = info
+                        update = null
+                        scope.launch {
+                            try {
+                                updateNotice = "Downloading update ${toInstall.version}."
+                                val apk = app.updateChecker.download(toInstall) { _, _ -> }
+                                if (app.updateChecker.canInstall()) {
+                                    updateNotice = null
+                                    app.updateChecker.install(apk)
+                                } else {
+                                    updateNotice =
+                                        "Allow installs from Zayi Reader once, " +
+                                            "then check again in Settings."
+                                    context.startActivity(
+                                        app.updateChecker.installPermissionIntent())
+                                }
+                            } catch (e: Exception) {
+                                updateNotice = e.message ?: "Update download failed."
+                            }
+                        }
+                    }) { Text("Update now") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { update = null }) { Text("Later") }
+                },
+            )
+        }
+    }
+}

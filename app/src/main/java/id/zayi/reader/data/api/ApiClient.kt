@@ -1,0 +1,210 @@
+package id.zayi.reader.data.api
+
+import id.zayi.reader.data.SecretStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNamingStrategy
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+class ApiException(val code: Int, message: String) : IOException(message) {
+    val isAuth: Boolean get() = code == 401 || code == 403
+}
+
+/** 409 progress_conflict. [canonical] is the server row to adopt. */
+class ProgressConflictException(val canonical: ProgressDto) :
+    IOException("A newer reading position already exists on the server.")
+
+/**
+ * One client for the books server. Bearer token on every call.
+ * The server address comes from the login screen. Nothing is hardcoded.
+ * JSON keys are snake_case on the wire, camelCase in Kotlin.
+ */
+@OptIn(ExperimentalSerializationApi::class)
+class ApiClient(private val secrets: SecretStore) {
+
+    val json: Json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+        coerceInputValues = true
+        namingStrategy = JsonNamingStrategy.SnakeCase
+    }
+
+    val http: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
+        .build()
+
+    fun baseUrl(): HttpUrl? = secrets.serverUrl.toHttpUrlOrNull()
+
+    /** Absolute URL for a cover path or a full URL from the server. */
+    fun resolveUrl(pathOrUrl: String?): String? {
+        if (pathOrUrl.isNullOrBlank()) return null
+        if (pathOrUrl.startsWith("http://") || pathOrUrl.startsWith("https://")) return pathOrUrl
+        val base = baseUrl() ?: return null
+        return base.resolve(pathOrUrl)?.toString()
+    }
+
+    fun coverUrl(bookId: Long, serverCoverUrl: String?): String? =
+        resolveUrl(serverCoverUrl) ?: resolveUrl("/api/books/$bookId/cover")
+
+    /** Headers for Coil cover loads, so private covers carry the token. */
+    fun authHeader(): Pair<String, String>? =
+        secrets.token.takeIf { it.isNotBlank() }?.let { "Authorization" to "Bearer $it" }
+
+    private fun request(path: String): Request.Builder {
+        val base = baseUrl() ?: throw ApiException(0, "Server address is not set.")
+        val url = base.resolve(path) ?: throw ApiException(0, "Bad server address.")
+        val builder = Request.Builder().url(url).header("Accept", "application/json")
+        secrets.token.takeIf { it.isNotBlank() }
+            ?.let { builder.header("Authorization", "Bearer $it") }
+        return builder
+    }
+
+    private suspend inline fun <reified T> get(path: String): T = withContext(Dispatchers.IO) {
+        http.newCall(request(path).get().build()).execute().use { resp ->
+            val body = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) throw ApiException(resp.code, errorText(resp.code, body))
+            json.decodeFromString<T>(body)
+        }
+    }
+
+    private suspend inline fun <reified T> put(path: String, payload: T) {
+        withContext(Dispatchers.IO) {
+            val body = json.encodeToString(payload)
+                .toRequestBody("application/json; charset=utf-8".toMediaType())
+            http.newCall(request(path).put(body).build()).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    throw ApiException(resp.code, errorText(resp.code, resp.body?.string().orEmpty()))
+                }
+            }
+        }
+    }
+
+    private fun errorText(code: Int, body: String): String = when (code) {
+        401, 403 -> "The server refused the token. Check the token in Settings."
+        404 -> "The server did not find this book."
+        in 500..599 -> "The server had an error. Try again later."
+        else -> "Request failed ($code). ${body.take(120)}"
+    }
+
+    /** Login check: the home call proves address and token together. */
+    suspend fun checkLogin(): HomeDto = home()
+
+    suspend fun home(): HomeDto = get("/api/home?limit=24")
+
+    suspend fun browse(
+        genres: List<String>, status: String?, minChapters: Long?, maxChapters: Long?,
+        sort: String, page: Int,
+    ): BrowseDto {
+        val base = baseUrl() ?: throw ApiException(0, "Server address is not set.")
+        val url = base.newBuilder().encodedPath("/api/books").apply {
+            if (genres.isNotEmpty()) addQueryParameter("genres", genres.joinToString(","))
+            status?.let { addQueryParameter("status", it) }
+            minChapters?.let { addQueryParameter("min_ch", it.toString()) }
+            maxChapters?.let { addQueryParameter("max_ch", it.toString()) }
+            addQueryParameter("grouped", "1")
+            addQueryParameter("sort", sort)
+            addQueryParameter("page", page.toString())
+            addQueryParameter("per_page", "60")
+        }.build()
+        val result: BrowseDto = get(url.encodedPath + "?" + (url.encodedQuery ?: ""))
+        // Genre list is a separate call on this server. Failure only
+        // empties the filter row; it must not fail the whole browse.
+        result.genres = runCatching { get<List<GenreDto>>("/api/genres").map { it.name } }
+            .getOrDefault(emptyList())
+        return result
+    }
+
+    suspend fun search(query: String): SearchDto {
+        val base = baseUrl() ?: throw ApiException(0, "Server address is not set.")
+        val url = base.newBuilder().encodedPath("/api/search")
+            .addQueryParameter("q", query).build()
+        return get(url.encodedPath + "?" + (url.encodedQuery ?: ""))
+    }
+
+    suspend fun bookDetail(id: Long): BookDetailDto = get("/api/books/$id")
+
+    suspend fun allProgress(): List<ProgressDto> =
+        get<ProgressListDto>("/api/progress").progress
+
+    /**
+     * Sync one position. On 409 the server sends its canonical row;
+     * that surfaces as [ProgressConflictException] so the caller can
+     * adopt it instead of retrying the stale write.
+     */
+    suspend fun putProgress(bookId: Long, write: ProgressWriteDto): ProgressDto? =
+        withContext(Dispatchers.IO) {
+            val body = json.encodeToString(write)
+                .toRequestBody("application/json; charset=utf-8".toMediaType())
+            http.newCall(request("/api/progress/$bookId").put(body).build()).execute().use { resp ->
+                val text = resp.body?.string().orEmpty()
+                when {
+                    resp.isSuccessful ->
+                        runCatching { json.decodeFromString<ProgressReplyDto>(text).progress }
+                            .getOrNull()
+                    resp.code == 409 -> {
+                        val canonical = runCatching {
+                            json.decodeFromString<ProgressReplyDto>(text).progress
+                        }.getOrNull()
+                        if (canonical != null) throw ProgressConflictException(canonical)
+                        throw ApiException(409, "Progress conflict with no server row.")
+                    }
+                    else -> throw ApiException(resp.code, errorText(resp.code, text))
+                }
+            }
+        }
+
+    suspend fun putFinished(bookId: Long, value: Boolean) =
+        put("/api/books/$bookId/finished", FinishedWriteDto(value))
+
+    suspend fun putFollow(bookId: Long, value: Boolean) =
+        put("/api/books/$bookId/follow", FollowWriteDto(value))
+
+    suspend fun updatesSince(epochMs: Long): List<UpdateItemDto> =
+        get<UpdatesDto>("/api/updates?since=${epochMs / 1000}").updates
+
+    /**
+     * Stream the EPUB to [target]. Writes to a .part file first, then renames,
+     * so a cut download never looks like a finished book.
+     */
+    suspend fun downloadBook(
+        bookId: Long, target: File, onProgress: (Long, Long) -> Unit = { _, _ -> },
+    ): Long = withContext(Dispatchers.IO) {
+        val part = File(target.parentFile, target.name + ".part")
+        target.parentFile?.mkdirs()
+        http.newCall(request("/api/books/$bookId/download").get().build()).execute().use { resp ->
+            if (!resp.isSuccessful) {
+                throw ApiException(resp.code, errorText(resp.code, resp.body?.string().orEmpty()))
+            }
+            val body = resp.body ?: throw ApiException(0, "The server sent no file.")
+            val total = body.contentLength()
+            var done = 0L
+            body.byteStream().use { input ->
+                part.outputStream().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        output.write(buffer, 0, read)
+                        done += read
+                        onProgress(done, total)
+                    }
+                }
+            }
+            if (target.exists()) target.delete()
+            check(part.renameTo(target)) { "Could not save the downloaded book." }
+            done
+        }
+    }
+}

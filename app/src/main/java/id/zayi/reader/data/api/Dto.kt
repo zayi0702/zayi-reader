@@ -1,0 +1,270 @@
+package id.zayi.reader.data.api
+
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.longOrNull
+
+/**
+ * Server API shapes, aligned to library-server 0.10.0 (measured against the
+ * server source, 2026-12-06). Parsing stays tolerant: unknown fields are
+ * ignored, most fields have defaults, and numbers may arrive as strings.
+ *
+ * Wire facts that differ from the first design guess:
+ * - Home rows nest under `rows` with keys continue/updated/recommended/random.
+ * - Cards carry `new_badge`, `follow`, and a `progress` object (or null),
+ *   not is_new/following/progress_percent.
+ * - Browse returns `items`/`pages`; search returns `hits`.
+ * - Detail volumes are `series_volumes`; signals are one object, not strings.
+ * - Progress `updated_at` is unix SECONDS; position is `position`.
+ * - Updates return `{since, generated_at, count, items}` of cards.
+ */
+
+/** Accepts 42, "42", and 42.0. Missing, null, or bad values become 0. */
+object FlexibleLong : KSerializer<Long> {
+    override val descriptor = PrimitiveSerialDescriptor("FlexibleLong", PrimitiveKind.LONG)
+    override fun serialize(encoder: Encoder, value: Long) = encoder.encodeLong(value)
+    override fun deserialize(decoder: Decoder): Long {
+        val el = (decoder as? JsonDecoder)?.decodeJsonElement() as? JsonPrimitive
+            ?: return try { decoder.decodeLong() } catch (e: Exception) { 0L }
+        return el.longOrNull ?: el.doubleOrNull?.toLong()
+            ?: el.contentOrNull?.toLongOrNull() ?: 0L
+    }
+}
+
+object FlexibleDouble : KSerializer<Double> {
+    override val descriptor = PrimitiveSerialDescriptor("FlexibleDouble", PrimitiveKind.DOUBLE)
+    override fun serialize(encoder: Encoder, value: Double) = encoder.encodeDouble(value)
+    override fun deserialize(decoder: Decoder): Double {
+        val el = (decoder as? JsonDecoder)?.decodeJsonElement() as? JsonPrimitive
+            ?: return try { decoder.decodeDouble() } catch (e: Exception) { 0.0 }
+        return el.doubleOrNull ?: el.contentOrNull?.toDoubleOrNull() ?: 0.0
+    }
+}
+
+@OptIn(ExperimentalSerializationApi::class)
+/** Accepts "text", 1796498006, or null. Numbers become their decimal text. */
+object FlexibleString : KSerializer<String?> {
+    override val descriptor = PrimitiveSerialDescriptor("FlexibleString", PrimitiveKind.STRING)
+    override fun serialize(encoder: Encoder, value: String?) {
+        if (value == null) encoder.encodeNull() else encoder.encodeString(value)
+    }
+    override fun deserialize(decoder: Decoder): String? {
+        val el = (decoder as? JsonDecoder)?.decodeJsonElement() as? JsonPrimitive
+            ?: return try { decoder.decodeString() } catch (e: Exception) { null }
+        return el.contentOrNull
+    }
+}
+
+@Serializable
+data class BookCardDto(
+    @Serializable(with = FlexibleLong::class) val id: Long = 0,
+    val title: String = "",
+    val author: String? = null,
+    /** "Ongoing" | "Completed" | null on the wire; null coerces to unknown. */
+    val status: String = "unknown",
+    @Serializable(with = FlexibleLong::class) val chapters: Long = 0,
+    @Serializable(with = FlexibleLong::class) val sizeBytes: Long = 0,
+    val coverUrl: String? = null,
+    val genres: List<String> = emptyList(),
+    /** Epoch seconds on the wire. Kept as text; the UI formats it. */
+    @Serializable(with = FlexibleString::class) val updatedAt: String? = null,
+    @SerialName("new_badge") val isNew: Boolean = false,
+    val progress: ProgressDto? = null,
+    val finished: Boolean = false,
+    @SerialName("follow") val following: Boolean = false,
+    val downloadUrl: String? = null,
+    @SerialName("group_title") val groupTitle: String? = null,
+    @SerialName("volume_count")
+    @Serializable(with = FlexibleLong::class) val volumeCount: Long = 0,
+) {
+    /** The server sends no new-chapter count on cards. Badge only. */
+    val newChapters: Long get() = 0
+    val progressPercent: Double? get() = progress?.normalizedPercent
+    val lastChapter: Long? get() = progress?.chapterIndex
+    val seriesTitle: String? get() = groupTitle
+    val seriesCount: Long get() = volumeCount
+    val volumeLabel: String? get() = null
+}
+
+@Serializable
+data class HomeRowsDto(
+    @SerialName("continue") val continueReading: List<BookCardDto> = emptyList(),
+    @SerialName("updated") val recentlyUpdated: List<BookCardDto> = emptyList(),
+    val recommended: List<BookCardDto> = emptyList(),
+    val random: List<BookCardDto> = emptyList(),
+)
+
+@Serializable
+data class HomeDto(
+    val rows: HomeRowsDto = HomeRowsDto(),
+    @Serializable(with = FlexibleLong::class) val generatedAt: Long = 0,
+) {
+    val continueReading: List<BookCardDto> get() = rows.continueReading
+    val recentlyUpdated: List<BookCardDto> get() = rows.recentlyUpdated
+    val recommended: List<BookCardDto> get() = rows.recommended
+    val random: List<BookCardDto> get() = rows.random
+}
+
+@Serializable
+data class BrowseDto(
+    @SerialName("items") val books: List<BookCardDto> = emptyList(),
+    @Serializable(with = FlexibleLong::class) val page: Long = 1,
+    @SerialName("pages")
+    @Serializable(with = FlexibleLong::class) val totalPages: Long = 1,
+    @Serializable(with = FlexibleLong::class) val total: Long = 0,
+) {
+    /** Not in the browse payload. The client fills this from /api/genres. */
+    var genres: List<String> = emptyList()
+}
+
+@Serializable
+data class GenreDto(
+    val name: String = "",
+    @Serializable(with = FlexibleLong::class) val count: Long = 0,
+)
+
+@Serializable
+data class SearchDto(
+    @SerialName("hits") val books: List<BookCardDto> = emptyList(),
+)
+
+/** Detail signals object. Null when the server has no observations. */
+@Serializable
+data class SignalsDto(
+    @Serializable(with = FlexibleDouble::class) val rating: Double? = null,
+    @Serializable(with = FlexibleLong::class) val ratingVotes: Long = 0,
+    @Serializable(with = FlexibleLong::class) val reviewCount: Long = 0,
+    @Serializable(with = FlexibleLong::class) val readCount: Long? = null,
+    val sources: List<String> = emptyList(),
+    val stale: Boolean = false,
+) {
+    /** Short plain lines for the detail screen. Facts only, no invention. */
+    fun lines(): List<String> = buildList {
+        rating?.takeIf { it > 0 }?.let {
+            add(if (ratingVotes > 0) "Rating %.1f from %,d votes".format(it, ratingVotes)
+                else "Rating %.1f".format(it))
+        }
+        readCount?.takeIf { it > 0 }?.let { add("%,d reads".format(it)) }
+        if (sources.isNotEmpty()) add("Signals from " + sources.joinToString(", "))
+        if (stale) add("Signals may be out of date")
+    }
+}
+
+@Serializable
+data class BookDetailDto(
+    @Serializable(with = FlexibleLong::class) val id: Long = 0,
+    val title: String = "",
+    val author: String? = null,
+    val status: String = "unknown",
+    @Serializable(with = FlexibleLong::class) val chapters: Long = 0,
+    @Serializable(with = FlexibleLong::class) val sizeBytes: Long = 0,
+    val coverUrl: String? = null,
+    val genres: List<String> = emptyList(),
+    @Serializable(with = FlexibleString::class) val updatedAt: String? = null,
+    @SerialName("new_badge") val isNew: Boolean = false,
+    val synopsis: String? = null,
+    val signals: SignalsDto? = null,
+    val finished: Boolean = false,
+    @SerialName("follow") val following: Boolean = false,
+    val progress: ProgressDto? = null,
+    @SerialName("group_title") val groupTitle: String? = null,
+    @SerialName("series_volumes") val volumes: List<BookCardDto> = emptyList(),
+) {
+    val seriesTitle: String? get() = groupTitle
+    val signalLines: List<String> get() = signals?.lines() ?: emptyList()
+
+    fun toCard() = BookCardDto(
+        id = id, title = title, author = author, status = status, chapters = chapters,
+        sizeBytes = sizeBytes, coverUrl = coverUrl, genres = genres, updatedAt = updatedAt,
+        isNew = isNew, progress = progress,
+        finished = finished, following = following, groupTitle = groupTitle,
+        volumeCount = volumes.size.toLong(),
+    )
+}
+
+@Serializable
+data class ProgressDto(
+    @Serializable(with = FlexibleLong::class) val bookId: Long = 0,
+    val deviceId: String? = null,
+    /** Server locator text, for example "epub:27:0.5000". Not Readium JSON. */
+    val locator: String? = null,
+    @Serializable(with = FlexibleLong::class) val chapterIndex: Long = 0,
+    /** 0.0 to 1.0 inside the chapter. Wire name is `position`. */
+    @SerialName("position")
+    @Serializable(with = FlexibleDouble::class) val positionInChapter: Double = 0.0,
+    /** 0.0 to 1.0 in the whole book. */
+    @Serializable(with = FlexibleDouble::class) val percent: Double = 0.0,
+    /** Unix SECONDS when the position was read, not when it synced. */
+    @Serializable(with = FlexibleLong::class) val updatedAt: Long = 0,
+    val explicit: Boolean = false,
+) {
+    val updatedAtMs: Long get() = updatedAt * 1000
+    /**
+     * Some server rows store percent on a 0-100 scale (Moon+ import).
+     * Normalise to 0.0-1.0 so bars and saves never see 85.3.
+     */
+    val normalizedPercent: Double
+        get() = (if (percent > 1.0) percent / 100.0 else percent).coerceIn(0.0, 1.0)
+    /** Readium locator JSON never round-trips through this server. */
+    val locatorJson: String? get() = locator?.takeIf { it.startsWith("{") }
+}
+
+@Serializable
+data class ProgressListDto(
+    @SerialName("items") val progress: List<ProgressDto> = emptyList(),
+    @Serializable(with = FlexibleLong::class) val count: Long = 0,
+)
+
+/** 200 and 409 both carry `{accepted, progress}`. 409 progress is canonical. */
+@Serializable
+data class ProgressReplyDto(
+    val accepted: Boolean = false,
+    val progress: ProgressDto? = null,
+)
+
+@Serializable
+data class ProgressWriteDto(
+    val deviceId: String,
+    @Serializable(with = FlexibleLong::class) val chapterIndex: Long,
+    @SerialName("position")
+    @Serializable(with = FlexibleDouble::class) val positionInChapter: Double,
+    @Serializable(with = FlexibleDouble::class) val percent: Double,
+    /** Unix SECONDS. The server clamps future times to its own clock. */
+    @Serializable(with = FlexibleLong::class) val updatedAt: Long,
+    /** True only for a manual jump. Automatic sync never rewinds. */
+    val explicit: Boolean = false,
+)
+
+@Serializable
+data class FollowWriteDto(val follow: Boolean)
+
+@Serializable
+data class FinishedWriteDto(val finished: Boolean)
+
+@Serializable
+data class UpdateItemDto(
+    @Serializable(with = FlexibleLong::class) val id: Long = 0,
+    val title: String = "",
+    @Serializable(with = FlexibleLong::class) val chapters: Long = 0,
+    @Serializable(with = FlexibleString::class) val updatedAt: String? = null,
+    @SerialName("new_badge") val isNew: Boolean = false,
+) {
+    /** The server sends no per-book new count. The digest names books only. */
+    val newChapters: Long get() = 0
+}
+
+@Serializable
+data class UpdatesDto(
+    @SerialName("items") val updates: List<UpdateItemDto> = emptyList(),
+    @Serializable(with = FlexibleLong::class) val count: Long = 0,
+)

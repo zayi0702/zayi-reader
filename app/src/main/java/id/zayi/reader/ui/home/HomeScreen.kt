@@ -1,0 +1,179 @@
+package id.zayi.reader.ui.home
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import id.zayi.reader.ZayiApp
+import id.zayi.reader.data.BookCard
+import id.zayi.reader.data.HomeRows
+import id.zayi.reader.ui.LocalEink
+import id.zayi.reader.ui.common.BookRowCard
+import id.zayi.reader.ui.common.EmptyState
+import id.zayi.reader.ui.common.ErrorState
+import id.zayi.reader.ui.common.SectionTitle
+import id.zayi.reader.ui.common.SkeletonRow
+import kotlinx.coroutines.launch
+
+/**
+ * Home rows in design order: Continue, Recently Updated, Recommended,
+ * Random. Cache shows first, then the server answer replaces it.
+ * Rows work like Netflix: big arrows at both ends, one press scrolls one
+ * page, an arrow hides when the row cannot move that way. Swipe also works.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HomeScreen(onOpenBook: (Long) -> Unit) {
+    val context = LocalContext.current
+    val app = context.applicationContext as ZayiApp
+    var rows by remember { mutableStateOf(HomeRows()) }
+    var loading by remember { mutableStateOf(true) }
+    var refreshing by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    suspend fun refresh() {
+        try {
+            rows = app.repository.refreshHome()
+            error = null
+        } catch (e: Exception) {
+            if (rows.isEmpty) error = e.message ?: "Could not load your library."
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        rows = runCatching { app.repository.cachedHome() }.getOrDefault(HomeRows())
+        loading = rows.isEmpty
+        refresh()
+        loading = false
+    }
+
+    PullToRefreshBox(
+        isRefreshing = refreshing && !LocalEink.current,
+        onRefresh = {
+            scope.launch { refreshing = true; refresh(); refreshing = false }
+        },
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+            when {
+                loading -> {
+                    SectionTitle("Continue reading"); SkeletonRow()
+                    SectionTitle("Recently updated"); SkeletonRow()
+                }
+                error != null && rows.isEmpty ->
+                    ErrorState(error!!) { scope.launch { loading = true; refresh(); loading = false } }
+                rows.isEmpty -> EmptyState(
+                    "No books yet",
+                    "Your server sent no books. Pull down to try again.",
+                )
+                else -> {
+                    if (rows.continueReading.isNotEmpty()) {
+                        SectionTitle("Continue reading")
+                        BookRow(rows.continueReading, showProgress = true, onOpenBook)
+                    }
+                    if (rows.recentlyUpdated.isNotEmpty()) {
+                        SectionTitle("Recently updated")
+                        BookRow(rows.recentlyUpdated, showProgress = false, onOpenBook)
+                    }
+                    if (rows.recommended.isNotEmpty()) {
+                        SectionTitle("Recommended by genre")
+                        BookRow(rows.recommended, showProgress = false, onOpenBook)
+                    }
+                    if (rows.random.isNotEmpty()) {
+                        SectionTitle("Random picks")
+                        BookRow(rows.random, showProgress = false, onOpenBook)
+                    }
+                }
+            }
+            Box(Modifier.height(32.dp))
+        }
+    }
+}
+
+@Composable
+private fun BookRow(books: List<BookCard>, showProgress: Boolean, onOpenBook: (Long) -> Unit) {
+    val state = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val eink = LocalEink.current
+    Box(Modifier.fillMaxWidth()) {
+        LazyRow(
+            state = state,
+            contentPadding = PaddingValues(horizontal = 12.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            items(books, key = { it.id }) { book ->
+                BookRowCard(book, showProgress) { onOpenBook(book.id) }
+            }
+        }
+        // Big arrows, vertically centred. One press scrolls about one page.
+        if (state.canScrollBackward) {
+            RowArrow(Modifier.align(Alignment.CenterStart), forward = false) {
+                scope.launch {
+                    val target = (state.firstVisibleItemIndex - 4).coerceAtLeast(0)
+                    if (eink) state.scrollToItem(target) else state.animateScrollToItem(target)
+                }
+            }
+        }
+        if (state.canScrollForward) {
+            RowArrow(Modifier.align(Alignment.CenterEnd), forward = true) {
+                scope.launch {
+                    val target = (state.firstVisibleItemIndex + 4)
+                        .coerceAtMost((books.size - 1).coerceAtLeast(0))
+                    if (eink) state.scrollToItem(target) else state.animateScrollToItem(target)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RowArrow(modifier: Modifier, forward: Boolean, onClick: () -> Unit) {
+    val size = if (LocalEink.current) 56.dp else 52.dp
+    Box(
+        modifier = modifier.padding(horizontal = 4.dp).size(size)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            if (forward) Icons.AutoMirrored.Filled.KeyboardArrowRight
+            else Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+            contentDescription = if (forward) "Scroll row forward" else "Scroll row back",
+            tint = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(36.dp),
+        )
+    }
+}

@@ -1,0 +1,24 @@
+# Zayi Reader — public repo. No secrets ever enter this tree.
+*.iml
+.gradle/
+build/
+app/build/
+local.properties
+.idea/
+*.keystore
+*.jks
+*.p12
+keystore.properties
+signing.properties
+.env
+.env.*
+*.env
+secrets.*
+credentials.*
+*.apk
+/work/
+server-api-audit.md
+captures/
+.externalNativeBuild/
+.cxx/
+.DS_Store

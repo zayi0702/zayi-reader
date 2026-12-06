@@ -1,0 +1,163 @@
+package id.zayi.reader.data.sync
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.core.content.FileProvider
+import id.zayi.reader.BuildConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
+import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
+
+@Serializable
+data class GithubAsset(
+    val name: String = "",
+    val browser_download_url: String = "",
+    val size: Long = 0,
+)
+
+@Serializable
+data class GithubRelease(
+    val tag_name: String = "",
+    val name: String? = null,
+    val body: String? = null,
+    val assets: List<GithubAsset> = emptyList(),
+)
+
+data class UpdateInfo(
+    val version: String,
+    val changelog: String,
+    val apkUrl: String,
+    val apkSize: Long,
+    /** SHA-256 hex from the release notes, when the notes carry one. */
+    val sha256: String?,
+)
+
+/**
+ * Update check against GitHub Releases (design section 4).
+ * The repo is "owner/repo" from Settings. No token: the repo is public and
+ * the APK holds no secrets. The downloaded APK is size-checked, and its
+ * SHA-256 is checked when the release notes state one.
+ */
+class UpdateChecker(private val context: Context) {
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    /** Returns update info, or null when current. Throws on network failure. */
+    suspend fun check(repo: String): UpdateInfo? = withContext(Dispatchers.IO) {
+        val clean = repo.trim().trim('/')
+        require(clean.count { it == '/' } == 1) {
+            "Set the update repo in Settings as owner/repo first."
+        }
+        val request = Request.Builder()
+            .url("https://api.github.com/repos/$clean/releases/latest")
+            .header("Accept", "application/vnd.github+json")
+            .header("User-Agent", "ZayiReader/${BuildConfig.VERSION_NAME}")
+            .build()
+        http.newCall(request).execute().use { resp ->
+            check(resp.isSuccessful) { "GitHub answered ${resp.code}. Try again later." }
+            val release = json.decodeFromString<GithubRelease>(resp.body?.string().orEmpty())
+            val latest = release.tag_name.trim().removePrefix("v")
+            if (!isNewer(latest, BuildConfig.VERSION_NAME)) return@withContext null
+            val apk = release.assets.firstOrNull { it.name.endsWith(".apk", true) }
+                ?: error("The latest release has no APK file.")
+            val sha = Regex("""(?i)sha-?256[:\s]*([0-9a-f]{64})""")
+                .find(release.body.orEmpty())?.groupValues?.get(1)?.lowercase()
+            UpdateInfo(latest, release.body?.trim().orEmpty(), apk.browser_download_url,
+                apk.size, sha)
+        }
+    }
+
+    /** Numeric dotted compare: 0.10.0 is newer than 0.9.9. */
+    fun isNewer(latest: String, current: String): Boolean {
+        fun parts(v: String) = v.substringBefore('-').split('.')
+            .map { it.filter(Char::isDigit).toIntOrNull() ?: 0 }
+        val a = parts(latest); val b = parts(current)
+        for (i in 0 until maxOf(a.size, b.size)) {
+            val x = a.getOrElse(i) { 0 }; val y = b.getOrElse(i) { 0 }
+            if (x != y) return x > y
+        }
+        return false
+    }
+
+    /** Download, verify size and SHA-256, return the file ready to install. */
+    suspend fun download(info: UpdateInfo, onProgress: (Long, Long) -> Unit): File =
+        withContext(Dispatchers.IO) {
+            val dir = File(context.cacheDir, "updates").apply { mkdirs() }
+            val target = File(dir, "zayi-reader-${info.version}.apk")
+            val part = File(dir, target.name + ".part")
+            val request = Request.Builder().url(info.apkUrl)
+                .header("User-Agent", "ZayiReader/${BuildConfig.VERSION_NAME}").build()
+            http.newCall(request).execute().use { resp ->
+                check(resp.isSuccessful) { "Download failed (${resp.code})." }
+                val body = resp.body ?: error("GitHub sent no file.")
+                val total = body.contentLength().takeIf { it > 0 } ?: info.apkSize
+                var done = 0L
+                body.byteStream().use { input ->
+                    part.outputStream().use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            output.write(buffer, 0, read); done += read
+                            onProgress(done, total)
+                        }
+                    }
+                }
+                if (info.apkSize > 0) check(done == info.apkSize) {
+                    "The file size does not match the release. Update stopped."
+                }
+                if (info.sha256 != null) {
+                    check(sha256Hex(part) == info.sha256) {
+                        "The SHA-256 check failed. Update stopped."
+                    }
+                }
+                if (target.exists()) target.delete()
+                check(part.renameTo(target)) { "Could not save the update file." }
+                target
+            }
+        }
+
+    private fun sha256Hex(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    /** True when Android lets this app open the installer. */
+    fun canInstall(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+            context.packageManager.canRequestPackageInstalls()
+
+    /** Send the user to the one-time "allow installs" switch. */
+    fun installPermissionIntent(): Intent =
+        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+            Uri.parse("package:${context.packageName}"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    fun install(apk: File) {
+        val uri = FileProvider.getUriForFile(
+            context, "${context.packageName}.fileprovider", apk)
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+    }
+}
