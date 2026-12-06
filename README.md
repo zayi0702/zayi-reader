@@ -9,8 +9,8 @@ novels. Main job: resume reading fast, then find the next book.
 
 ## What V1 does
 
-- Login with a server address and a per-device token. Nothing is hardcoded.
-  The token is stored encrypted with an Android Keystore key.
+- Login with a server address and a per-device token. Nothing is
+  hardcoded. The token is stored encrypted with an Android Keystore key.
 - Home rows: Continue reading, Recently updated, Recommended by genre,
   Random picks. Cache first, then the server answer. Big row arrows and
   swipe. Pull to refresh.
@@ -21,9 +21,18 @@ novels. Main job: resume reading fast, then find the next book.
   Then Download for offline, Mark finished, Follow for new chapters.
 - Library of downloads with sizes and a storage total. Works offline.
 - Reader on the Readium EPUB navigator: paged and scroll modes, typography
-  bottom sheet (font size, line spacing, margins, serif or sans), dark,
+  bottom sheet (font size, line spacing, margins, paragraph spacing,
+  first-line indent, alignment, serif / sans / custom font), dark,
   light, sepia, and e-ink themes, chapter drawer, tap zones (left 1/4 back,
   right 3/4 forward, top and bottom 1/8 for chrome), volume keys.
+- Reader display depth (1.1.0): edge slide for brightness (left edge) and
+  font size (right edge), warm blue-light filter with strength control
+  (never in e-ink mode), custom font import from a file (checked, stored
+  app-private), keep-last-line context strip after a page turn, and a
+  remaining-time estimate for chapter and book from word counts and
+  measured pace.
+- Auto day/night theme (1.1.0): follow the system setting or a schedule
+  with day and night start hours. E-ink mode always wins.
 - Progress saves locally on every page turn, then syncs to the server.
   Offline writes queue in Room and flush with WorkManager. Latest timestamp
   wins. Automatic sync never rewinds. A manual chapter jump sends an
@@ -91,7 +100,7 @@ Unknown fields are ignored. Most fields may be missing or null.
   `PUT /api/books/{id}/follow` takes `{"follow": true|false}`.
 - `GET /api/updates?since=<unix seconds>` returns `{since, generated_at,
   count, items}` of cards for followed books with new chapters.
-- Auth is `Authorization: Bearer <token>` on every call. Public reads work
+- Auth is `Authorization: Bearer <token>` on every other call. Public reads work
   without a token; writes and personal reads need one. A bad token is 401
   even on public reads.
 - App writes work through the public host: Caddy passes bearer PUT/DELETE
@@ -150,7 +159,7 @@ app/src/main/java/id/zayi/reader/
   ui/library/            downloads, sizes, delete, offline
   ui/reader/             Readium host, chrome, drawer, text sheet
   ui/settings/           server, themes, reader defaults, updates
-  ui/login/              server address and token
+  ui/login/              ID and password, token fallback, server address
   ui/common/             cards, cover, states, plain formatting
   ui/Theme.kt            house tokens, dark/light/sepia/e-ink
   data/api/              OkHttp client and DTOs

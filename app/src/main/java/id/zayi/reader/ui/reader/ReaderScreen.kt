@@ -1,7 +1,16 @@
 package id.zayi.reader.ui.reader
 
+import android.graphics.Bitmap
+import android.graphics.Rect
+import android.os.Handler
+import android.os.Looper
+import android.view.PixelCopy
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,6 +26,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -45,6 +55,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -52,8 +63,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
@@ -63,7 +78,11 @@ import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.FragmentContainerView
 import id.zayi.reader.ZayiApp
+import id.zayi.reader.data.FontChoice
+import id.zayi.reader.data.FontStore
+import id.zayi.reader.data.ReaderAlignment
 import id.zayi.reader.data.ReaderSettings
+import id.zayi.reader.data.formatRemaining
 import id.zayi.reader.reader.OpenedBook
 import id.zayi.reader.reader.ReaderPosition
 import id.zayi.reader.reader.ReadiumGateway
@@ -74,7 +93,9 @@ import id.zayi.reader.ui.common.ThinProgressBar
 import id.zayi.reader.ui.common.formatChapterLabel
 import id.zayi.reader.ui.common.formatPercent
 import id.zayi.reader.ui.readerColors
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
 /**
@@ -85,18 +106,32 @@ import kotlin.math.abs
  * turn, then queues for the server. A chapter jump from the drawer is an
  * explicit write, the only kind that may rewind.
  * No TTS button in V1. Read-aloud is V2 (see reader/ReadAloud.kt).
+ *
+ * V1.x display depth: edge slide (left brightness, right font size), warm
+ * blue-light filter, paragraph spacing / indent / alignment, custom font,
+ * keep-one-line context strip, remaining-time estimate. [autoReaderTheme]
+ * is the day/night override from the auto theme switch; null means use
+ * the reader theme setting. E-ink never gets the filter or animation.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ReaderScreen(bookId: Long, onBack: () -> Unit) {
+fun ReaderScreen(
+    bookId: Long,
+    autoReaderTheme: ReaderTheme? = null,
+    onBack: () -> Unit,
+) {
     val context = LocalContext.current
     val app = context.applicationContext as ZayiApp
     val activity = context as FragmentActivity
     val scope = rememberCoroutineScope()
     val settings by app.settings.state.collectAsState()
-    val readerSettings = settings.reader
+    val storedReader = settings.reader
+    val readerSettings = if (autoReaderTheme != null &&
+        storedReader.theme != ReaderTheme.EINK
+    ) storedReader.copy(theme = autoReaderTheme) else storedReader
     val colors = readerColors(readerSettings.theme)
     val eink = readerSettings.theme == ReaderTheme.EINK
+    val density = LocalDensity.current
 
     var book by remember(bookId) { mutableStateOf<OpenedBook?>(null) }
     var fragment by remember(bookId) { mutableStateOf<Fragment?>(null) }
@@ -108,8 +143,18 @@ fun ReaderScreen(bookId: Long, onBack: () -> Unit) {
     var position by remember(bookId) { mutableStateOf<ReaderPosition?>(null) }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
     var pageTurns by remember { mutableIntStateOf(0) }
+    var hudText by remember { mutableStateOf<String?>(null) }
+    var wordCounts by remember(bookId) { mutableStateOf<List<Long>?>(null) }
+    // Keep-one-line context: bitmap of the line just left behind.
+    var contextStrip by remember { mutableStateOf<Bitmap?>(null) }
+    var contextAtTop by remember { mutableStateOf(true) }
+    var containerView by remember { mutableStateOf<android.view.View?>(null) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val chapterListState = rememberLazyListState()
+    val sessionStartMs = remember(bookId) { System.currentTimeMillis() }
+    var sessionStartPercent by remember(bookId) { mutableStateOf<Double?>(null) }
+
+    val bottomBand = if (readerSettings.showRemainingTime) 76.dp else 56.dp
 
     // The drawer opens at the current chapter, not Chapter 1 (defect 1).
     LaunchedEffect(drawerState.isOpen, position?.chapterIndex, book) {
@@ -122,11 +167,61 @@ fun ReaderScreen(bookId: Long, onBack: () -> Unit) {
     }
     val containerId = remember(bookId) { android.view.View.generateViewId() }
 
+    fun lineHeightPx(): Int = with(density) {
+        (readerSettings.fontScale * 16 * readerSettings.lineHeight).dp
+            .roundToPx().coerceAtLeast(24)
+    }
+
+    /**
+     * Capture the last line of the current page (forward turn) or the
+     * first line (back turn), then turn. Readium pages are columns, so
+     * a scroll offset cannot repeat one line; a context strip in the
+     * reserved top band keeps that line visible instead. The strip
+     * clears on the next turn or when chrome opens.
+     */
     fun turn(forward: Boolean) {
         val frag = fragment ?: return
-        if (forward) ReadiumGateway.goForward(frag, animated = !eink)
-        else ReadiumGateway.goBackward(frag, animated = !eink)
-        pageTurns++
+        val view = containerView
+        val capture = readerSettings.keepOneLine && !readerSettings.scroll &&
+            view != null && view.width > 0 && view.height > 0
+        if (!capture) {
+            contextStrip = null
+            if (forward) ReadiumGateway.goForward(frag, animated = !eink)
+            else ReadiumGateway.goBackward(frag, animated = !eink)
+            pageTurns++
+            return
+        }
+        val loc = IntArray(2)
+        view!!.getLocationInWindow(loc)
+        // The container view already sits inside the reserved bands,
+        // so its bounds are the text area. Capture one line at the
+        // edge the reader is leaving.
+        val linePx = (lineHeightPx() * 1.15f).toInt()
+        val rect = if (forward) {
+            val bottom = loc[1] + view.height
+            Rect(loc[0], bottom - linePx, loc[0] + view.width, bottom)
+        } else {
+            Rect(loc[0], loc[1], loc[0] + view.width, loc[1] + linePx)
+        }
+        val bitmap = Bitmap.createBitmap(
+            rect.width().coerceAtLeast(1), rect.height().coerceAtLeast(1),
+            Bitmap.Config.ARGB_8888,
+        )
+        PixelCopy.request(
+            activity.window, rect, bitmap,
+            { result ->
+                if (result == PixelCopy.SUCCESS) {
+                    contextStrip = bitmap
+                    contextAtTop = forward
+                } else {
+                    contextStrip = null
+                }
+                if (forward) ReadiumGateway.goForward(frag, animated = !eink)
+                else ReadiumGateway.goBackward(frag, animated = !eink)
+                pageTurns++
+            },
+            Handler(Looper.getMainLooper()),
+        )
         // E-ink full refresh every 5-6 turns is a device setting on B6;
         // the flash is expected. Nothing to force from the app in V1-basic.
     }
@@ -146,7 +241,8 @@ fun ReaderScreen(bookId: Long, onBack: () -> Unit) {
             // Server progress merges first, so a second device resumes here.
             runCatching { app.repository.mergeServerProgress() }
             val local = app.repository.localProgress(bookId)
-            val opened = ReadiumGateway.open(context, file)
+            val fontFile = FontStore.fontFile(context, storedReader.customFontFile)
+            val opened = ReadiumGateway.open(context, file, fontFile)
             book = opened
             val nav = ReadiumGateway.createNavigator(
                 book = opened,
@@ -159,7 +255,11 @@ fun ReaderScreen(bookId: Long, onBack: () -> Unit) {
                 val h = containerSize.height.toFloat()
                 when {
                     w <= 0f || h <= 0f -> false
-                    y < h / 8f || y > h * 7f / 8f -> { chrome = !chrome; true }
+                    y < h / 8f || y > h * 7f / 8f -> {
+                        chrome = !chrome
+                        if (chrome) contextStrip = null
+                        true
+                    }
                     x < w / 4f -> { turn(false); true }
                     else -> { turn(true); true }
                 }
@@ -168,12 +268,51 @@ fun ReaderScreen(bookId: Long, onBack: () -> Unit) {
             // The fragment transaction runs in the AndroidView factory below,
             // after the container view exists. Committing here can race the
             // first composition and fail with "No view found for id".
+            if (readerSettings.showRemainingTime) {
+                scope.launch(Dispatchers.IO) {
+                    runCatching { ReadiumGateway.chapterWordCounts(opened) }
+                        .onSuccess { wordCounts = it }
+                }
+            }
         } catch (e: Exception) {
             error = e.message ?: "Could not open this book."
         }
     }
 
     LaunchedEffect(bookId) { openBook() }
+
+    // Auto day/night flip while reading: push the new theme to Readium.
+    LaunchedEffect(readerSettings.theme, fragment) {
+        fragment?.let { ReadiumGateway.submitPreferences(it, readerSettings) }
+    }
+
+    // Reader brightness: window attribute only, no permission. Restore
+    // the system brightness when leaving the reader.
+    LaunchedEffect(readerSettings.brightness) {
+        val window = activity.window
+        val attrs = window.attributes
+        attrs.screenBrightness = readerSettings.brightness
+        window.attributes = attrs
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            val window = activity.window
+            val restore = window.attributes
+            restore.screenBrightness = -1f
+            window.attributes = restore
+        }
+    }
+
+    // Word counts for the time estimate, also when switched on later.
+    LaunchedEffect(readerSettings.showRemainingTime, book) {
+        val opened = book ?: return@LaunchedEffect
+        if (readerSettings.showRemainingTime && wordCounts == null) {
+            withContext(Dispatchers.IO) {
+                runCatching { ReadiumGateway.chapterWordCounts(opened) }
+                    .onSuccess { wordCounts = it }
+            }
+        }
+    }
 
     // Save progress on every locator change, throttled inside one chapter.
     LaunchedEffect(fragment, book) {
@@ -186,6 +325,7 @@ fun ReaderScreen(bookId: Long, onBack: () -> Unit) {
         flow.collect { locator ->
             val pos = ReadiumGateway.positionOf(opened, locator)
             position = pos
+            if (sessionStartPercent == null) sessionStartPercent = pos.percent
             val now = System.currentTimeMillis()
             val chapterChanged = pos.chapterIndex != lastSavedChapter
             val moved = abs(pos.percent - lastSavedPercent) > 0.0005
@@ -220,6 +360,24 @@ fun ReaderScreen(bookId: Long, onBack: () -> Unit) {
                     )
                 }
             }
+            // Measured pace: words moved this session over minutes read.
+            // Only trust sessions over two minutes with real progress.
+            val counts = wordCounts
+            val startPercent = sessionStartPercent
+            val minutes = (System.currentTimeMillis() - sessionStartMs) / 60000.0
+            if (counts != null && pos != null && startPercent != null &&
+                minutes > 2.0 && pos.percent > startPercent
+            ) {
+                val totalWords = counts.sum().toDouble()
+                val words = (pos.percent - startPercent) * totalWords
+                val measured = words / minutes
+                if (measured in 60.0..1200.0) {
+                    val old = app.settings.state.value.paceWpm
+                    app.settings.update {
+                        it.copy(paceWpm = old * 0.7 + measured * 0.3)
+                    }
+                }
+            }
             fragment?.let { frag ->
                 runCatching {
                     activity.supportFragmentManager.beginTransaction()
@@ -228,6 +386,19 @@ fun ReaderScreen(bookId: Long, onBack: () -> Unit) {
             }
             book?.close()
         }
+    }
+
+    fun remainingText(): String? {
+        if (!readerSettings.showRemainingTime) return null
+        val counts = wordCounts ?: return "Counting words for time estimate"
+        val pos = position ?: return null
+        val idx = pos.chapterIndex.toInt()
+        if (idx !in counts.indices) return null
+        val pace = settings.paceWpm.coerceAtLeast(1.0)
+        val chapterLeft = counts[idx] * (1.0 - pos.positionInChapter) / pace
+        val bookLeft = (counts.drop(idx + 1).sum() +
+            counts[idx] * (1.0 - pos.positionInChapter)) / pace
+        return formatRemaining(chapterLeft, bookLeft) + " (estimate)"
     }
 
     ModalNavigationDrawer(
@@ -241,8 +412,7 @@ fun ReaderScreen(bookId: Long, onBack: () -> Unit) {
                 modifier = Modifier.width(320.dp),
                 drawerContainerColor = colors.panel,
                 drawerContentColor = colors.text,
-                drawerShape = androidx.compose.foundation.shape.RoundedCornerShape(
-                    if (eink) 0.dp else 12.dp),
+                drawerShape = RoundedCornerShape(if (eink) 0.dp else 12.dp),
             ) {
                 Text(
                     book?.title ?: "Chapters",
@@ -266,6 +436,7 @@ fun ReaderScreen(bookId: Long, onBack: () -> Unit) {
                                     val frag = fragment
                                     val opened = book
                                     if (frag != null && opened != null) {
+                                        contextStrip = null
                                         ReadiumGateway.goToChapter(
                                             frag, opened, chapter.index.toLong())
                                         scope.launch {
@@ -345,6 +516,7 @@ fun ReaderScreen(bookId: Long, onBack: () -> Unit) {
                     factory = { ctx ->
                         FragmentContainerView(ctx).apply {
                             id = containerId
+                            containerView = this
                             post {
                                 val nav = fragment
                                 if (nav != null && !nav.isAdded) {
@@ -359,8 +531,93 @@ fun ReaderScreen(bookId: Long, onBack: () -> Unit) {
                     // not. Pagination stays stable and the last line can
                     // never hide under the footer bar (defect 3).
                     modifier = Modifier.fillMaxSize()
-                        .padding(top = 56.dp, bottom = 56.dp),
+                        .padding(top = 56.dp, bottom = bottomBand),
                 )
+            }
+
+            // Keep-one-line context strip in the reserved band.
+            val strip = contextStrip
+            if (strip != null && book != null && !chrome) {
+                Column(
+                    Modifier.align(
+                        if (contextAtTop) Alignment.TopCenter
+                        else Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .background(colors.bg)
+                        .padding(vertical = 4.dp),
+                ) {
+                    if (!contextAtTop) {
+                        Box(Modifier.fillMaxWidth().height(1.dp)
+                            .background(colors.line))
+                        Spacer(Modifier.height(4.dp))
+                    }
+                    Image(
+                        bitmap = strip.asImageBitmap(),
+                        contentDescription = "Last line of the previous page",
+                        modifier = Modifier.fillMaxWidth()
+                            .height(with(density) { lineHeightPx().toDp() }),
+                        contentScale = ContentScale.FillBounds,
+                        alpha = 0.75f,
+                    )
+                    if (contextAtTop) {
+                        Spacer(Modifier.height(4.dp))
+                        Box(Modifier.fillMaxWidth().height(1.dp)
+                            .background(colors.line))
+                    }
+                }
+            }
+
+            // Edge slide: left edge brightness, right edge font size.
+            // Drag only; plain taps still reach the page tap zones.
+            if (readerSettings.edgeSlide && book != null) {
+                EdgeStrip(
+                    modifier = Modifier.align(Alignment.CenterStart),
+                    onDrag = { dyPx ->
+                        val h = containerSize.height.toFloat()
+                        if (h > 0) {
+                            val current = if (storedReader.brightness < 0f) {
+                                0.5f
+                            } else storedReader.brightness
+                            val next = (current - dyPx / h * 1.2f)
+                                .coerceIn(0.05f, 1f)
+                            app.settings.update {
+                                it.copy(reader = it.reader.copy(brightness = next))
+                            }
+                            hudText = "Brightness ${(next * 100).toInt()}%"
+                        }
+                    },
+                    onEnd = { hudText = null },
+                )
+                EdgeStrip(
+                    modifier = Modifier.align(Alignment.CenterEnd),
+                    onDrag = { dyPx ->
+                        val h = containerSize.height.toFloat()
+                        if (h > 0) {
+                            val next = (storedReader.fontScale - dyPx / h * 1.2)
+                                .coerceIn(0.8, 2.0)
+                            val updated = storedReader.copy(fontScale = next)
+                            app.settings.update { it.copy(reader = updated) }
+                            fragment?.let {
+                                ReadiumGateway.submitPreferences(
+                                    it, readerSettings.copy(fontScale = next))
+                            }
+                            hudText = "Font ${(next * 16).toInt()} px"
+                        }
+                    },
+                    onEnd = { hudText = null },
+                )
+            }
+
+            // Edge-slide readout. Plain chip, house panel colour.
+            hudText?.let { text ->
+                Box(
+                    Modifier.align(Alignment.Center)
+                        .background(colors.panel, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                ) {
+                    Text(text, color = colors.text,
+                        style = MaterialTheme.typography.titleMedium)
+                }
             }
 
             if (chrome && book != null) {
@@ -389,9 +646,11 @@ fun ReaderScreen(bookId: Long, onBack: () -> Unit) {
                             contentDescription = "Text settings", tint = colors.text)
                     }
                 }
-                // Bottom chrome: thin progress bar plus chapter position.
+                // Bottom chrome: thin progress bar, chapter position,
+                // and the remaining-time estimate when it is on.
                 Column(
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(56.dp)
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                        .height(bottomBand)
                         .background(colors.panel).padding(horizontal = 16.dp, vertical = 8.dp),
                 ) {
                     ThinProgressBar(
@@ -416,7 +675,25 @@ fun ReaderScreen(bookId: Long, onBack: () -> Unit) {
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
+                    remainingText()?.let { text ->
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text, color = colors.muted,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
+            }
+            // Warm blue-light filter over page and chrome. A plain
+            // overlay; touches pass through because it has no pointer
+            // input. Never in e-ink mode.
+            if (readerSettings.blueLight && !eink && book != null) {
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Color(0xFFFF8C2E).copy(
+                            alpha = readerSettings.blueLightOpacity * 0.42f)),
+                )
             }
         }
     }
@@ -430,31 +707,95 @@ fun ReaderScreen(bookId: Long, onBack: () -> Unit) {
             containerColor = colors.panel, contentColor = colors.text,
             scrimColor = if (eink) Color.Transparent
                 else MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f),
-            shape = androidx.compose.foundation.shape.RoundedCornerShape(
+            shape = RoundedCornerShape(
                 topStart = if (eink) 0.dp else 12.dp,
                 topEnd = if (eink) 0.dp else 12.dp),
         ) {
             TextSettingsSheet(
-                settings = readerSettings,
+                settings = storedReader,
+                eink = eink,
                 textColor = colors.text, mutedColor = colors.muted,
                 accentColor = colors.accent, panelColor = colors.panel,
                 trackColor = if (eink) Color(0xFFE8E8E8) else colors.line,
                 onChange = { next ->
                     app.settings.update { it.copy(reader = next) }
-                    fragment?.let { ReadiumGateway.submitPreferences(it, next) }
+                    fragment?.let {
+                        ReadiumGateway.submitPreferences(
+                            it,
+                            if (autoReaderTheme != null &&
+                                next.theme != ReaderTheme.EINK
+                            ) next.copy(theme = autoReaderTheme) else next,
+                        )
+                    }
                 },
             )
         }
     }
 }
 
+/** Invisible edge strip that reports vertical drags in pixels. */
+@Composable
+private fun EdgeStrip(
+    modifier: Modifier = Modifier,
+    onDrag: (Float) -> Unit,
+    onEnd: () -> Unit,
+) {
+    // pointerInput(Unit) never restarts, so read the latest callbacks
+    // through updated state or the drag uses stale settings.
+    val currentOnDrag by androidx.compose.runtime.rememberUpdatedState(onDrag)
+    val currentOnEnd by androidx.compose.runtime.rememberUpdatedState(onEnd)
+    Box(
+        modifier.width(28.dp).fillMaxHeight()
+            .pointerInput(Unit) {
+                detectVerticalDragGestures(
+                    onDragEnd = { currentOnEnd() },
+                    onDragCancel = { currentOnEnd() },
+                ) { change, dragAmount ->
+                    change.consume()
+                    currentOnDrag(dragAmount)
+                }
+            },
+    )
+}
+
 @Composable
 private fun TextSettingsSheet(
     settings: ReaderSettings,
+    eink: Boolean,
     textColor: Color, mutedColor: Color, accentColor: Color,
     panelColor: Color, trackColor: Color,
     onChange: (ReaderSettings) -> Unit,
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var fontNotice by remember { mutableStateOf<String?>(null) }
+    val fontPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            scope.launch(Dispatchers.IO) {
+                try {
+                    val imported = FontStore.importFont(context, uri)
+                    withContext(Dispatchers.Main) {
+                        onChange(
+                            settings.copy(
+                                fontChoice = FontChoice.CUSTOM,
+                                customFontName = imported.displayName,
+                                customFontFile = imported.fileName,
+                                serif = false,
+                            ))
+                        fontNotice = "Font saved: ${imported.displayName}. " +
+                            "Close and reopen the book to use it."
+                    }
+                } catch (e: Exception) {
+                    withContext(Dispatchers.Main) {
+                        fontNotice = e.message ?: "Could not import that font."
+                    }
+                }
+            }
+        }
+    }
+
     Column(
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp, vertical = 8.dp),
@@ -501,15 +842,163 @@ private fun TextSettingsSheet(
             accentColor = accentColor, trackColor = trackColor,
         ) { onChange(settings.copy(pageMargins = it.toDouble())) }
 
-        SwitchLine("Serif font", settings.serif, textColor, accentColor, panelColor, mutedColor) {
-            onChange(settings.copy(serif = it))
+        SettingSlider(
+            label = "Paragraph spacing",
+            valueText = "%.1f".format(settings.paragraphSpacing),
+            value = settings.paragraphSpacing.toFloat(), range = 0f..2f,
+            textColor = textColor, mutedColor = mutedColor,
+            accentColor = accentColor, trackColor = trackColor,
+        ) { onChange(settings.copy(paragraphSpacing = it.toDouble())) }
+
+        SettingSlider(
+            label = "First-line indent",
+            valueText = "%.1f".format(settings.paragraphIndent),
+            value = settings.paragraphIndent.toFloat(), range = 0f..3f,
+            textColor = textColor, mutedColor = mutedColor,
+            accentColor = accentColor, trackColor = trackColor,
+        ) { onChange(settings.copy(paragraphIndent = it.toDouble())) }
+
+        Text("Alignment", style = MaterialTheme.typography.bodyLarge, color = textColor)
+        Row(Modifier.fillMaxWidth()) {
+            listOf(
+                ReaderAlignment.LEFT to "Left",
+                ReaderAlignment.JUSTIFY to "Justify",
+                ReaderAlignment.CENTER to "Centre",
+                ReaderAlignment.RIGHT to "Right",
+            ).forEach { (align, label) ->
+                TextButton(
+                    onClick = { onChange(settings.copy(alignment = align)) },
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                ) {
+                    Text(
+                        if (settings.alignment == align) "● $label" else label,
+                        color = if (settings.alignment == align) accentColor
+                        else mutedColor,
+                    )
+                }
+            }
         }
-        SwitchLine("Scroll instead of pages", settings.scroll, textColor, accentColor, panelColor, mutedColor) {
-            onChange(settings.copy(scroll = it))
+
+        Text("Font", style = MaterialTheme.typography.bodyLarge, color = textColor)
+        Row(Modifier.fillMaxWidth()) {
+            listOf(
+                FontChoice.SERIF to "Serif",
+                FontChoice.SANS to "Sans",
+                FontChoice.CUSTOM to "Custom",
+            ).forEach { (choice, label) ->
+                TextButton(
+                    onClick = {
+                        if (choice == FontChoice.CUSTOM &&
+                            settings.customFontFile.isBlank()
+                        ) {
+                            fontNotice = "Import a font file first."
+                        } else {
+                            onChange(
+                                settings.copy(
+                                    fontChoice = choice,
+                                    serif = choice == FontChoice.SERIF,
+                                ))
+                        }
+                    },
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                ) {
+                    Text(
+                        if (settings.fontChoice == choice) "● $label" else label,
+                        color = if (settings.fontChoice == choice) accentColor
+                        else mutedColor,
+                    )
+                }
+            }
         }
-        SwitchLine("Volume keys turn pages", settings.volumeKeys, textColor, accentColor, panelColor, mutedColor) {
-            onChange(settings.copy(volumeKeys = it))
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 56.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                if (settings.customFontName.isBlank()) "No custom font imported"
+                else "Custom font: ${settings.customFontName}",
+                style = MaterialTheme.typography.bodyMedium, color = mutedColor,
+                modifier = Modifier.weight(1f),
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
+            TextButton(
+                onClick = {
+                    fontPicker.launch(
+                        arrayOf(
+                            "font/*", "application/x-font-ttf",
+                            "application/x-font-otf", "application/font-woff",
+                            "application/font-woff2", "*/*",
+                        ))
+                },
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) { Text("Import font", color = accentColor) }
         }
+        fontNotice?.let {
+            Text(it, style = MaterialTheme.typography.bodyMedium, color = accentColor)
+            Spacer(Modifier.height(8.dp))
+        }
+
+        SettingSlider(
+            label = "Brightness",
+            valueText = if (settings.brightness < 0f) "System"
+            else "${(settings.brightness * 100).toInt()}%",
+            value = if (settings.brightness < 0f) 0.5f else settings.brightness,
+            range = 0.05f..1f,
+            textColor = textColor, mutedColor = mutedColor,
+            accentColor = accentColor, trackColor = trackColor,
+        ) { onChange(settings.copy(brightness = it)) }
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "Slide on the left edge for brightness. " +
+                    "Slide on the right edge for font size.",
+                style = MaterialTheme.typography.bodyMedium, color = mutedColor,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(
+                onClick = { onChange(settings.copy(brightness = -1f)) },
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) { Text("Use system", color = accentColor) }
+        }
+
+        if (!eink) {
+            SwitchLine(
+                "Warm filter (less blue light)", settings.blueLight,
+                textColor, accentColor, panelColor, mutedColor,
+            ) { onChange(settings.copy(blueLight = it)) }
+            if (settings.blueLight) {
+                SettingSlider(
+                    label = "Filter strength",
+                    valueText = "${(settings.blueLightOpacity * 100).toInt()}%",
+                    value = settings.blueLightOpacity, range = 0f..1f,
+                    textColor = textColor, mutedColor = mutedColor,
+                    accentColor = accentColor, trackColor = trackColor,
+                ) { onChange(settings.copy(blueLightOpacity = it)) }
+            }
+        }
+
+        SwitchLine(
+            "Edge slide controls", settings.edgeSlide,
+            textColor, accentColor, panelColor, mutedColor,
+        ) { onChange(settings.copy(edgeSlide = it)) }
+        SwitchLine(
+            "Keep last line after page turn", settings.keepOneLine,
+            textColor, accentColor, panelColor, mutedColor,
+        ) { onChange(settings.copy(keepOneLine = it)) }
+        SwitchLine(
+            "Show time left in chapter and book", settings.showRemainingTime,
+            textColor, accentColor, panelColor, mutedColor,
+        ) { onChange(settings.copy(showRemainingTime = it)) }
+        SwitchLine(
+            "Scroll instead of pages", settings.scroll,
+            textColor, accentColor, panelColor, mutedColor,
+        ) { onChange(settings.copy(scroll = it)) }
+        SwitchLine(
+            "Volume keys turn pages", settings.volumeKeys,
+            textColor, accentColor, panelColor, mutedColor,
+        ) { onChange(settings.copy(volumeKeys = it)) }
         Spacer(Modifier.height(24.dp))
     }
 }

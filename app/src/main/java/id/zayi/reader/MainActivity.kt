@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -43,7 +44,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
+import id.zayi.reader.data.AutoTheme
+import id.zayi.reader.data.isDaytime
 import id.zayi.reader.data.sync.UpdateInfo
+import id.zayi.reader.ui.AppTheme
+import id.zayi.reader.ui.ReaderTheme
 import id.zayi.reader.ui.ZayiTheme
 import id.zayi.reader.ui.browse.BrowseScreen
 import id.zayi.reader.ui.browse.BrowseState
@@ -115,7 +120,38 @@ private fun ZayiRoot() {
         }
     }
 
-    ZayiTheme(settings.appTheme) {
+    // Auto day/night theme. Schedule mode re-checks every minute.
+    // E-ink always wins; auto never turns e-ink off.
+    val systemDark = isSystemInDarkTheme()
+    var nowHour by remember {
+        mutableStateOf(java.util.Calendar.getInstance()
+            .get(java.util.Calendar.HOUR_OF_DAY))
+    }
+    LaunchedEffect(settings.autoTheme) {
+        while (settings.autoTheme == AutoTheme.SCHEDULE) {
+            nowHour = java.util.Calendar.getInstance()
+                .get(java.util.Calendar.HOUR_OF_DAY)
+            kotlinx.coroutines.delay(60_000)
+        }
+    }
+    val autoDay: Boolean? = when {
+        settings.appTheme == AppTheme.EINK -> null
+        settings.autoTheme == AutoTheme.OFF -> null
+        settings.autoTheme == AutoTheme.SYSTEM -> !systemDark
+        else -> isDaytime(nowHour, settings.dayStartHour, settings.nightStartHour)
+    }
+    val effectiveAppTheme = when (autoDay) {
+        null -> settings.appTheme
+        true -> AppTheme.LIGHT
+        false -> AppTheme.DARK
+    }
+    val autoReaderTheme = when (autoDay) {
+        null -> null
+        true -> ReaderTheme.LIGHT
+        false -> ReaderTheme.DARK
+    }
+
+    ZayiTheme(effectiveAppTheme) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             if (!loggedIn) {
                 LoginScreen(onLoggedIn = { loggedIn = true })
@@ -132,6 +168,7 @@ private fun ZayiRoot() {
             when (val current = destination) {
                 is Destination.Reader -> ReaderScreen(
                     bookId = current.bookId,
+                    autoReaderTheme = autoReaderTheme,
                     onBack = { destination = Destination.Detail(current.bookId) },
                 )
                 is Destination.Detail -> DetailScreen(

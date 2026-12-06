@@ -1,6 +1,10 @@
 package id.zayi.reader
 
+import id.zayi.reader.data.FontStore
+import id.zayi.reader.data.formatRemaining
+import id.zayi.reader.data.isDaytime
 import id.zayi.reader.data.api.HomeDto
+import id.zayi.reader.reader.ReadiumGateway
 import id.zayi.reader.data.sync.UpdateChecker
 import id.zayi.reader.ui.common.formatChapterLabel
 import id.zayi.reader.ui.common.formatChapterShort
@@ -84,6 +88,46 @@ class CoreLogicTest {
         assertEquals(1796498006000L, card.progress!!.updatedAtMs)
     }
 
+    @Test
+    fun scheduleWrapsPastMidnight() {
+        assertTrue(isDaytime(8, 7, 19))
+        assertFalse(isDaytime(20, 7, 19))
+        assertFalse(isDaytime(3, 7, 19))
+        // Night start before day start: day runs past midnight.
+        assertTrue(isDaytime(23, 7, 1))
+        assertFalse(isDaytime(3, 7, 1))
+    }
+
+    @Test
+    fun remainingTimeSaysAbout() {
+        assertEquals(
+            "about 12 min left in chapter · about 9 h 20 min left in book",
+            formatRemaining(12.4, 560.0),
+        )
+        assertEquals("about under 1 min left in chapter",
+            formatRemaining(0.4, null))
+        assertEquals("", formatRemaining(null, null))
+    }
+
+    @Test
+    fun fontMagicBytesAreChecked() {
+        assertEquals("ttf",
+            FontStore.fontExtension(byteArrayOf(0, 1, 0, 0, 9, 9)))
+        assertEquals("otf", FontStore.fontExtension("OTTOxxxx".toByteArray()))
+        assertEquals("woff2", FontStore.fontExtension("wOF2xxxx".toByteArray()))
+        assertEquals(null, FontStore.fontExtension("PK\u0003\u0004xxxx".toByteArray()))
+        assertEquals(null, FontStore.fontExtension(byteArrayOf(1, 2)))
+    }
+
+    @Test
+    fun wordCountStripsTags() {
+        assertEquals(4L, ReadiumGateway.countWords(
+            "<html><head><style>p{}</style></head>" +
+                "<body><p>One two</p><p>three &amp; four</p></body></html>"))
+    }
+
+
+
     private object TestJson {
         @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
         private val json = kotlinx.serialization.json.Json {
@@ -97,6 +141,8 @@ class CoreLogicTest {
         ): T = json.decodeFromString(deserializer, text)
         inline fun <reified T> decodeFromString(text: String): T =
             json.decodeFromString(kotlinx.serialization.serializer(), text)
+        inline fun <reified T> encodeToString(value: T): String =
+            json.encodeToString(kotlinx.serialization.serializer(), value)
     }
 
     private object FakeContext : android.content.ContextWrapper(null)

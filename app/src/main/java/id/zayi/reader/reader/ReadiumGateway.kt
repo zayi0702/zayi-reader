@@ -63,18 +63,37 @@ class OpenedBook(
 
 object ReadiumGateway {
 
+    /** CSS family name for the user-imported font. */
+    const val CUSTOM_FONT_FAMILY = "ZayiCustomFont"
+
     /**
      * Library EPUBs use epub:type without declaring xmlns:epub. Moon+
      * tolerates that; the Readium WebView XML parser does not and shows
      * an error page instead of the chapter. Patch a cached copy once:
      * declare the namespace on the html element of each XHTML entry.
      * The downloaded original is never modified.
+     *
+     * When the user imported a custom font, the same cached copy also
+     * carries the font file and an @font-face rule in each chapter.
+     * Readium only serves app assets for declared fonts, and an imported
+     * font is not an asset, so embedding it in the book copy is the
+     * reliable route. The copy name carries the font hash, so a new
+     * font makes a new copy and the old one is removed.
      */
-    internal fun ensureReadable(file: File): File {
-        val patched = File(file.parentFile, file.nameWithoutExtension + ".fixed.epub")
+    internal fun ensureReadable(file: File, fontFile: File? = null): File {
+        val fontTag = fontFile?.let {
+            "-" + Integer.toHexString(
+                (it.length() * 31 + it.lastModified()).hashCode())
+        } ?: ""
+        val patched = File(
+            file.parentFile,
+            file.nameWithoutExtension + ".fixed$fontTag.epub",
+        )
         if (patched.exists() && patched.length() > 0 &&
-            patched.lastModified() >= file.lastModified()) return patched
-        val needsPatch = runCatching {
+            patched.lastModified() >= file.lastModified() &&
+            (fontFile == null || patched.lastModified() >= fontFile.lastModified())
+        ) return patched
+        val needsPatch = fontFile != null || runCatching {
             ZipFile(file).use { zip ->
                 zip.entries().asSequence()
                     .filter { it.name.endsWith(".xhtml") || it.name.endsWith(".html") }
@@ -86,23 +105,58 @@ object ReadiumGateway {
             }
         }.getOrDefault(false)
         if (!needsPatch) return file
+        val fontEntryName = fontFile?.let { "zayi-custom-font." + it.extension }
         val tmp = File(file.parentFile, patched.name + ".part")
         ZipFile(file).use { zip ->
             ZipOutputStream(tmp.outputStream().buffered()).use { out ->
                 val entries = zip.entries().toList()
                     .sortedBy { if (it.name == "mimetype") 0 else 1 }
                 for (entry in entries) {
+                    if (entry.name == fontEntryName) continue
                     val bytes = zip.getInputStream(entry).readBytes()
-                    val fixed = if (entry.name.endsWith(".xhtml") ||
+                    var fixed = bytes
+                    if (entry.name.endsWith(".xhtml") ||
                         entry.name.endsWith(".html")) {
-                        val text = bytes.toString(Charsets.UTF_8)
-                        if (text.contains("epub:") && !text.contains("xmlns:epub")) {
-                            text.replaceFirst(
+                        var text = bytes.toString(Charsets.UTF_8)
+                        if (text.contains("epub:") &&
+                            !text.contains("xmlns:epub")) {
+                            text = text.replaceFirst(
                                 Regex("<html(?=[\\s>])"),
                                 "<html xmlns:epub=\"http://www.idpf.org/2007/ops\"",
-                            ).toByteArray(Charsets.UTF_8)
-                        } else bytes
-                    } else bytes
+                            )
+                        }
+                        if (fontEntryName != null &&
+                            !text.contains(CUSTOM_FONT_FAMILY)) {
+                            val depth = entry.name.count { it == '/' }
+                            val rel = "../".repeat(depth) + fontEntryName
+                            val style = "<style>@font-face{font-family:'" +
+                                CUSTOM_FONT_FAMILY + "';src:url('" + rel +
+                                "');}</style>"
+                            text = if (text.contains("</head>")) {
+                                text.replaceFirst("</head>", "$style</head>")
+                            } else text
+                        }
+                        fixed = text.toByteArray(Charsets.UTF_8)
+                    } else if (fontEntryName != null &&
+                        entry.name.endsWith(".opf")) {
+                        // Register the font in the manifest so Readium
+                        // serves it as a publication resource.
+                        var text = bytes.toString(Charsets.UTF_8)
+                        if (!text.contains("zayi-custom-font")) {
+                            val depth = entry.name.count { it == '/' }
+                            val href = "../".repeat(depth) + fontEntryName
+                            val mediaType = when (fontFile.extension) {
+                                "otf" -> "font/otf"
+                                "woff" -> "font/woff"
+                                "woff2" -> "font/woff2"
+                                else -> "font/ttf"
+                            }
+                            val item = "<item id=\"zayi-custom-font\" href=\"" +
+                                href + "\" media-type=\"" + mediaType + "\"/>"
+                            text = text.replaceFirst("</manifest>", "$item</manifest>")
+                            fixed = text.toByteArray(Charsets.UTF_8)
+                        }
+                    }
                     val outEntry = ZipEntry(entry.name)
                     if (entry.name == "mimetype") {
                         outEntry.method = ZipEntry.STORED
@@ -113,16 +167,28 @@ object ReadiumGateway {
                     out.write(fixed)
                     out.closeEntry()
                 }
+                if (fontFile != null && fontEntryName != null) {
+                    out.putNextEntry(ZipEntry(fontEntryName))
+                    out.write(fontFile.readBytes())
+                    out.closeEntry()
+                }
             }
         }
         if (patched.exists()) patched.delete()
         check(tmp.renameTo(patched)) { "Could not prepare this book file." }
-        patched.setLastModified(file.lastModified())
+        patched.setLastModified(
+            maxOf(file.lastModified(), fontFile?.lastModified() ?: 0L))
+        // One cached copy per book: drop copies for older fonts.
+        file.parentFile?.listFiles()?.forEach { other ->
+            if (other != patched &&
+                other.name.startsWith(file.nameWithoutExtension + ".fixed") &&
+                other.name.endsWith(".epub")) other.delete()
+        }
         return patched
     }
 
-    suspend fun open(context: Context, file: File): OpenedBook {
-        val readable = ensureReadable(file)
+    suspend fun open(context: Context, file: File, fontFile: File? = null): OpenedBook {
+        val readable = ensureReadable(file, fontFile)
         val httpClient = DefaultHttpClient()
         val assetRetriever = AssetRetriever(context.contentResolver, httpClient)
         val url = AbsoluteUrl(readable.toURI().toString())
@@ -234,18 +300,79 @@ object ReadiumGateway {
                     (colors.text.blue * 255).toInt(),
                 )
             ),
-            fontFamily = if (settings.serif) FontFamily.SERIF else FontFamily.SANS_SERIF,
+            fontFamily = when (settings.fontChoice) {
+                id.zayi.reader.data.FontChoice.SERIF -> FontFamily.SERIF
+                id.zayi.reader.data.FontChoice.SANS -> FontFamily.SANS_SERIF
+                id.zayi.reader.data.FontChoice.CUSTOM ->
+                    if (settings.customFontFile.isNotBlank()) {
+                        FontFamily(CUSTOM_FONT_FAMILY)
+                    } else FontFamily.SERIF
+            },
             fontSize = settings.fontScale,
             lineHeight = settings.lineHeight,
             pageMargins = settings.pageMargins,
             scroll = settings.scroll,
             publisherStyles = false,
-            paragraphSpacing = 0.6,
+            paragraphSpacing = settings.paragraphSpacing,
+            paragraphIndent = settings.paragraphIndent,
+            textAlign = when (settings.alignment) {
+                id.zayi.reader.data.ReaderAlignment.LEFT ->
+                    org.readium.r2.navigator.preferences.TextAlign.LEFT
+                id.zayi.reader.data.ReaderAlignment.JUSTIFY ->
+                    org.readium.r2.navigator.preferences.TextAlign.JUSTIFY
+                id.zayi.reader.data.ReaderAlignment.CENTER ->
+                    org.readium.r2.navigator.preferences.TextAlign.CENTER
+                id.zayi.reader.data.ReaderAlignment.RIGHT ->
+                    org.readium.r2.navigator.preferences.TextAlign.RIGHT
+            },
+            // Justified text needs hyphenation, or word gaps grow ugly.
+            hyphens = settings.alignment ==
+                id.zayi.reader.data.ReaderAlignment.JUSTIFY,
         )
     }
 
+    /**
+     * Word count per chapter, aligned with [OpenedBook.chapters].
+     * Reads each chapter resource once, strips tags, counts words.
+     * Feeds the remaining-time estimate. Runs on the caller's dispatcher;
+     * call it from IO. A chapter that fails to read counts as the
+     * average of the chapters read so far, never as zero time.
+     */
+    suspend fun chapterWordCounts(book: OpenedBook): List<Long> {
+        val byHref = mutableMapOf<String, Long>()
+        for (link in book.readingOrder) {
+            val href = link.href.toString().substringBefore('#')
+            if (byHref.containsKey(href)) continue
+            val words = runCatching {
+                val bytes = book.publication.get(link)?.read()?.getOrNull()
+                if (bytes == null) 0L else countWords(bytes.toString(Charsets.UTF_8))
+            }.getOrDefault(0L)
+            byHref[href] = words
+        }
+        val known = byHref.values.filter { it > 0 }
+        val average = if (known.isEmpty()) 1500L else known.average().toLong()
+        return book.chapters.map { chapter ->
+            byHref[chapter.href.substringBefore('#')]
+                ?.takeIf { it > 0 } ?: average
+        }
+    }
+
+    internal fun countWords(html: String): Long {
+        val text = html
+            .replace(Regex("(?is)<(script|style)[^>]*>.*?</\\1>"), " ")
+            .replace(Regex("<[^>]+>"), " ")
+            .replace(Regex("&[a-zA-Z#0-9]+;"), " ")
+        return text.split(Regex("\\s+")).count { it.isNotBlank() }.toLong()
+    }
+
     fun submitPreferences(fragment: Fragment, settings: ReaderSettings) {
-        (fragment as? EpubNavigatorFragment)?.submitPreferences(preferences(settings))
+        // Guard: submitting before the fragment attaches crashes inside
+        // Readium (ViewModel access from a detached fragment). Initial
+        // preferences already cover the unattached window.
+        if (!fragment.isAdded) return
+        runCatching {
+            (fragment as? EpubNavigatorFragment)?.submitPreferences(preferences(settings))
+        }
     }
 
     @OptIn(org.readium.r2.shared.ExperimentalReadiumApi::class)

@@ -36,6 +36,9 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import id.zayi.reader.BuildConfig
 import id.zayi.reader.ZayiApp
+import id.zayi.reader.data.AutoTheme
+import id.zayi.reader.data.FontChoice
+import id.zayi.reader.data.FontStore
 import id.zayi.reader.data.sync.SyncScheduler
 import id.zayi.reader.data.sync.UpdateInfo
 import id.zayi.reader.ui.AppTheme
@@ -43,7 +46,9 @@ import id.zayi.reader.ui.ReaderTheme
 import id.zayi.reader.ui.common.PrimaryAction
 import id.zayi.reader.ui.common.ThinProgressBar
 import id.zayi.reader.ui.common.SecondaryAction
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Settings: server and token, app theme and e-ink mode, reader defaults,
@@ -67,6 +72,35 @@ fun SettingsScreen(onLoggedOut: () -> Unit) {
     val notificationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { /* Digest worker also checks permission before it posts. */ }
+
+    val fontPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            scope.launch(Dispatchers.IO) {
+                try {
+                    val imported = FontStore.importFont(context, uri)
+                    withContext(Dispatchers.Main) {
+                        app.settings.update {
+                            it.copy(
+                                reader = it.reader.copy(
+                                    fontChoice = FontChoice.CUSTOM,
+                                    customFontName = imported.displayName,
+                                    customFontFile = imported.fileName,
+                                    serif = false,
+                                ))
+                        }
+                        notice = "Font saved: ${imported.displayName}. " +
+                            "Open a book to read with it."
+                    }
+                } catch (e: Exception) {
+                    withContext(Dispatchers.Main) {
+                        notice = e.message ?: "Could not import that font."
+                    }
+                }
+            }
+        }
+    }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Text("Settings", style = MaterialTheme.typography.headlineMedium)
@@ -97,8 +131,9 @@ fun SettingsScreen(onLoggedOut: () -> Unit) {
                 busy = true; notice = null
                 val oldServer = app.secrets.serverUrl
                 val oldToken = app.secrets.token
+                val tokenChanged = token.isNotBlank()
                 app.secrets.serverUrl = server
-                if (token.isNotBlank()) app.secrets.token = token
+                if (tokenChanged) app.secrets.token = token
                 try {
                     app.api.checkLogin()
                     token = ""
@@ -146,6 +181,34 @@ fun SettingsScreen(onLoggedOut: () -> Unit) {
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        ChoiceRow("Auto day and night", listOf(
+            AutoTheme.OFF to "Off", AutoTheme.SYSTEM to "System",
+            AutoTheme.SCHEDULE to "Schedule",
+        ), settings.autoTheme) { chosen ->
+            app.settings.update { it.copy(autoTheme = chosen) }
+            notice = when (chosen) {
+                AutoTheme.OFF -> "Auto theme is off."
+                AutoTheme.SYSTEM ->
+                    "Theme now follows the system day and night setting."
+                AutoTheme.SCHEDULE -> "Theme now follows the schedule below."
+            }
+        }
+        if (settings.autoTheme == AutoTheme.SCHEDULE) {
+            HourRow("Day theme starts", settings.dayStartHour) { hour ->
+                app.settings.update { it.copy(dayStartHour = hour) }
+            }
+            HourRow("Night theme starts", settings.nightStartHour) { hour ->
+                app.settings.update { it.copy(nightStartHour = hour) }
+            }
+        }
+        if (settings.autoTheme != AutoTheme.OFF) {
+            Text(
+                "Day uses the light theme. Night uses the dark theme. " +
+                    "E-ink mode stays until you turn it off above.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
 
         Section("Reading")
         ChoiceRow("Reader theme", listOf(
@@ -155,7 +218,82 @@ fun SettingsScreen(onLoggedOut: () -> Unit) {
             app.settings.update { it.copy(reader = it.reader.copy(theme = chosen)) }
         }
         SwitchRow("Serif font", settings.reader.serif) { value ->
-            app.settings.update { it.copy(reader = it.reader.copy(serif = value)) }
+            app.settings.update {
+                it.copy(reader = it.reader.copy(
+                    serif = value,
+                    fontChoice = if (value) FontChoice.SERIF else FontChoice.SANS,
+                ))
+            }
+        }
+        ChoiceRow("Reader font", listOf(
+            FontChoice.SERIF to "Serif", FontChoice.SANS to "Sans",
+            FontChoice.CUSTOM to "Custom",
+        ), settings.reader.fontChoice) { chosen ->
+            if (chosen == FontChoice.CUSTOM &&
+                settings.reader.customFontFile.isBlank()
+            ) {
+                notice = "Import a font file first."
+            } else {
+                app.settings.update {
+                    it.copy(reader = it.reader.copy(
+                        fontChoice = chosen,
+                        serif = chosen == FontChoice.SERIF,
+                    ))
+                }
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 56.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                if (settings.reader.customFontName.isBlank()) {
+                    "No custom font imported"
+                } else "Custom font: ${settings.reader.customFontName}",
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(
+                onClick = {
+                    fontPicker.launch(
+                        arrayOf(
+                            "font/*", "application/x-font-ttf",
+                            "application/x-font-otf", "application/font-woff",
+                            "application/font-woff2", "*/*",
+                        ))
+                },
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) { Text("Import font") }
+        }
+        SwitchRow("Edge slide controls", settings.reader.edgeSlide) { value ->
+            app.settings.update { it.copy(reader = it.reader.copy(edgeSlide = value)) }
+        }
+        Text(
+            "In the reader, slide on the left edge for brightness and " +
+                "on the right edge for font size.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (settings.appTheme != AppTheme.EINK) {
+            SwitchRow("Warm filter (less blue light)", settings.reader.blueLight) { value ->
+                app.settings.update { it.copy(reader = it.reader.copy(blueLight = value)) }
+            }
+            Text(
+                "Filter strength is in the reader Text settings.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        SwitchRow("Keep last line after page turn", settings.reader.keepOneLine) { value ->
+            app.settings.update { it.copy(reader = it.reader.copy(keepOneLine = value)) }
+        }
+        SwitchRow(
+            "Show time left in chapter and book",
+            settings.reader.showRemainingTime,
+        ) { value ->
+            app.settings.update {
+                it.copy(reader = it.reader.copy(showRemainingTime = value))
+            }
         }
         SwitchRow("Scroll instead of pages", settings.reader.scroll) { value ->
             app.settings.update { it.copy(reader = it.reader.copy(scroll = value)) }
@@ -164,7 +302,8 @@ fun SettingsScreen(onLoggedOut: () -> Unit) {
             app.settings.update { it.copy(reader = it.reader.copy(volumeKeys = value)) }
         }
         Text(
-            "Font size, line spacing, and margins are in the reader. " +
+            "Font size, line spacing, paragraph spacing, indent, alignment, " +
+                "brightness, and filter strength are in the reader. " +
                 "Tap the centre of a page, then tap Text.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -329,5 +468,29 @@ private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
                 uncheckedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant,
             ),
         )
+    }
+}
+
+/** Hour stepper with 48dp targets. Wraps at midnight. */
+@Composable
+private fun HourRow(label: String, hour: Int, onChange: (Int) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.weight(1f))
+        TextButton(
+            onClick = { onChange((hour + 23) % 24) },
+            modifier = Modifier.heightIn(min = 48.dp),
+        ) { Text("− 1 h") }
+        Text(
+            "%02d:00".format(hour),
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        TextButton(
+            onClick = { onChange((hour + 1) % 24) },
+            modifier = Modifier.heightIn(min = 48.dp),
+        ) { Text("+ 1 h") }
     }
 }
