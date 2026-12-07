@@ -4,6 +4,7 @@ import id.zayi.reader.data.BookCard
 import id.zayi.reader.data.DEFAULT_SERVER_URL
 import id.zayi.reader.data.advancedServerField
 import id.zayi.reader.data.bookmarksAtPlace
+import id.zayi.reader.data.isEinkDevice
 import id.zayi.reader.data.cleanServerInput
 import id.zayi.reader.data.resolveServerUrl
 import id.zayi.reader.data.FontStore
@@ -39,6 +40,8 @@ import id.zayi.reader.data.api.QuoteToBookmarksReplyDto
 import id.zayi.reader.data.api.QuoteToBookmarksRequestDto
 import id.zayi.reader.data.api.quoteLocator
 import id.zayi.reader.ui.common.formatChapterLabel
+import id.zayi.reader.ui.common.formatCompactCount
+import id.zayi.reader.ui.common.formatCoverBadge
 import id.zayi.reader.ui.common.formatChapterShort
 import id.zayi.reader.ui.common.formatChapters
 import id.zayi.reader.ui.common.formatChaptersShort
@@ -463,6 +466,55 @@ class CoreLogicTest {
             bookmarksAtPlace(notes, 5, "loc-a").map { it.id })
         assertTrue(bookmarksAtPlace(notes, 9, "loc-a").isEmpty())
         assertTrue(bookmarksAtPlace(emptyList(), 5, null).isEmpty())
+    }
+
+    @Test
+    fun einkMakersAreKnownPhonesAreNot() {
+        // The Bigme B6 as measured: maker Bigme, model HiBreak.
+        assertTrue(isEinkDevice("Bigme", "Bigme", "HiBreak"))
+        assertTrue(isEinkDevice("ONYX", "ONYX", "BOOX Note Air"))
+        assertTrue(isEinkDevice("reMarkable", "reMarkable", "reMarkable 2"))
+        assertTrue(isEinkDevice("Kobo", "Kobo", "Libra"))
+        // Phones must never start in the e-ink theme. "Note" alone
+        // is a phone word and must not match.
+        assertFalse(isEinkDevice("samsung", "samsung", "SM-S928B"))
+        assertFalse(isEinkDevice("Xiaomi", "Redmi", "Note 13"))
+        assertFalse(isEinkDevice("Google", "google", "Pixel 8"))
+        assertFalse(isEinkDevice(null, null, null))
+    }
+
+    @Test
+    fun coverBadgeWordsAreShortAndHonest() {
+        assertEquals("930", formatCompactCount(930))
+        assertEquals("12k", formatCompactCount(12_400))
+        assertEquals("62M", formatCompactCount(62_100_000))
+        assertEquals("1.5M", formatCompactCount(1_500_000))
+        assertEquals("1M", formatCompactCount(1_000_000))
+        assertEquals("★4.6 · 62M reads",
+            formatCoverBadge(4.6, 2914, 62_100_000))
+        // No read count: votes carry the second fact.
+        assertEquals("★4.5 · 930 votes", formatCoverBadge(4.5, 930, null))
+        assertEquals("★4.5", formatCoverBadge(4.5, 0, null))
+        assertEquals("62M reads", formatCoverBadge(null, 0, 62_100_000))
+        // No facts from the server means no badge. Never a guess.
+        assertNull(formatCoverBadge(null, 0, null))
+        assertNull(formatCoverBadge(0.0, 0, 0))
+    }
+
+    @Test
+    fun cardChoiceParsesFromServerShape() {
+        // Card choice object as measured on the server (2026-12-06).
+        val json = """
+            {"generated_at":1,"rows":{"continue":[
+              {"id":7,"title":"Fake Novel","chapters":120,
+               "choice":{"rating":4.6,"rating_votes":2914,
+                 "review_count":2914,"read_count":62100000}}],
+              "updated":[],"recommended":[],"random":[]}}
+        """.trimIndent()
+        val card = TestJson.decodeFromString<HomeDto>(json).continueReading[0]
+        assertEquals(4.6, card.choice!!.rating!!, 0.001)
+        assertEquals(2914L, card.choice!!.ratingVotes)
+        assertEquals(62_100_000L, card.choice!!.readCount)
     }
 
     private object TestJson {

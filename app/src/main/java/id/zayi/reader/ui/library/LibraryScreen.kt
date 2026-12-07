@@ -47,6 +47,7 @@ import id.zayi.reader.ui.common.BookCover
 import id.zayi.reader.ui.common.EmptyState
 import id.zayi.reader.ui.common.formatChapterLabel
 import id.zayi.reader.ui.common.formatChapters
+import id.zayi.reader.ui.common.formatCoverBadge
 import id.zayi.reader.ui.common.formatPercent
 import id.zayi.reader.ui.common.formatSize
 import kotlinx.coroutines.launch
@@ -212,6 +213,13 @@ fun LibraryScreen(onOpenBook: (Long) -> Unit, onRead: (Long) -> Unit) {
                             )
                             Text(
                                 listOfNotNull(
+                                    // The 48dp cover is too small for a
+                                    // badge bar, so the facts sit here.
+                                    card?.let {
+                                        formatCoverBadge(
+                                            it.rating, it.ratingVotes,
+                                            it.readCount)
+                                    },
                                     card?.let { formatChapters(it.chapters) },
                                     formatSize(download.sizeBytes),
                                     card?.progressPercent?.let { formatPercent(it) }

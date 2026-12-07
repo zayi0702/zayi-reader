@@ -48,6 +48,7 @@ import id.zayi.reader.data.AutoTheme
 import id.zayi.reader.data.isDaytime
 import id.zayi.reader.data.sync.UpdateInfo
 import id.zayi.reader.data.sync.UPDATE_DOWNLOAD_FAILED_MESSAGE
+import id.zayi.reader.data.sync.UPDATE_INSTALL_FAILED_MESSAGE
 import id.zayi.reader.ui.AppTheme
 import id.zayi.reader.ui.ReaderTheme
 import id.zayi.reader.ui.ZayiTheme
@@ -354,8 +355,9 @@ private fun ZayiRoot() {
                                 updateNotice = "Downloading update ${toInstall.version}."
                                 val apk = app.updateChecker.download(toInstall) { _, _ -> }
                                 if (app.updateChecker.canInstall()) {
-                                    updateNotice = null
-                                    app.updateChecker.install(apk)
+                                    updateNotice =
+                                        if (app.updateChecker.install(apk)) null
+                                        else UPDATE_INSTALL_FAILED_MESSAGE
                                 } else {
                                     updateNotice =
                                         "Allow installs from Zayi Reader once, " +

@@ -1,5 +1,6 @@
 package id.zayi.reader.data.sync
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -55,6 +56,11 @@ data class GithubRelease(
 /** Plain words when an update download fails. */
 const val UPDATE_DOWNLOAD_FAILED_MESSAGE =
     "The update did not download. Check your connection and try again."
+
+/** Plain words when the installer cannot be opened. */
+const val UPDATE_INSTALL_FAILED_MESSAGE =
+    "The update could not be opened for install. " +
+        "Check for updates again and tap Update now."
 
 /** Plain words when an update file does not check out. */
 const val UPDATE_CHECK_FAILED_MESSAGE =
@@ -152,7 +158,13 @@ class UpdateChecker(private val context: Context) {
     /** Download, verify size and SHA-256, return the file ready to install. */
     suspend fun download(info: UpdateInfo, onProgress: (Long, Long) -> Unit): File =
         withContext(Dispatchers.IO) {
-            val dir = File(context.cacheDir, "updates").apply { mkdirs() }
+            // External app cache first. Some installers cannot read
+            // the private internal cache, and the install then ends
+            // with a plain "App not installed" (Bigme B6, 1.11.1).
+            // The external cache is still app-owned and needs no
+            // permission. Internal cache is the fallback.
+            val base = context.externalCacheDir ?: context.cacheDir
+            val dir = File(base, "updates").apply { mkdirs() }
             val target = File(dir, "zayi-reader-${info.version}.apk")
             val part = File(dir, target.name + ".part")
             val request = Request.Builder().url(info.apkUrl)
@@ -213,13 +225,42 @@ class UpdateChecker(private val context: Context) {
             Uri.parse("package:${context.packageName}"))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
-    fun install(apk: File) {
-        val uri = FileProvider.getUriForFile(
-            context, "${context.packageName}.fileprovider", apk)
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+    /**
+     * Hand the file to the system installer. Returns false when the
+     * handoff itself fails, so the caller can say so in plain words.
+     * A failure inside the installer cannot be seen from here.
+     *
+     * The read grant rides in ClipData as well as the flag. The
+     * installer passes the file to a second process to do the
+     * install, and the flag alone does not follow it there. Without
+     * the ClipData grant that second process cannot read the file
+     * and the install ends with "App not installed" (B6, twice).
+     */
+    fun install(apk: File): Boolean {
+        if (!apk.isFile || apk.length() <= 0L) return false
+        return try {
+            val uri = FileProvider.getUriForFile(
+                context, "${context.packageName}.fileprovider", apk)
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        Intent.FLAG_ACTIVITY_NEW_TASK)
+                clipData = ClipData.newUri(
+                    context.contentResolver, apk.name, uri)
+            }
+            // Name the installer package in the grant too, when one
+            // answers. Some makers check the grant by package.
+            context.packageManager.resolveActivity(intent, 0)
+                ?.activityInfo?.packageName?.let { installer ->
+                    context.grantUriPermission(
+                        installer, uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+            context.startActivity(intent)
+            true
+        } catch (e: Exception) {
+            false
         }
-        context.startActivity(intent)
     }
 }

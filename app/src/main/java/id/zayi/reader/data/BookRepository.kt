@@ -31,6 +31,10 @@ data class BookCard(
     val seriesCount: Long = 0, val volumeLabel: String? = null,
     /** When this book was last read, epoch ms. 0 when unknown. */
     val lastReadAtMs: Long = 0,
+    /** Cover badge facts. Null or 0 means the server sent none. */
+    val rating: Double? = null,
+    val ratingVotes: Long = 0,
+    val readCount: Long? = null,
 )
 
 /**
@@ -77,12 +81,16 @@ class BookRepository(
         genres, updatedAt, isNew, newChapters, progressPercent, lastChapter,
         finished, following, seriesTitle, seriesCount, volumeLabel,
         lastReadAtMs = progress?.updatedAtMs ?: 0,
+        rating = choice?.rating, ratingVotes = choice?.ratingVotes ?: 0,
+        readCount = choice?.readCount,
     )
 
     private fun BookCardDto.toEntity(now: Long) = BookEntity(
         id, title, author, status, chapters, sizeBytes, coverUrl,
         genres.joinToString(","), updatedAt, isNew, newChapters, progressPercent,
         lastChapter, finished, following, seriesTitle, now,
+        rating = choice?.rating, ratingVotes = choice?.ratingVotes ?: 0,
+        readCount = choice?.readCount,
     )
 
     private fun BookEntity.toCard() = BookCard(
@@ -90,6 +98,7 @@ class BookRepository(
         if (genresCsv.isBlank()) emptyList() else genresCsv.split(","),
         updatedAt, isNew, newChapters, progressPercent, lastChapter,
         finished, following, seriesTitle,
+        rating = rating, ratingVotes = ratingVotes, readCount = readCount,
     )
 
     /**

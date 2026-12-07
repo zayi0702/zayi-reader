@@ -86,3 +86,47 @@ fun isRecent(value: String?): Boolean {
     return abs(System.currentTimeMillis() - ms) < 7L * 86_400_000L &&
         ms <= System.currentTimeMillis()
 }
+
+/**
+ * Short count for a cover badge. 930 stays "930", 12,400 is "12k",
+ * 62,100,000 is "62M". One decimal only when it adds a fact, so
+ * 1,500,000 is "1.5M" and 1,000,000 is "1M".
+ */
+fun formatCompactCount(count: Long): String {
+    if (count < 1000) return count.toString()
+    val units = listOf(1_000_000_000L to "B", 1_000_000L to "M", 1_000L to "k")
+    for ((unit, suffix) in units) {
+        if (count >= unit) {
+            val value = count.toDouble() / unit
+            val text = if (value >= 10 || value == kotlin.math.floor(value)) {
+                "%.0f".format(Locale.US, value)
+            } else {
+                "%.1f".format(Locale.US, value).removeSuffix(".0")
+            }
+            return text + suffix
+        }
+    }
+    return count.toString()
+}
+
+/**
+ * Cover badge words, or null when the server sent no facts.
+ * "★4.6 · 62M reads" when reads are known, else votes:
+ * "★4.6 · 930 votes". Rating alone is "★4.6". Reads alone,
+ * with no rating, is "62M reads". No facts, no badge.
+ */
+fun formatCoverBadge(rating: Double?, ratingVotes: Long, readCount: Long?): String? {
+    val star = rating?.takeIf { it > 0 }
+        ?.let { "★%.1f".format(Locale.US, it) }
+    val reads = readCount?.takeIf { it > 0 }
+        ?.let { "${formatCompactCount(it)} reads" }
+    val votes = ratingVotes.takeIf { it > 0 }
+        ?.let { "${formatCompactCount(it)} votes" }
+    return when {
+        star != null && reads != null -> "$star · $reads"
+        star != null && votes != null -> "$star · $votes"
+        star != null -> star
+        reads != null -> reads
+        else -> null
+    }
+}

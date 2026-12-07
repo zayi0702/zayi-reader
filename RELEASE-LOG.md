@@ -223,6 +223,44 @@ Audit fix-now items 1-9. Plain words, safe taps.
   The plain errors, sign-out ask, bookmark toggle, and reader
   Back button still need a phone check.
 
+## 1.12.1 — 2026-12-07
+
+B6 defects and cover rating badge.
+
+- E-ink first run: a fresh install with no saved theme starts
+  in the e-ink theme (white home, e-ink reader, large forward
+  tap zone) when the maker or model is a known e-ink line
+  (Bigme/HiBreak measured on the B6, BOOX, reMarkable, Kobo,
+  and kin). A saved theme is never touched. A manual theme
+  choice after first run wins, as before.
+- B6 updater: the install dialog parsed the file, then the
+  install ended "App not installed" twice; ADB installed the
+  same file. The handoff now carries the read grant in ClipData
+  as well as the flag, names the installer package in the
+  grant, and downloads to the external app cache (internal
+  cache fallback, both in file_paths). A handoff that fails to
+  open says so in plain words. A failure inside the installer
+  still cannot be seen by the app.
+- Cover badge: cards now parse the server `choice` object
+  (rating, rating_votes, read_count; measured on cards and
+  detail). Covers 96dp and wider show a solid bottom bar,
+  "★4.6 · 62M reads", or votes when reads are missing. No
+  facts means no bar. Library rows (48dp covers) show the
+  facts as words instead. Detail volumes show them too.
+  Cached books keep the facts (DB v3, migration adds three
+  columns, rows stay).
+- Tests: 29 pass, 0 failures (3 new: e-ink makers, badge
+  words, card choice parse).
+- Build on the PC: EXIT=0, versionCode 18, versionName
+  1.12.1. APK 19,270,391 bytes, SHA-256
+  11c84afc5b155385bc77b8015e1af6dff87b16d2296ba6102cd490d47c6ca143.
+  Secret scan and GitHub digest are checked by ship.py at
+  ship time.
+- Device proof runs after ship, on the B6: in-app update from
+  1.12.0, badge screens, and a fresh debug-variant first run
+  for the e-ink start (the signed-in B6 data is not cleared).
+  Realme refused once at 192.168.110.34:41225.
+
 ## Backlog disposition (2026-12-07, after 1.9.0)
 
 Done: audit ranked 1-9 (Continue one-tap, text preview, chapter

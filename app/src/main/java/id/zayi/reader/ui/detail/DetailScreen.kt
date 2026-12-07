@@ -49,6 +49,7 @@ import id.zayi.reader.ui.common.ThinProgressBar
 import id.zayi.reader.ui.common.formatChapterLabel
 import id.zayi.reader.ui.common.SecondaryAction
 import id.zayi.reader.ui.common.formatChapters
+import id.zayi.reader.ui.common.formatCoverBadge
 import id.zayi.reader.ui.common.formatPercent
 import id.zayi.reader.ui.common.formatSize
 import id.zayi.reader.ui.common.formatUpdated
@@ -138,7 +139,15 @@ fun DetailScreen(
             )
             title == null -> LoadingState("Loading book")
             else -> {
-                val card = cached ?: BookCard(
+                val card = (cached?.let { base ->
+                    val sig = d?.mergedSignals
+                    if (sig == null) base else base.copy(
+                        rating = sig.rating ?: base.rating,
+                        ratingVotes = if (sig.ratingVotes > 0) sig.ratingVotes
+                            else base.ratingVotes,
+                        readCount = sig.readCount ?: base.readCount,
+                    )
+                }) ?: BookCard(
                     id = bookId, title = title, author = d?.author,
                     status = d?.status ?: "unknown", chapters = d?.chapters ?: 0,
                     sizeBytes = d?.sizeBytes ?: 0,
@@ -149,6 +158,9 @@ fun DetailScreen(
                     lastChapter = d?.progress?.chapterIndex,
                     finished = d?.finished ?: false, following = d?.following ?: false,
                     seriesTitle = d?.seriesTitle,
+                    rating = d?.mergedSignals?.rating,
+                    ratingVotes = d?.mergedSignals?.ratingVotes ?: 0,
+                    readCount = d?.mergedSignals?.readCount,
                 )
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                     BookCover(card, Modifier.width(132.dp).aspectRatio(2f / 3f))
@@ -453,6 +465,10 @@ fun DetailScreen(
                                 )
                                 Text(
                                     listOfNotNull(
+                                        formatCoverBadge(
+                                            volume.choice?.rating,
+                                            volume.choice?.ratingVotes ?: 0,
+                                            volume.choice?.readCount),
                                         formatChapters(volume.chapters),
                                         formatSize(volume.sizeBytes),
                                         volume.progressPercent

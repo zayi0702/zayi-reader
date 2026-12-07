@@ -120,6 +120,19 @@ class SettingsStore(context: Context) {
     val state: StateFlow<AppSettings> = _state
 
     private fun load(): AppSettings {
+        // First run on an e-ink reader starts in the e-ink theme:
+        // white home, black text. A saved theme always wins, so an
+        // existing user's choice is never touched. The choice is
+        // written at once, so a later manual change is what stays.
+        val themeSaved = prefs.contains("app_theme") || prefs.contains("eink")
+        if (!themeSaved && isEinkDevice()) {
+            prefs.edit()
+                .putBoolean("eink", true)
+                .putString("app_theme", AppTheme.EINK.name)
+                .putString("reader_theme", ReaderTheme.EINK.name)
+                .putBoolean("eink_zones", true)
+                .apply()
+        }
         val eink = prefs.getBoolean("eink", false)
         val serif = prefs.getBoolean("serif", true)
         return AppSettings(

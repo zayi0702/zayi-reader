@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.12.1 — 2026-12-07
+
+E-ink starts light. Covers show rating.
+
+- On an e-ink reader, a new install starts with a white home
+  screen and the e-ink reading theme. No dark first screen.
+- A theme you picked yourself is kept, as before.
+- Updates install in the app on the Bigme B6. The update file
+  now goes to the installer in a way the B6 can read to the end.
+- If the installer cannot open, the app says so in plain words.
+- Book covers show the rating and read count on a small bar at
+  the bottom, when the server knows them. For example:
+  ★4.6 · 62M reads.
+- No rating on the server means no bar. Nothing is made up.
+- Library rows show the same facts as words. The small cover
+  there stays clear.
+
 ## 1.12.0 — 2026-12-07
 
 Plain words. Safe taps.

@@ -43,6 +43,7 @@ import id.zayi.reader.data.advancedServerField
 import id.zayi.reader.data.cleanServerInput
 import id.zayi.reader.data.sync.SyncScheduler
 import id.zayi.reader.data.sync.UPDATE_DOWNLOAD_FAILED_MESSAGE
+import id.zayi.reader.data.sync.UPDATE_INSTALL_FAILED_MESSAGE
 import id.zayi.reader.data.sync.UpdateInfo
 import id.zayi.reader.ui.AppTheme
 import id.zayi.reader.ui.ReaderTheme
@@ -521,7 +522,9 @@ fun SettingsScreen(onLoggedOut: () -> Unit) {
                                     done.toFloat() / total.toFloat()
                             }
                             if (app.updateChecker.canInstall()) {
-                                app.updateChecker.install(apk)
+                                if (!app.updateChecker.install(apk)) {
+                                    updateNotice = UPDATE_INSTALL_FAILED_MESSAGE
+                                }
                             } else {
                                 updateNotice =
                                     "Allow installs from Zayi Reader once, " +

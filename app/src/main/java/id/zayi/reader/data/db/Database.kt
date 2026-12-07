@@ -32,6 +32,10 @@ data class BookEntity(
     val following: Boolean,
     val seriesTitle: String?,
     val cachedAtMs: Long,
+    /** Cover badge facts from the server choice object. Null: none. */
+    val rating: Double? = null,
+    val ratingVotes: Long = 0,
+    val readCount: Long? = null,
 )
 
 /** One home row membership. Row order is the server order. */
@@ -209,7 +213,7 @@ interface ProgressDao {
         ProgressEntity::class, ProgressQueueEntity::class,
         SessionEntity::class, AnnotationEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class ZayiDatabase : RoomDatabase() {
@@ -220,6 +224,17 @@ abstract class ZayiDatabase : RoomDatabase() {
     abstract fun annotations(): AnnotationDao
 
     companion object {
+        /** v3 adds cover badge facts to cached books. Rows stay. */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `books` ADD COLUMN `rating` REAL")
+                db.execSQL(
+                    "ALTER TABLE `books` ADD COLUMN `ratingVotes` " +
+                        "INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `books` ADD COLUMN `readCount` INTEGER")
+            }
+        }
+
         /** v2 adds sessions and annotations. Nothing existing is touched. */
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {

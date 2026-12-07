@@ -80,6 +80,13 @@ novels. Main job: resume reading fast, then find the next book.
   current one. Deletes ask first. The bookmark button toggles.
   Reader loading and error states have a Back button. Settings
   answers beside the control that was tapped.
+- E-ink and cover rating (1.12.1): a new install on an e-ink
+  reader (Bigme, BOOX, and kin) starts in the e-ink theme with a
+  white home. A saved theme is never changed. Covers carry a
+  small bottom bar with rating and reads when the server knows
+  them. The update file goes to the installer with a grant the
+  installer can pass on, from the external app cache, so the
+  Bigme B6 install finishes in the app.
 
 ## Design choices, with reasons
 

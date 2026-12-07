@@ -65,6 +65,19 @@ object FlexibleString : KSerializer<String?> {
     }
 }
 
+/**
+ * Rating and read facts on a card. The server calls this object
+ * `choice` (measured on browse, home, and detail, 2026-12-06).
+ * Any field may be missing. Missing means no badge, never a guess.
+ */
+@Serializable
+data class ChoiceDto(
+    @Serializable(with = FlexibleDouble::class) val rating: Double? = null,
+    @Serializable(with = FlexibleLong::class) val ratingVotes: Long = 0,
+    @Serializable(with = FlexibleLong::class) val reviewCount: Long = 0,
+    @Serializable(with = FlexibleLong::class) val readCount: Long? = null,
+)
+
 @Serializable
 data class BookCardDto(
     @Serializable(with = FlexibleLong::class) val id: Long = 0,
@@ -86,6 +99,7 @@ data class BookCardDto(
     @SerialName("group_title") val groupTitle: String? = null,
     @SerialName("volume_count")
     @Serializable(with = FlexibleLong::class) val volumeCount: Long = 0,
+    val choice: ChoiceDto? = null,
 ) {
     /** The server sends no new-chapter count on cards. Badge only. */
     val newChapters: Long get() = 0
@@ -159,6 +173,12 @@ data class SignalsDto(
     }
 }
 
+/** The same facts from a `choice` object, as detail signal lines. */
+fun ChoiceDto.toSignals(): SignalsDto = SignalsDto(
+    rating = rating, ratingVotes = ratingVotes,
+    reviewCount = reviewCount, readCount = readCount,
+)
+
 @Serializable
 data class BookDetailDto(
     @Serializable(with = FlexibleLong::class) val id: Long = 0,
@@ -173,6 +193,7 @@ data class BookDetailDto(
     @SerialName("new_badge") val isNew: Boolean = false,
     val synopsis: String? = null,
     val signals: SignalsDto? = null,
+    val choice: ChoiceDto? = null,
     val finished: Boolean = false,
     @SerialName("follow") val following: Boolean = false,
     val progress: ProgressDto? = null,
@@ -180,7 +201,10 @@ data class BookDetailDto(
     @SerialName("series_volumes") val volumes: List<BookCardDto> = emptyList(),
 ) {
     val seriesTitle: String? get() = groupTitle
-    val signalLines: List<String> get() = signals?.lines() ?: emptyList()
+    /** Signals object when sent, else the choice object. Same facts. */
+    val mergedSignals: SignalsDto?
+        get() = signals ?: choice?.toSignals()
+    val signalLines: List<String> get() = mergedSignals?.lines() ?: emptyList()
 
     fun toCard() = BookCardDto(
         id = id, title = title, author = author, status = status, chapters = chapters,
@@ -188,6 +212,9 @@ data class BookDetailDto(
         isNew = isNew, progress = progress,
         finished = finished, following = following, groupTitle = groupTitle,
         volumeCount = volumes.size.toLong(),
+        choice = choice ?: signals?.let {
+            ChoiceDto(it.rating, it.ratingVotes, it.reviewCount, it.readCount)
+        },
     )
 }
 

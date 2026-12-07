@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -42,6 +43,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import id.zayi.reader.ZayiApp
@@ -59,7 +61,7 @@ fun BookCover(book: BookCard, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val app = context.applicationContext as? ZayiApp
     val coverShape = RoundedCornerShape(if (LocalEink.current) 0.dp else House.Radius)
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .clip(coverShape)
             .background(MaterialTheme.colorScheme.surfaceVariant)
@@ -110,6 +112,29 @@ fun BookCover(book: BookCard, modifier: Modifier = Modifier) {
                     if (book.newChapters > 0) "${book.newChapters} new" else "New",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onPrimary,
+                )
+            }
+        }
+        // Rating badge on a solid bottom bar. No gradient: e-ink
+        // bans gradients, and a solid bar reads on any cover art.
+        // Small covers (Library rows, 48dp) skip it. The words
+        // would crowd the cover and no one could read them there.
+        val badge = formatCoverBadge(book.rating, book.ratingVotes, book.readCount)
+        if (badge != null && maxWidth >= 96.dp) {
+            Box(
+                Modifier.align(Alignment.BottomStart).fillMaxWidth()
+                    .background(
+                        if (LocalEink.current) Color.Black
+                        else Color.Black.copy(alpha = 0.78f))
+                    .padding(horizontal = 6.dp, vertical = 3.dp),
+            ) {
+                Text(
+                    badge,
+                    style = MaterialTheme.typography.labelMedium
+                        .copy(fontSize = 11.sp, lineHeight = 14.sp),
+                    color = Color.White,
+                    maxLines = 1, softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
