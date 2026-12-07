@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.3.0 — 2026-12-07
+
+Reader comfort.
+
+- Text settings now show a live preview. Size, spacing, margins,
+  indent, alignment, font, and theme update in the sample as you
+  change them.
+- One-tap presets: Novel, Compact, Comfort. Custom values stay
+  available below the presets.
+- Chapter list: type a chapter number and tap Go. Jump to current
+  chapter button. Chapter count shown.
+- Keep last line strip now stays visible with the reader bars on.
+  It has its own reserved band, so the page never shifts.
+- Bigger loading indicator when a book opens.
+
 ## 1.2.1 — 2026-12-07
 
 Ranked fixes from the end-user UX audit.

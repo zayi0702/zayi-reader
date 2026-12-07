@@ -8,6 +8,7 @@ import android.view.PixelCopy
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -39,7 +40,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.Button
 import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
@@ -69,10 +72,13 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentActivity
@@ -151,10 +157,17 @@ fun ReaderScreen(
     var containerView by remember { mutableStateOf<android.view.View?>(null) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val chapterListState = rememberLazyListState()
+    var goToChapter by remember { mutableStateOf("") }
     val sessionStartMs = remember(bookId) { System.currentTimeMillis() }
     var sessionStartPercent by remember(bookId) { mutableStateOf<Double?>(null) }
 
     val bottomBand = if (readerSettings.showRemainingTime) 76.dp else 56.dp
+    // Keep-one-line strip gets its own reserved band under the top bar,
+    // so it stays visible with chrome on and pagination never shifts
+    // when chrome opens or closes.
+    val stripBand = if (readerSettings.keepOneLine && !readerSettings.scroll) {
+        (readerSettings.fontScale * 16 * readerSettings.lineHeight * 1.15).dp + 9.dp
+    } else 0.dp
 
     // The drawer opens at the current chapter, not Chapter 1 (defect 1).
     LaunchedEffect(drawerState.isOpen, position?.chapterIndex, book) {
@@ -262,7 +275,6 @@ fun ReaderScreen(
                     w <= 0f || h <= 0f -> false
                     y < h / 8f || y > h * 7f / 8f -> {
                         chrome = !chrome
-                        if (chrome) contextStrip = null
                         true
                     }
                     x < w / 4f -> { turn(false); true }
@@ -270,7 +282,6 @@ fun ReaderScreen(
                     else -> {
                         // Centre tap: show or hide chrome, like Moon+.
                         chrome = !chrome
-                        if (chrome) contextStrip = null
                         true
                     }
                 }
@@ -425,6 +436,66 @@ fun ReaderScreen(
                     modifier = Modifier.padding(16.dp),
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
+                // Long books need a direct jump, not a long scroll.
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedTextField(
+                        value = goToChapter,
+                        onValueChange = { goToChapter = it.filter(Char::isDigit) },
+                        label = { Text("Go to chapter") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f).heightIn(min = 56.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Button(
+                        onClick = {
+                            val opened = book
+                            val frag = fragment
+                            val target = goToChapter.toLongOrNull()
+                            if (opened != null && frag != null && target != null &&
+                                opened.chapters.isNotEmpty()
+                            ) {
+                                val index = (target - 1)
+                                    .coerceIn(0, opened.chapters.lastIndex.toLong())
+                                contextStrip = null
+                                ReadiumGateway.goToChapter(frag, opened, index)
+                                scope.launch {
+                                    app.repository.saveProgress(
+                                        bookId, index, 0.0,
+                                        index.toDouble() / opened.chapters.size,
+                                        null, explicit = true,
+                                    )
+                                    drawerState.close()
+                                }
+                            }
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text("Go") }
+                }
+                TextButton(
+                    onClick = {
+                        val chapters = book?.chapters ?: return@TextButton
+                        val current = position?.chapterIndex?.toInt()
+                            ?: return@TextButton
+                        scope.launch {
+                            chapterListState.scrollToItem(
+                                (current - 2).coerceIn(0, chapters.lastIndex))
+                        }
+                    },
+                    modifier = Modifier.padding(horizontal = 8.dp)
+                        .heightIn(min = 48.dp),
+                ) { Text("Jump to current chapter", color = colors.accent) }
+                val chapterCount = book?.chapters?.size ?: 0
+                if (chapterCount > 0) {
+                    Text(
+                        "%,d chapters".format(chapterCount),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.muted,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
+                }
                 LazyColumn(Modifier.fillMaxHeight(), state = chapterListState) {
                     items(book?.chapters ?: emptyList(), key = { it.index }) { chapter ->
                         val current = position?.chapterIndex == chapter.index.toLong()
@@ -535,39 +606,35 @@ fun ReaderScreen(
                     // not. Pagination stays stable and the last line can
                     // never hide under the footer bar (defect 3).
                     modifier = Modifier.fillMaxSize()
-                        .padding(top = 56.dp, bottom = bottomBand),
+                        .padding(top = 56.dp + stripBand, bottom = bottomBand),
                 )
             }
 
-            // Keep-one-line context strip in the reserved band.
+            // Keep-one-line context strip in its reserved band under
+            // the top bar. Visible with chrome on or off. The band is
+            // always reserved, so the page never shifts.
             val strip = contextStrip
-            if (strip != null && book != null && !chrome) {
+            if (strip != null && book != null && stripBand > 0.dp) {
                 Column(
-                    Modifier.align(
-                        if (contextAtTop) Alignment.TopCenter
-                        else Alignment.BottomCenter)
+                    Modifier.align(Alignment.TopCenter)
+                        .padding(top = 56.dp)
                         .fillMaxWidth()
                         .background(colors.bg)
                         .padding(vertical = 4.dp),
                 ) {
-                    if (!contextAtTop) {
-                        Box(Modifier.fillMaxWidth().height(1.dp)
-                            .background(colors.line))
-                        Spacer(Modifier.height(4.dp))
-                    }
                     Image(
                         bitmap = strip.asImageBitmap(),
                         contentDescription = "Last line of the previous page",
                         modifier = Modifier.fillMaxWidth()
-                            .height(with(density) { lineHeightPx().toDp() }),
+                            .height(with(density) {
+                                (lineHeightPx() * 1.15f).toInt().toDp()
+                            }),
                         contentScale = ContentScale.FillBounds,
                         alpha = 0.75f,
                     )
-                    if (contextAtTop) {
-                        Spacer(Modifier.height(4.dp))
-                        Box(Modifier.fillMaxWidth().height(1.dp)
-                            .background(colors.line))
-                    }
+                    Spacer(Modifier.height(4.dp))
+                    Box(Modifier.fillMaxWidth().height(1.dp)
+                        .background(colors.line))
                 }
             }
 
@@ -718,6 +785,7 @@ fun ReaderScreen(
             TextSettingsSheet(
                 settings = storedReader,
                 eink = eink,
+                bgColor = colors.bg,
                 textColor = colors.text, mutedColor = colors.muted,
                 accentColor = colors.accent, panelColor = colors.panel,
                 trackColor = if (eink) Color(0xFFE8E8E8) else colors.line,
@@ -766,6 +834,7 @@ private fun EdgeStrip(
 private fun TextSettingsSheet(
     settings: ReaderSettings,
     eink: Boolean,
+    bgColor: Color,
     textColor: Color, mutedColor: Color, accentColor: Color,
     panelColor: Color, trackColor: Color,
     onChange: (ReaderSettings) -> Unit,
@@ -805,7 +874,91 @@ private fun TextSettingsSheet(
             .padding(horizontal = 24.dp, vertical = 8.dp),
     ) {
         Text("Text settings", style = MaterialTheme.typography.titleLarge, color = textColor)
+        Spacer(Modifier.height(12.dp))
+
+        // Live preview. Sliders are no longer blind: this sample
+        // follows size, spacing, margins, indent, alignment, font,
+        // and theme as they change.
+        val previewShape = RoundedCornerShape(if (eink) 0.dp else 12.dp)
+        Column(
+            Modifier.fillMaxWidth()
+                .border(1.dp, trackColor, previewShape)
+                .background(bgColor, previewShape)
+                .padding(horizontal = (16 * settings.pageMargins).dp, vertical = 12.dp),
+        ) {
+            val previewAlign = when (settings.alignment) {
+                ReaderAlignment.LEFT -> TextAlign.Left
+                ReaderAlignment.JUSTIFY -> TextAlign.Justify
+                ReaderAlignment.CENTER -> TextAlign.Center
+                ReaderAlignment.RIGHT -> TextAlign.Right
+            }
+            val previewFont = if (settings.fontChoice == FontChoice.SANS) {
+                FontFamily.SansSerif
+            } else FontFamily.Serif
+            val indent = " ".repeat((settings.paragraphIndent * 4).toInt())
+            listOf(
+                "The road wound through the pine forest, and the " +
+                    "morning mist had not yet lifted from the river below.",
+                "She counted the chapters left and smiled. Tonight, " +
+                    "the story would finally turn.",
+            ).forEachIndexed { i, paragraph ->
+                if (i > 0) {
+                    Spacer(Modifier.height(
+                        (settings.paragraphSpacing * settings.fontScale * 16).dp))
+                }
+                Text(
+                    indent + paragraph,
+                    color = textColor,
+                    fontFamily = previewFont,
+                    fontSize = (settings.fontScale * 16).sp,
+                    lineHeight = (settings.fontScale * 16 * settings.lineHeight).sp,
+                    textAlign = previewAlign,
+                )
+            }
+        }
         Spacer(Modifier.height(16.dp))
+
+        // One-tap presets. Custom values stay available below.
+        Text("Presets", style = MaterialTheme.typography.bodyLarge, color = textColor)
+        Row(Modifier.fillMaxWidth()) {
+            listOf(
+                Triple("Novel", 1.19, 1.5),
+                Triple("Compact", 1.0, 1.35),
+                Triple("Comfort", 1.35, 1.7),
+            ).forEach { (label, scale, line) ->
+                val selected = kotlin.math.abs(settings.fontScale - scale) < 0.01 &&
+                    kotlin.math.abs(settings.lineHeight - line) < 0.01
+                TextButton(
+                    onClick = {
+                        onChange(
+                            when (label) {
+                                "Compact" -> settings.copy(
+                                    fontScale = 1.0, lineHeight = 1.35,
+                                    pageMargins = 0.6, paragraphSpacing = 0.3,
+                                    paragraphIndent = 0.0,
+                                    alignment = ReaderAlignment.JUSTIFY)
+                                "Comfort" -> settings.copy(
+                                    fontScale = 1.35, lineHeight = 1.7,
+                                    pageMargins = 1.4, paragraphSpacing = 0.9,
+                                    paragraphIndent = 1.2,
+                                    alignment = ReaderAlignment.LEFT)
+                                else -> settings.copy(
+                                    fontScale = 1.19, lineHeight = 1.5,
+                                    pageMargins = 1.0, paragraphSpacing = 0.6,
+                                    paragraphIndent = 1.0,
+                                    alignment = ReaderAlignment.LEFT)
+                            })
+                    },
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                ) {
+                    Text(
+                        if (selected) "● $label" else label,
+                        color = if (selected) accentColor else mutedColor,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
 
         Text("Theme", style = MaterialTheme.typography.bodyLarge, color = textColor)
         Row(Modifier.fillMaxWidth()) {

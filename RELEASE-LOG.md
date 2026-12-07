@@ -22,3 +22,10 @@ Ranked UX audit fixes.
 - Tests pass. APK SHA-256
   ccdf17aafe595ca884d3fbfcea48a0b7df3d841c1ebf4dfef7335048ab96e8c7.
 - Device proof: pending. ADB to the Realme refused.
+
+## 1.3.0 — 2026-12-07
+
+Reader comfort: text-sheet live preview, Novel/Compact/Comfort
+presets, chapter go-to + jump-to-current + count, keep-line strip
+visible with chrome on (own reserved band), bigger opening
+indicator. Tests pass. Device proof pending (ADB refused).

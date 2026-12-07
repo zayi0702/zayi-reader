@@ -276,7 +276,11 @@ fun LoadingState(label: String = "Loading") {
         if (LocalEink.current) {
             Text(label, style = MaterialTheme.typography.bodyLarge)
         } else {
-            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+            CircularProgressIndicator(
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(56.dp),
+                strokeWidth = 5.dp,
+            )
             Spacer(Modifier.height(12.dp))
             Text(label, style = MaterialTheme.typography.bodyLarge)
         }
