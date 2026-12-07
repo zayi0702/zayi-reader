@@ -26,7 +26,8 @@ class ProgressConflictException(val canonical: ProgressDto) :
 
 /**
  * One client for the books server. Bearer token on every call.
- * The server address comes from the login screen. Nothing is hardcoded.
+ * The server address comes from SecretStore: the usual address by
+ * default, or a different one saved under Advanced.
  * JSON keys are snake_case on the wire, camelCase in Kotlin.
  */
 @OptIn(ExperimentalSerializationApi::class)

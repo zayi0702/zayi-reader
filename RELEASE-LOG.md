@@ -138,6 +138,34 @@ Quote capture direct to Bookmarks.
   2026-12-07 (one try from d330). The send button, the repeat
   message, and the offline message still need a phone check.
 
+## 1.11.1 — 2026-12-07
+
+Sign-in shows ID and password only (Zen screenshot, 12:41 WIB).
+
+- The usual server address is set inside the app
+  (data/ServerAddress.kt). SecretStore returns it when no address
+  is saved. A saved different address is kept and used as is, so
+  signed-in users are not touched.
+- Login: server field and token route moved under a small
+  Advanced link, hidden by default. Closing Advanced while in
+  token mode returns to ID and password. Password keyboard Done
+  submits when Advanced is closed.
+- Settings Account: server and token fields under the same
+  Advanced link. The saved address no longer shows by default.
+- A failed sign-in keeps the address that was tried, so a custom
+  address is not lost on a wrong password.
+- Empty address under Advanced means the usual address.
+- Test added: default address, custom address kept, scheme
+  filled in. Tests: 22 pass, 0 failures. Build on the PC:
+  EXIT=0, BUILD SUCCESSFUL in 30 s, versionCode 16,
+  versionName 1.11.1. APK 19,237,579 bytes, SHA-256
+  b9845fb82362a6f660953f1b453e99f8fdb4d555b51d09afd97af793cfcf2959.
+  Secret scan and GitHub digest are checked by ship.py at ship
+  time.
+- Device proof: pending. Realme connection refused on
+  2026-12-07 (one try from d330). The ID-and-password-only
+  sign-in screen still needs a phone screenshot.
+
 ## Backlog disposition (2026-12-07, after 1.9.0)
 
 Done: audit ranked 1-9 (Continue one-tap, text preview, chapter

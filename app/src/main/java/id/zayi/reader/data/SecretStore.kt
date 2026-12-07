@@ -14,7 +14,9 @@ import javax.crypto.spec.GCMParameterSpec
 
 /**
  * Server address and login token live here and nowhere else.
- * Nothing is hardcoded: the user enters both at first run.
+ * With no saved address, the usual address is used (see
+ * ServerAddress.kt), so sign-in needs an ID and password only.
+ * A saved different address is kept and used as is.
  * The token is encrypted with an Android Keystore AES-GCM key.
  * The plain value never touches disk.
  */
@@ -23,7 +25,7 @@ class SecretStore(context: Context) {
         context.getSharedPreferences("zayi_secrets", Context.MODE_PRIVATE)
 
     var serverUrl: String
-        get() = prefs.getString(KEY_SERVER, "") ?: ""
+        get() = resolveServerUrl(prefs.getString(KEY_SERVER, ""))
         set(value) { prefs.edit().putString(KEY_SERVER, value.trim().trimEnd('/')).apply() }
 
     var token: String

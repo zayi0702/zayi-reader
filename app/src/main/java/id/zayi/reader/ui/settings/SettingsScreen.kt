@@ -39,6 +39,7 @@ import id.zayi.reader.ZayiApp
 import id.zayi.reader.data.AutoTheme
 import id.zayi.reader.data.FontChoice
 import id.zayi.reader.data.FontStore
+import id.zayi.reader.data.cleanServerInput
 import id.zayi.reader.data.sync.SyncScheduler
 import id.zayi.reader.data.sync.UpdateInfo
 import id.zayi.reader.ui.AppTheme
@@ -51,8 +52,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Settings: server and token, app theme and e-ink mode, reader defaults,
- * Wi-Fi-only downloads, daily digest, and update check.
+ * Settings: account, app theme and e-ink mode, reader defaults,
+ * Wi-Fi-only downloads, daily digest, and update check. The server
+ * address and token fields sit under Advanced in Account. They are
+ * not shown by default.
  */
 @Composable
 fun SettingsScreen(onLoggedOut: () -> Unit) {
@@ -62,6 +65,7 @@ fun SettingsScreen(onLoggedOut: () -> Unit) {
     val settings by app.settings.state.collectAsState()
 
     var server by remember { mutableStateOf(app.secrets.serverUrl) }
+    var showAdvanced by remember { mutableStateOf(false) }
     var token by remember { mutableStateOf("") }
     var notice by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -122,52 +126,64 @@ fun SettingsScreen(onLoggedOut: () -> Unit) {
             },
             style = MaterialTheme.typography.bodyLarge,
         )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            app.secrets.serverUrl.ifBlank { "No server address saved" },
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(16.dp))
-        OutlinedTextField(
-            value = server, onValueChange = { server = it },
-            label = { Text("Server address") }, singleLine = true,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-        )
-        Spacer(Modifier.height(12.dp))
-        OutlinedTextField(
-            value = token, onValueChange = { token = it },
-            label = { Text("New login token") },
-            placeholder = { Text("Leave empty to keep the current token") },
-            singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
-            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-        )
-        Spacer(Modifier.height(12.dp))
-        PrimaryAction(if (busy) "Checking" else "Save and test connection", enabled = !busy) {
-            scope.launch {
-                busy = true; notice = null
-                val oldServer = app.secrets.serverUrl
-                val oldToken = app.secrets.token
-                val oldUsername = app.secrets.username
-                val tokenChanged = token.isNotBlank()
-                app.secrets.serverUrl = server
-                if (tokenChanged) app.secrets.token = token
-                try {
-                    app.api.checkLogin()
-                    // A hand-entered token has no known ID behind it.
-                    if (tokenChanged) app.secrets.username = ""
-                    token = ""
-                    notice = "Connected. Settings saved."
-                } catch (e: Exception) {
-                    app.secrets.serverUrl = oldServer
-                    app.secrets.token = oldToken
-                    app.secrets.username = oldUsername
-                    notice = "Could not connect. Old settings kept. " + (e.message ?: "")
-                } finally { busy = false }
-            }
+        Spacer(Modifier.height(8.dp))
+        TextButton(
+            onClick = { showAdvanced = !showAdvanced },
+            modifier = Modifier.heightIn(min = 48.dp),
+        ) {
+            Text(
+                if (showAdvanced) "Hide advanced" else "Advanced",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
-        Spacer(Modifier.height(12.dp))
+        if (showAdvanced) {
+            OutlinedTextField(
+                value = server, onValueChange = { server = it },
+                label = { Text("Server address") }, singleLine = true,
+                supportingText = {
+                    Text("Leave empty to use the usual address.")
+                },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+            )
+            Spacer(Modifier.height(12.dp))
+            OutlinedTextField(
+                value = token, onValueChange = { token = it },
+                label = { Text("New login token") },
+                placeholder = { Text("Leave empty to keep the current token") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+            )
+            Spacer(Modifier.height(12.dp))
+            PrimaryAction(if (busy) "Checking" else "Save and test connection", enabled = !busy) {
+                scope.launch {
+                    busy = true; notice = null
+                    val oldServer = app.secrets.serverUrl
+                    val oldToken = app.secrets.token
+                    val oldUsername = app.secrets.username
+                    val tokenChanged = token.isNotBlank()
+                    val clean = cleanServerInput(server)
+                    app.secrets.serverUrl = clean
+                    if (tokenChanged) app.secrets.token = token
+                    try {
+                        app.api.checkLogin()
+                        // A hand-entered token has no known ID behind it.
+                        if (tokenChanged) app.secrets.username = ""
+                        token = ""
+                        server = app.secrets.serverUrl
+                        notice = "Connected. Settings saved."
+                    } catch (e: Exception) {
+                        app.secrets.serverUrl = oldServer
+                        app.secrets.token = oldToken
+                        app.secrets.username = oldUsername
+                        server = oldServer
+                        notice = "Could not connect. Old settings kept. " + (e.message ?: "")
+                    } finally { busy = false }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
         SecondaryAction("Sign out on this device") {
             app.secrets.clearLogin()
             SyncScheduler.cancelDailyDigest(context)

@@ -1,6 +1,9 @@
 package id.zayi.reader
 
 import id.zayi.reader.data.BookCard
+import id.zayi.reader.data.DEFAULT_SERVER_URL
+import id.zayi.reader.data.cleanServerInput
+import id.zayi.reader.data.resolveServerUrl
 import id.zayi.reader.data.FontStore
 import id.zayi.reader.data.chaptersPerDay
 import id.zayi.reader.data.formatMinutes
@@ -47,6 +50,24 @@ class CoreLogicTest {
         assertTrue(checker.isNewer("1.0.0", "0.9.9"))
         assertFalse(checker.isNewer("0.1.0", "0.1.0"))
         assertFalse(checker.isNewer("0.0.9", "0.1.0"))
+    }
+
+    @Test
+    fun serverAddressDefaultsAndKeepsCustom() {
+        // No saved address: the usual one, so sign-in shows ID and
+        // password only.
+        assertEquals("https://books.zayi.my.id", DEFAULT_SERVER_URL)
+        assertEquals(DEFAULT_SERVER_URL, resolveServerUrl(""))
+        assertEquals(DEFAULT_SERVER_URL, resolveServerUrl(null))
+        assertEquals(DEFAULT_SERVER_URL, resolveServerUrl("  "))
+        assertEquals(DEFAULT_SERVER_URL, cleanServerInput(""))
+        // A saved different address is kept as is.
+        assertEquals("https://books.example.com",
+            resolveServerUrl("https://books.example.com/"))
+        assertEquals("https://books.example.com",
+            cleanServerInput("books.example.com"))
+        assertEquals("http://192.168.1.5:8077",
+            cleanServerInput("http://192.168.1.5:8077/"))
     }
 
     @Test

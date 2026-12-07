@@ -9,11 +9,13 @@ novels. Main job: resume reading fast, then find the next book.
 
 ## What it does
 
-- Login with an ID and password plus a server address (1.2.0), or with a
-  per-device token as a fallback ("Use token instead"). Nothing is
-  hardcoded. The address field shows a hint only. The password is sent
-  to the server only and is never stored. The server returns a device
-  token, stored encrypted with an Android Keystore key.
+- Login with an ID and password only (1.11.1). The usual server
+  address is set inside the app and is not shown. A small Advanced
+  link reveals the server address and a per-device token fallback
+  for the rare case they are needed. A different address saved
+  before is kept. The password is sent to the server only and is
+  never stored. The server returns a device token, stored
+  encrypted with an Android Keystore key.
 - Home rows: Continue reading, Recently updated, Recommended by genre,
   Random picks. Cache first, then the server answer. Big row arrows and
   swipe. Pull to refresh.
@@ -181,8 +183,8 @@ app/src/main/java/id/zayi/reader/
   ui/detail/             facts, Read, download, finished, follow, volumes
   ui/library/            downloads, sizes, delete, offline
   ui/reader/             Readium host, chrome, drawer, text sheet
-  ui/settings/           server, themes, reader defaults, updates
-  ui/login/              ID and password, token fallback, server address
+  ui/settings/           account, themes, reader defaults, updates
+  ui/login/              ID and password; Advanced holds address + token
   ui/common/             cards, cover, states, plain formatting
   ui/Theme.kt            house tokens, dark/light/sepia/e-ink
   data/api/              OkHttp client and DTOs
@@ -190,14 +192,16 @@ app/src/main/java/id/zayi/reader/
   data/sync/             WorkManager sync, daily digest, update checker
   data/BookRepository.kt cache, downloads, progress rules
   data/SecretStore.kt    Keystore-encrypted token
+  data/ServerAddress.kt  usual address, custom address kept
   data/SettingsStore.kt  app and reader settings
   reader/                Readium gateway and the V2 read-aloud stub
 ```
 
 ## Public repo rules
 
-- No tokens, passwords, server addresses, or keystores in code, config,
-  or commit messages. Ever.
+- No tokens, passwords, or keystores in code, config, or commit
+  messages. Ever. The one exception is the public usual server
+  address in data/ServerAddress.kt. It is not a secret.
 - `.gitignore` covers `local.properties`, `*.keystore`, `*.jks`, and env
   files from commit one.
 - Test data uses fake titles and fake servers only.

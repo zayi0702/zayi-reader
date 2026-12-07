@@ -45,6 +45,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import id.zayi.reader.ZayiApp
+import id.zayi.reader.data.DEFAULT_SERVER_URL
+import id.zayi.reader.data.cleanServerInput
 import id.zayi.reader.data.api.ApiException
 import id.zayi.reader.data.sync.SyncScheduler
 import id.zayi.reader.ui.LocalEink
@@ -56,11 +58,12 @@ import kotlinx.coroutines.launch
  * Design read: sign-in screen for one reader. Main job: sign in fast
  * with an ID and password, then read. House tokens only (dark panel,
  * copper primary action, radius 12, plain labels, 56dp fields).
- * One primary action. The token route stays as a quiet fallback.
+ * One primary action.
  *
- * Nothing is prefilled and no server address is hardcoded (public
- * repo rule). The address field shows a hint only. A returning user
- * sees the address they saved before, because it is their own data.
+ * The server address is not shown. The usual address is set inside
+ * the app (ServerAddress.kt). A small Advanced link reveals the
+ * address field and the token route for the rare case they are
+ * needed. A saved different address is kept and used as is.
  * The password is held in memory for the request only. It is never
  * stored. The returned token is stored encrypted (SecretStore),
  * exactly like a token login.
@@ -70,6 +73,7 @@ fun LoginScreen(onLoggedIn: () -> Unit) {
     val context = LocalContext.current
     val app = context.applicationContext as ZayiApp
     var useToken by remember { mutableStateOf(false) }
+    var showAdvanced by remember { mutableStateOf(false) }
     var server by remember { mutableStateOf(app.secrets.serverUrl) }
     var username by remember { mutableStateOf(app.secrets.username) }
     var password by remember { mutableStateOf("") }
@@ -83,14 +87,8 @@ fun LoginScreen(onLoggedIn: () -> Unit) {
     val tokenFocus = remember { FocusRequester() }
     val serverFocus = remember { FocusRequester() }
 
-    fun cleanServer(): String {
-        val raw = server.trim().trimEnd('/')
-        return when {
-            raw.isEmpty() -> ""
-            raw.startsWith("https://") || raw.startsWith("http://") -> raw
-            else -> "https://$raw"
-        }
-    }
+    // Empty under Advanced means the usual address.
+    fun cleanServer(): String = cleanServerInput(server)
 
     fun finishLogin() {
         SyncScheduler.enqueueProgressSync(context)
@@ -106,8 +104,9 @@ fun LoginScreen(onLoggedIn: () -> Unit) {
         when {
             username.isBlank() -> error = "Enter your ID."
             password.isEmpty() -> error = "Enter your password."
-            clean.isEmpty() || clean.contains(' ') ->
-                error = "Enter the server address, for example https://books.example.com."
+            clean.contains(' ') ->
+                error = "That server address does not look right. " +
+                    "Check it under Advanced."
             else -> {
                 busy = true; error = null
                 val id = username.trim()
@@ -127,15 +126,18 @@ fun LoginScreen(onLoggedIn: () -> Unit) {
                         finishLogin()
                     } catch (e: ApiException) {
                         app.secrets.clearLogin()
+                        app.secrets.serverUrl = clean
                         server = clean
                         error = e.message ?: "Sign in failed. Try again."
                     } catch (e: IOException) {
                         app.secrets.clearLogin()
+                        app.secrets.serverUrl = clean
                         server = clean
-                        error = "Could not reach the server. Check the " +
-                            "address and your connection, then try again."
+                        error = "Could not reach the server. Check your " +
+                            "connection, then try again."
                     } catch (e: Exception) {
                         app.secrets.clearLogin()
+                        app.secrets.serverUrl = clean
                         server = clean
                         error = "Sign in failed. Try again."
                     } finally {
@@ -151,8 +153,9 @@ fun LoginScreen(onLoggedIn: () -> Unit) {
         val clean = cleanServer()
         when {
             token.isBlank() -> error = "Enter the login token."
-            clean.isEmpty() || clean.contains(' ') ->
-                error = "Enter the server address, for example https://books.example.com."
+            clean.contains(' ') ->
+                error = "That server address does not look right. " +
+                    "Check it under Advanced."
             else -> {
                 busy = true; error = null
                 scope.launch {
@@ -165,6 +168,7 @@ fun LoginScreen(onLoggedIn: () -> Unit) {
                         finishLogin()
                     } catch (e: Exception) {
                         app.secrets.clearLogin()
+                        app.secrets.serverUrl = clean
                         server = clean
                         error = "Could not connect. " +
                             (e.message
@@ -187,7 +191,7 @@ fun LoginScreen(onLoggedIn: () -> Unit) {
             if (useToken) {
                 "Connect with the login token for this device."
             } else {
-                "Sign in to your books server with your ID and password."
+                "Sign in with your ID and password."
             },
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -241,11 +245,12 @@ fun LoginScreen(onLoggedIn: () -> Unit) {
                 },
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Password,
-                    imeAction = ImeAction.Next,
+                    imeAction = if (showAdvanced) ImeAction.Next else ImeAction.Done,
                     autoCorrectEnabled = false,
                 ),
                 keyboardActions = KeyboardActions(
                     onNext = { serverFocus.requestFocus() },
+                    onDone = { if (useToken) submitTokenLogin() else submitIdLogin() },
                 ),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
                     .focusRequester(passwordFocus)
@@ -280,36 +285,78 @@ fun LoginScreen(onLoggedIn: () -> Unit) {
                 },
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Password,
-                    imeAction = ImeAction.Next,
+                    imeAction = if (showAdvanced) ImeAction.Next else ImeAction.Done,
                     autoCorrectEnabled = false,
                 ),
                 keyboardActions = KeyboardActions(
                     onNext = { serverFocus.requestFocus() },
+                    onDone = { if (useToken) submitTokenLogin() else submitIdLogin() },
                 ),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
                     .focusRequester(tokenFocus),
             )
         }
 
-        Spacer(Modifier.height(16.dp))
-        OutlinedTextField(
-            value = server,
-            onValueChange = { server = it; error = null },
-            label = { Text("Server address") },
-            placeholder = { Text("https://books.example.com") },
-            singleLine = true,
+        Spacer(Modifier.height(8.dp))
+        TextButton(
+            onClick = {
+                showAdvanced = !showAdvanced
+                if (!showAdvanced && useToken) {
+                    // Token route lives under Advanced. Closing it
+                    // returns to ID and password.
+                    useToken = false
+                    token = ""
+                    showToken = false
+                }
+                error = null
+            },
             enabled = !busy,
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Uri,
-                imeAction = ImeAction.Done,
-                autoCorrectEnabled = false,
-            ),
-            keyboardActions = KeyboardActions(
-                onDone = { if (useToken) submitTokenLogin() else submitIdLogin() },
-            ),
-            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
-                .focusRequester(serverFocus),
-        )
+            modifier = Modifier.heightIn(min = 48.dp),
+        ) {
+            Text(
+                if (showAdvanced) "Hide advanced" else "Advanced",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (showAdvanced) {
+            OutlinedTextField(
+                value = server,
+                onValueChange = { server = it; error = null },
+                label = { Text("Server address") },
+                placeholder = { Text(DEFAULT_SERVER_URL) },
+                supportingText = {
+                    Text("Leave empty to use the usual address.")
+                },
+                singleLine = true,
+                enabled = !busy,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Uri,
+                    imeAction = ImeAction.Done,
+                    autoCorrectEnabled = false,
+                ),
+                keyboardActions = KeyboardActions(
+                    onDone = { if (useToken) submitTokenLogin() else submitIdLogin() },
+                ),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                    .focusRequester(serverFocus),
+            )
+            TextButton(
+                onClick = {
+                    useToken = !useToken
+                    error = null
+                    password = ""
+                    showPassword = false
+                },
+                enabled = !busy,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text(
+                    if (useToken) "Use ID and password instead"
+                    else "Use token instead",
+                )
+            }
+        }
 
         if (error != null) {
             Spacer(Modifier.height(16.dp))
@@ -351,27 +398,13 @@ fun LoginScreen(onLoggedIn: () -> Unit) {
             if (useToken) submitTokenLogin() else submitIdLogin()
         }
 
-        Spacer(Modifier.height(8.dp))
-        TextButton(
-            onClick = {
-                useToken = !useToken
-                error = null
-                password = ""
-                showPassword = false
-            },
-            enabled = !busy,
-            modifier = Modifier.heightIn(min = 48.dp),
-        ) {
-            Text(if (useToken) "Use ID and password instead" else "Use token instead")
-        }
 
         Spacer(Modifier.height(16.dp))
         Text(
             if (useToken) {
                 "The token stays on this device. It is stored encrypted."
             } else {
-                "Your password goes to your server only. " +
-                    "It is not stored on this device."
+                "Your password is not stored on this device."
             },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

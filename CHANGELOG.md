@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.11.1 — 2026-12-07
+
+Sign-in asks for ID and password only.
+
+- The server address is no longer shown on the sign-in screen.
+  The usual address is set inside the app.
+- A small Advanced link on the sign-in screen shows the server
+  address and the token sign-in, for the rare case they are
+  needed. Settings Account has the same Advanced link.
+- A different server address saved before is kept and used as
+  is. People already signed in stay signed in.
+
 ## 1.11.0 — 2026-12-07
 
 Quotes go to Bookmarks.
