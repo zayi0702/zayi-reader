@@ -341,8 +341,69 @@ class BookRepository(
         val target = bookFile(bookId)
         val bytes = api.downloadBook(bookId, target, onProgress)
         db.downloads().upsert(
-            DownloadEntity(bookId, target.absolutePath, bytes, System.currentTimeMillis()))
+            DownloadEntity(bookId, target.absolutePath, bytes,
+                System.currentTimeMillis(), countEpubChapters(target)))
         return target
+    }
+
+    /** Chapters held in the downloaded copy. 0 when not downloaded. */
+    suspend fun downloadedChapters(bookId: Long): Long {
+        val row = db.downloads().download(bookId) ?: return 0
+        if (row.chapters > 0) return row.chapters
+        val file = downloadedFile(bookId) ?: return 0
+        val counted = countEpubChapters(file)
+        if (counted > 0) db.downloads().upsert(row.copy(chapters = counted))
+        return counted
+    }
+
+    /**
+     * Bring a downloaded ongoing book up to date. Only the new
+     * chapter files download; they merge into the local EPUB.
+     * Progress and bookmarks are database rows and stay put.
+     * Returns a plain notice ("12 new chapters added."), or null
+     * when nothing changed or the server cannot be reached, so
+     * offline reading never breaks. A local copy that no longer
+     * matches the server's unchanged chapters re-downloads in
+     * full instead of merging into a mixed book.
+     */
+    suspend fun updateDownloadedBook(bookId: Long): String? {
+        val file = downloadedFile(bookId) ?: return null
+        val localChapters = downloadedChapters(bookId)
+        if (localChapters <= 0) return null
+        val detail = runCatching { api.bookDetail(bookId) }.getOrNull()
+            ?: return null
+        if (detail.chapters <= localChapters) return null
+        val label = newChaptersLabel(detail.chapters - localChapters)
+        if (settings.state.value.wifiOnlyDownloads && !onWifi()) {
+            return "$label waiting for Wi-Fi."
+        }
+        val deltaFile = File(file.parentFile, "$bookId.delta.zip")
+        val mergedFile = File(file.parentFile, "$bookId.merged.epub")
+        try {
+            val got = api.downloadDelta(bookId, localChapters, deltaFile)
+            if (!got) return null
+            val meta = readDeltaMeta(deltaFile)
+            val merged = meta != null && meta.bookId == bookId &&
+                mergeEpubDelta(file, deltaFile, mergedFile)
+            if (!merged) {
+                // Old chapters changed on the server. A clean full
+                // copy is the only safe answer.
+                deleteDownload(bookId)
+                download(bookId)
+                return "$label added."
+            }
+            check(mergedFile.renameTo(file) ||
+                (file.delete() && mergedFile.renameTo(file))) {
+                "The new chapters could not be saved. Try again."
+            }
+            db.downloads().upsert(
+                DownloadEntity(bookId, file.absolutePath, file.length(),
+                    System.currentTimeMillis(), meta.toChapters))
+            return "$label added."
+        } finally {
+            deltaFile.delete()
+            mergedFile.delete()
+        }
     }
 
     suspend fun deleteDownload(bookId: Long) {

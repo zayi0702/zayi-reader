@@ -39,6 +39,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import id.zayi.reader.ZayiApp
 import id.zayi.reader.data.BookCard
+import id.zayi.reader.data.newChaptersLabel
 import id.zayi.reader.data.chaptersPerDay
 import id.zayi.reader.data.api.AUTH_ENDED_MESSAGE
 import id.zayi.reader.data.api.BookDetailDto
@@ -86,6 +87,7 @@ fun DetailScreen(
     var localUpdatedMs by remember(bookId) { mutableStateOf(0L) }
     var planDays by remember(bookId) { mutableStateOf(30) }
     var downloaded by remember(bookId) { mutableStateOf(false) }
+    var pendingChapters by remember(bookId) { mutableStateOf(0L) }
     var downloadProgress by remember(bookId) { mutableStateOf<Float?>(null) }
     var error by remember(bookId) { mutableStateOf<String?>(null) }
     var notice by remember(bookId) { mutableStateOf<String?>(null) }
@@ -103,6 +105,12 @@ fun DetailScreen(
         downloaded = app.repository.downloadedFile(bookId) != null
         try {
             detail = app.repository.detail(bookId)
+            // New chapters since this copy was downloaded. The
+            // button below fetches only those, never the whole book.
+            val held = app.repository.downloadedChapters(bookId)
+            pendingChapters = if (downloaded && held > 0) {
+                (detail!!.chapters - held).coerceAtLeast(0)
+            } else 0
             error = null
             notice = null
             authError = false
@@ -295,6 +303,29 @@ fun DetailScreen(
                         Text("Downloading. ${((downloadProgress ?: 0f) * 100).toInt()}%",
                             style = MaterialTheme.typography.bodyMedium)
                     } else if (downloaded) {
+                        if (pendingChapters > 0) {
+                            SecondaryAction(
+                                "Get ${newChaptersLabel(pendingChapters)}",
+                                enabled = !busy,
+                            ) {
+                                scope.launch {
+                                    busy = true; notice = null
+                                    try {
+                                        notice = app.repository
+                                            .updateDownloadedBook(bookId)
+                                            ?: "Already up to date."
+                                        pendingChapters = 0
+                                    } catch (e: Exception) {
+                                        authError = isAuthError(e)
+                                        notice = plainErrorMessage(
+                                            e, bookContext = true)
+                                    } finally {
+                                        busy = false
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(12.dp))
+                        }
                         // Plain text, not a dead button.
                         Text(
                             "On this device. You can read offline.",

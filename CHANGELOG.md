@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.13.18 — 2026-12-07
+
+New chapters arrive without downloading the whole book again.
+
+- A downloaded ongoing book checks for new chapters when
+  you open it. Only the new chapter files download, then
+  they merge into your copy. Your place and bookmarks
+  stay where they were.
+- The book page shows a "Get 12 new chapters" button
+  when new chapters are waiting.
+- A short note tells you when chapters were added.
+- If old chapters changed on the server, the book
+  downloads clean in full instead of mixing copies.
+- Wi-Fi only downloads still apply. Offline reading
+  never waits for the check.
+
 ## 1.13.17 — 2026-12-07
 
 Recap text reads clean.

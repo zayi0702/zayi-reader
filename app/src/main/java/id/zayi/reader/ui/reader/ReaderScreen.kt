@@ -473,6 +473,19 @@ fun ReaderScreen(
         try {
             status = "Preparing book"
             var file = app.repository.downloadedFile(bookId)
+            if (file != null) {
+                // Ongoing book: fetch only the new chapters and
+                // merge them in. A slow or missing connection
+                // never holds the book hostage.
+                status = "Checking for new chapters"
+                val updateNotice = runCatching {
+                    kotlinx.coroutines.withTimeoutOrNull(15000) {
+                        app.repository.updateDownloadedBook(bookId)
+                    }
+                }.getOrNull()
+                if (updateNotice != null) hudText = updateNotice
+                file = app.repository.downloadedFile(bookId) ?: file
+            }
             if (file == null) {
                 status = "Downloading book"
                 file = app.repository.download(bookId) { done, total ->

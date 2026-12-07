@@ -48,6 +48,8 @@ data class DownloadEntity(
     val filePath: String,
     val sizeBytes: Long,
     val downloadedAtMs: Long,
+    /** Chapters held in the downloaded file. 0 = not counted yet. */
+    val chapters: Long = 0,
 )
 
 /** Local progress. Written on every page turn, before any network call. */
@@ -213,7 +215,7 @@ interface ProgressDao {
         ProgressEntity::class, ProgressQueueEntity::class,
         SessionEntity::class, AnnotationEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class ZayiDatabase : RoomDatabase() {
@@ -224,6 +226,15 @@ abstract class ZayiDatabase : RoomDatabase() {
     abstract fun annotations(): AnnotationDao
 
     companion object {
+        /** v4 counts chapters in each download, for new-chapter updates. */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `downloads` ADD COLUMN `chapters` " +
+                        "INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         /** v3 adds cover badge facts to cached books. Rows stay. */
         val MIGRATION_2_3 = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {

@@ -783,3 +783,14 @@ cache hit. Tests pass (new label cases), secret scan
 clean, GitHub digest + mirror verified. APK
 19,360,440 bytes, SHA-256
 624adbe26b4c7b5961b7bac5162ae78935e605a5fd58c35e0738423b288e0fef.
+
+## 1.13.17 — 2026-12-07
+
+Recap entity fix: decodeHtmlEntities (numeric decimal/hex +
+named) in extractParagraphs and cleanParagraphs; &#x27; no
+longer shows raw in Where-was-I recap or synopses. Tests pass
+(new entitiesDecodeInRecapAndSynopsisText). APK 19,360,528
+bytes, SHA-256
+0008c7cffb49a89b96bda14762bbc21f3628cb10348b3faccfd3fa41113219c5.
+Release https://github.com/zayi0702/zayi-reader/releases/tag/v1.13.17,
+mirror published.

@@ -288,6 +288,49 @@ class ApiClient(private val secrets: SecretStore) {
         get<UpdatesDto>("/api/updates?since=${epochMs / 1000}").updates
 
     /**
+     * Stream the new-chapters delta zip to [target]. Only the new
+     * chapter files plus contents and navigation travel, never
+     * the whole book. Returns false when the server says the
+     * downloaded copy is already up to date.
+     */
+    suspend fun downloadDelta(
+        bookId: Long, fromChapters: Long, target: File,
+    ): Boolean = withContext(Dispatchers.IO) {
+        target.parentFile?.mkdirs()
+        http.newCall(
+            request("/api/books/$bookId/delta?from_chapters=$fromChapters")
+                .get().build()
+        ).execute().use { resp ->
+            if (!resp.isSuccessful) {
+                throw ApiException(resp.code,
+                    plainApiError(resp.code, bookContext = true))
+            }
+            val type = resp.header("Content-Type").orEmpty()
+            if (!type.contains("zip")) return@use false
+            val body = resp.body ?: throw ApiException(0, LOAD_FAILED_MESSAGE)
+            val total = body.contentLength()
+            var done = 0L
+            body.byteStream().use { input ->
+                target.outputStream().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        output.write(buffer, 0, read)
+                        done += read
+                    }
+                }
+            }
+            if (done <= 0 || (total > 0 && done != total)) {
+                target.delete()
+                throw ApiException(0,
+                    "The new chapters did not finish downloading. Try again.")
+            }
+            true
+        }
+    }
+
+    /**
      * Stream the EPUB to [target]. Writes to a .part file first, then renames,
      * so a cut download never looks like a finished book.
      */
