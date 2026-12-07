@@ -604,6 +604,44 @@ Home order + Ranking row (Zen addition, 2026-12-07
 - Device proof: Realme + web phone width, see
   proof-20261207-1136/.
 
+## 1.13.7 — 2026-12-07
+
+Browse smooth infinite scroll (Zen addition,
+2026-12-07 14:49 WIB). Server: library-server 0.16.1.
+
+- Verified first: the app Browse was manual Load more
+  only. The books web shelf already auto-loads the next
+  60 near the bottom (sentinel 800px ahead, count line,
+  filter changes reset to page one at the top).
+- App: the next page now loads on its own when the
+  visible rows get within three rows (9 books) of the
+  end. One page at a time. Never during search (one
+  page), never past the last page, and a failed page
+  does not auto-retry.
+- Footer spans the row at a fixed 64dp height, so a
+  landing page does not make the grid jump: spinner
+  plus "Loading more books" (text only in e-ink),
+  Load more button as fallback, error with Try again
+  and Sign in again when needed, and at the end
+  "All N books shown".
+- Filter, sort, chapter, clear, and search changes
+  reset to page one and scroll back to the top. The
+  old scroll place belonged to the old list.
+- Ranking This month note shows once, not twice
+  (app and web). Web Load more button reads
+  "Loading…" while a page is on its way.
+- Tests: app 40 pass, 0 failures (1 new: auto-load
+  trigger boundaries and guards). Server 72 pass.
+- Build on the PC: EXIT=0, BUILD SUCCESSFUL in 24 s,
+  versionCode 26, versionName 1.13.7. APK 19,319,547
+  bytes, SHA-256
+  d22366f9c1b5e9643ad5fda9c103883e5f840cb3cacfd0b55accbd338a7af269.
+  Secret scan and GitHub digest are checked by ship.py
+  at ship time. Server secret scan runs at push time.
+- Device proof: Realme count grows past 60 with no
+  button tap, web shelf count grows past 60 and resets
+  on filter change; see proof-20261207-1137/.
+
 ## Backlog disposition (2026-12-07, after 1.9.0)
 
 Done: audit ranked 1-9 (Continue one-tap, text preview, chapter

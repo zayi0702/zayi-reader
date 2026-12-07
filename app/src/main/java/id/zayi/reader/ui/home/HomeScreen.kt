@@ -339,16 +339,18 @@ private fun RankingSection(
     }
     when {
         row == null -> SkeletonRow()
-        row.books.isEmpty() -> Text(
-            if (note.isEmpty()) "No ranking yet." else "Pick another ranking above.",
+        row.books.isEmpty() && note.isEmpty() -> Text(
+            "No ranking yet.",
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         )
-        else -> BookRow(
+        row.books.isNotEmpty() -> BookRow(
             row.books, showProgress = false, onTap = onOpenBook,
             listState = listState, showArrows = showArrows,
         )
+        // Empty with a note: the note above is the message.
+        else -> Spacer(Modifier.height(0.dp))
     }
 }
 

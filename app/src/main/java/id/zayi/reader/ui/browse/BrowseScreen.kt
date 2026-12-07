@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -43,6 +44,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -199,8 +201,25 @@ fun BrowseScreen(
         scope.launch {
             loading = true
             loadMoreError = null
+            // A filter or search change starts again at the
+            // top with page one. The old scroll place belongs
+            // to the old list.
+            runCatching { state.gridState.scrollToItem(0) }
             if (query.isBlank()) loadPage(1, append = false) else runSearch(query.trim())
             loading = false
+        }
+    }
+
+    /** Next page, once at a time. Auto-scroll calls this
+     *  near the bottom; the footer button is the fallback. */
+    fun loadMore() {
+        if (loading || loadingMore || query.isNotBlank() ||
+            page >= totalPages) return
+        loadingMore = true
+        loadMoreError = null
+        scope.launch {
+            loadPage(page + 1, append = true)
+            loadingMore = false
         }
     }
 
@@ -242,6 +261,30 @@ fun BrowseScreen(
             reload()
         }
     }
+    // Smooth infinite scroll (Zen, 2026-12-07): the next
+    // page loads on its own when the last rows come into
+    // view, three rows ahead, so scrolling never waits at
+    // a button. The footer keeps a button as a fallback
+    // and shows the loading state in a fixed-height row,
+    // so the grid does not jump when a page lands.
+    val shouldLoadMore by remember {
+        derivedStateOf {
+            shouldLoadMore(
+                lastVisibleIndex = state.gridState.layoutInfo
+                    .visibleItemsInfo.lastOrNull()?.index ?: -1,
+                itemCount = books.size,
+                page = page,
+                totalPages = totalPages,
+                loading = loading,
+                loadingMore = loadingMore,
+                searching = query.isNotBlank(),
+                hasError = loadMoreError != null,
+            )
+        }
+    }
+    LaunchedEffect(shouldLoadMore) {
+        if (shouldLoadMore) loadMore()
+    }
     val searchFocus = remember { FocusRequester() }
     LaunchedEffect(state.focusRequest) {
         if (state.focusRequest > 0) {
@@ -264,6 +307,7 @@ fun BrowseScreen(
                 searchJob = scope.launch {
                     delay(350) // Wait for typing to stop. Server does fuzzy match.
                     loading = true
+                    runCatching { state.gridState.scrollToItem(0) }
                     if (text.isBlank()) loadPage(1, append = false) else runSearch(text.trim())
                     loading = false
                 }
@@ -522,44 +566,95 @@ fun BrowseScreen(
                         items(books, key = { it.id }) { book ->
                             BookGridCard(book) { onOpenBook(book.id) }
                         }
-                        if (query.isBlank() && page < totalPages) {
-                            // Load more spans the full row. In one
-                            // 3-per-row cell it would be a stub.
+                        if (query.isBlank() && books.isNotEmpty()) {
+                            // Footer spans the full row. Fixed
+                            // height, so a landing page does
+                            // not make the grid jump.
                             item(span = { GridItemSpan(maxLineSpan) }) {
-                                Column {
-                                    if (loadMoreError != null) {
-                                        Text(
-                                            loadMoreError!!,
-                                            style = MaterialTheme.typography
-                                                .bodyLarge,
-                                            color = MaterialTheme.colorScheme
-                                                .error,
-                                        )
-                                        if (authError) {
-                                            TextButton(
-                                                onClick = onSignInAgain,
-                                                modifier = Modifier
-                                                    .heightIn(min = 48.dp),
-                                            ) { Text("Sign in again") }
-                                        }
-                                        Spacer(Modifier.height(8.dp))
-                                    }
-                                    Button(
-                                        onClick = {
-                                            scope.launch {
-                                                loadingMore = true
-                                                loadPage(page + 1, append = true)
-                                                loadingMore = false
+                                Box(
+                                    Modifier.fillMaxWidth()
+                                        .heightIn(min = 64.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    when {
+                                        loadingMore -> Row(
+                                            verticalAlignment =
+                                                Alignment.CenterVertically,
+                                        ) {
+                                            if (!LocalEink.current) {
+                                                CircularProgressIndicator(
+                                                    modifier =
+                                                        Modifier.size(24.dp),
+                                                    color = MaterialTheme
+                                                        .colorScheme.primary,
+                                                )
+                                                Spacer(Modifier.width(12.dp))
                                             }
-                                        },
-                                        enabled = !loadingMore,
-                                        shape = houseButtonShape(),
-                                        modifier = Modifier.fillMaxWidth()
-                                            .heightIn(min = House.MinTarget),
-                                    ) {
-                                        Text(
-                                            if (loadingMore) "Loading"
-                                            else "Load more")
+                                            Text(
+                                                "Loading more books",
+                                                style = MaterialTheme
+                                                    .typography.bodyLarge,
+                                                color = MaterialTheme
+                                                    .colorScheme
+                                                    .onSurfaceVariant,
+                                            )
+                                        }
+                                        loadMoreError != null -> Column(
+                                            horizontalAlignment =
+                                                Alignment.CenterHorizontally,
+                                        ) {
+                                            Text(
+                                                loadMoreError!!,
+                                                style = MaterialTheme
+                                                    .typography.bodyLarge,
+                                                color = MaterialTheme
+                                                    .colorScheme.error,
+                                            )
+                                            Row {
+                                                TextButton(
+                                                    onClick = { loadMore() },
+                                                    modifier = Modifier
+                                                        .heightIn(min = 48.dp),
+                                                ) { Text("Try again") }
+                                                if (authError) {
+                                                    TextButton(
+                                                        onClick =
+                                                            onSignInAgain,
+                                                        modifier = Modifier
+                                                            .heightIn(
+                                                                min = 48.dp),
+                                                    ) {
+                                                        Text("Sign in again")
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        page < totalPages -> Button(
+                                            onClick = { loadMore() },
+                                            shape = houseButtonShape(),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(
+                                                    min = House.MinTarget),
+                                        ) { Text("Load more") }
+                                        total > books.size -> Text(
+                                            "Showing %,d of %,d books"
+                                                .format(books.size, total),
+                                            style = MaterialTheme
+                                                .typography.bodyMedium,
+                                            color = MaterialTheme
+                                                .colorScheme
+                                                .onSurfaceVariant,
+                                        )
+                                        total > 60 -> Text(
+                                            "All %,d books shown"
+                                                .format(total),
+                                            style = MaterialTheme
+                                                .typography.bodyMedium,
+                                            color = MaterialTheme
+                                                .colorScheme
+                                                .onSurfaceVariant,
+                                        )
                                     }
                                 }
                             }
@@ -708,6 +803,27 @@ private fun ClearFiltersItem(onClick: () -> Unit) {
         modifier = Modifier.heightIn(min = 48.dp),
     )
 }
+
+/**
+ * Auto-load the next Browse page when the visible rows get
+ * within three rows (9 books at 3 per row) of the end.
+ * Never while loading, never past the last page, and never
+ * during search: search answers in one page. A failed page
+ * does not retry on its own; the footer button retries.
+ */
+fun shouldLoadMore(
+    lastVisibleIndex: Int,
+    itemCount: Int,
+    page: Int,
+    totalPages: Long,
+    loading: Boolean,
+    loadingMore: Boolean,
+    searching: Boolean,
+    hasError: Boolean = false,
+): Boolean =
+    !searching && !loading && !loadingMore && !hasError &&
+        itemCount > 0 && page < totalPages &&
+        lastVisibleIndex >= itemCount - 9
 
 /**
  * Browse columns for the width on offer. A phone gets 3 books

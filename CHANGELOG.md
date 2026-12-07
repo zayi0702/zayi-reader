@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.13.7 — 2026-12-07
+
+Browse loads more books as you scroll.
+
+- Browse now loads the next page on its own.
+  It starts three rows before the end.
+  You do not need to tap Load more.
+- While a page loads, the foot of the grid says
+  "Loading more books" with a small spinner.
+  The grid does not jump when the page lands.
+- The Load more button stays as a fallback.
+  If a page fails, the foot shows the error
+  and a Try again button. It does not retry on its own.
+- Changing Genre, Status, Sort, or search starts again
+  at the top with page one.
+- At the end it says how many books were shown.
+- Ranking This month now shows its note once,
+  not twice.
+
 ## 1.13.6 — 2026-12-07
 
 Home has a Ranking row. Rows are in a new order.

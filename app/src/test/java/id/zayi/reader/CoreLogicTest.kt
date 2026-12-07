@@ -65,6 +65,7 @@ import id.zayi.reader.ui.browse.sortDropdownLabel
 import id.zayi.reader.ui.browse.statusDropdownLabel
 import id.zayi.reader.ui.browse.filterSearchResults
 import id.zayi.reader.ui.browse.resultSummary
+import id.zayi.reader.ui.browse.shouldLoadMore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -776,6 +777,32 @@ class CoreLogicTest {
         // A real title word match keeps the plain count.
         assertEquals("1 book",
             resultSummary("alpha", listOf(card(1, "Alpha")), 1))
+    }
+
+
+    @Test
+    fun browseAutoLoadsNearTheBottom() {
+        // Zen, 2026-12-07: smooth infinite scroll. The next
+        // page loads on its own three rows from the end.
+        fun check(
+            last: Int, count: Int = 60, page: Int = 1,
+            pages: Long = 41, loading: Boolean = false,
+            more: Boolean = false, searching: Boolean = false,
+            error: Boolean = false,
+        ) = shouldLoadMore(last, count, page, pages,
+            loading, more, searching, error)
+        assertFalse(check(last = 20))
+        assertFalse(check(last = 50))
+        assertTrue(check(last = 51))
+        assertTrue(check(last = 59))
+        // Never twice at once, never past the end, never
+        // during search, never auto-retry after a failure.
+        assertFalse(check(last = 59, more = true))
+        assertFalse(check(last = 59, loading = true))
+        assertFalse(check(last = 59, page = 41))
+        assertFalse(check(last = 59, searching = true))
+        assertFalse(check(last = 59, error = true))
+        assertFalse(check(last = -1, count = 0))
     }
 
     @Test
