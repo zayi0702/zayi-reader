@@ -25,7 +25,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -48,10 +52,19 @@ import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import id.zayi.reader.ZayiApp
 import id.zayi.reader.data.BookCard
 import id.zayi.reader.data.HomeRows
+import id.zayi.reader.data.RANKING_KINDS
+import id.zayi.reader.data.RankingRow
+import id.zayi.reader.data.rankingKindLabel
 import id.zayi.reader.data.api.AUTH_ENDED_MESSAGE
 import id.zayi.reader.data.api.isAuthError
 import id.zayi.reader.data.api.plainErrorMessage
@@ -71,6 +84,10 @@ import kotlinx.coroutines.launch
  */
 class HomeState {
     var rows by mutableStateOf(HomeRows())
+    /** Ranking selector pick and the answers seen so far,
+     *  by kind. Kept here so a tab switch keeps the pick. */
+    var rankingKind by mutableStateOf("views_all")
+    var rankingByKind by mutableStateOf<Map<String, RankingRow>>(emptyMap())
     var loading by mutableStateOf(true)
     var error by mutableStateOf<String?>(null)
     var authError by mutableStateOf(false)
@@ -82,8 +99,13 @@ class HomeState {
 }
 
 /**
- * Home rows in design order: Continue, Recently Updated, Recommended,
- * Random. Cache shows first, then the server answer replaces it.
+ * Home rows in Zen's order (2026-12-07): Continue, Recommended,
+ * Ranking, Recently Updated, Random Picks. The Ranking row has a
+ * selector: Views or Rating, All time or This month. Monthly
+ * answers come from signal deltas on the server; when history
+ * is too short the row shows the server's plain note instead
+ * of books. Cache shows first, then the server answer
+ * replaces it.
  * Rows work like Netflix for mouse and stylus hover: big arrows at
  * both ends, one press scrolls one page, an arrow hides when the
  * row cannot move that way. On touch there are no arrows. They
@@ -118,6 +140,8 @@ fun HomeScreen(
     suspend fun refresh() {
         try {
             rows = app.repository.refreshHome()
+            state.rankingByKind = state.rankingByKind +
+                (rows.ranking.kind to rows.ranking)
             error = null
             authError = false
         } catch (e: Exception) {
@@ -127,6 +151,25 @@ fun HomeScreen(
             authError = isAuthError(e)
             if (authError) error = AUTH_ENDED_MESSAGE
             else if (rows.isEmpty) error = plainErrorMessage(e)
+        }
+    }
+
+    fun pickRanking(kind: String) {
+        state.rankingKind = kind
+        if (kind in state.rankingByKind) return
+        scope.launch {
+            runCatching { app.repository.ranking(kind) }
+                .onSuccess { row ->
+                    state.rankingByKind = state.rankingByKind + (kind to row)
+                }
+                .onFailure { e ->
+                    // Plain words in the row, selector stays usable.
+                    state.rankingByKind = state.rankingByKind + (kind to RankingRow(
+                        kind = kind,
+                        label = rankingKindLabel(kind),
+                        note = plainErrorMessage(e),
+                    ))
+                }
         }
     }
 
@@ -166,7 +209,7 @@ fun HomeScreen(
             when {
                 loading -> {
                     SectionTitle("Continue reading"); SkeletonRow()
-                    SectionTitle("Recently updated"); SkeletonRow()
+                    SectionTitle("Recommended by genre"); SkeletonRow()
                 }
                 error != null && rows.isEmpty -> ErrorState(
                     error!!,
@@ -217,16 +260,28 @@ fun HomeScreen(
                             onTap = onResumeBook, onInfo = onOpenBook,
                         )
                     }
-                    if (rows.recentlyUpdated.isNotEmpty()) {
-                        SectionTitle("Recently updated")
-                        BookRow(rows.recentlyUpdated, showProgress = false, onTap = onOpenBook,
-                            listState = state.rowState("recent"),
-                            showArrows = showArrows.value)
-                    }
                     if (rows.recommended.isNotEmpty()) {
                         SectionTitle("Recommended by genre")
                         BookRow(rows.recommended, showProgress = false, onTap = onOpenBook,
                             listState = state.rowState("recommended"),
+                            showArrows = showArrows.value)
+                    }
+                    RankingSection(
+                        kind = state.rankingKind,
+                        row = state.rankingByKind[state.rankingKind]
+                            ?: rows.ranking.takeIf {
+                                it.kind == state.rankingKind
+                            },
+                        listState = state.rowState(
+                            "ranking-" + state.rankingKind),
+                        showArrows = showArrows.value,
+                        onPick = { pickRanking(it) },
+                        onOpenBook = onOpenBook,
+                    )
+                    if (rows.recentlyUpdated.isNotEmpty()) {
+                        SectionTitle("Recently updated")
+                        BookRow(rows.recentlyUpdated, showProgress = false, onTap = onOpenBook,
+                            listState = state.rowState("recent"),
                             showArrows = showArrows.value)
                     }
                     if (rows.random.isNotEmpty()) {
@@ -238,6 +293,137 @@ fun HomeScreen(
                 }
             }
             Box(Modifier.height(32.dp))
+        }
+    }
+}
+
+
+/**
+ * Ranking row: title and selector on one row, the server
+ * note under it, then the books. The selector is a dropdown
+ * with the four plain labels. An empty answer (monthly
+ * history too short) keeps the row and selector on screen
+ * and shows the note as the message, so the pick can switch
+ * back. Every target is at least 48dp tall.
+ */
+@Composable
+private fun RankingSection(
+    kind: String,
+    row: RankingRow?,
+    listState: LazyListState,
+    showArrows: Boolean,
+    onPick: (String) -> Unit,
+    onOpenBook: (Long) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "Ranking",
+            style = MaterialTheme.typography.titleLarge,
+            modifier = Modifier.weight(1f),
+        )
+        RankingSelector(kind = kind, onPick = onPick)
+    }
+    val note = row?.note.orEmpty()
+    if (note.isNotEmpty()) {
+        Text(
+            note,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp),
+        )
+        Spacer(Modifier.height(8.dp))
+    }
+    when {
+        row == null -> SkeletonRow()
+        row.books.isEmpty() -> Text(
+            if (note.isEmpty()) "No ranking yet." else "Pick another ranking above.",
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+        else -> BookRow(
+            row.books, showProgress = false, onTap = onOpenBook,
+            listState = listState, showArrows = showArrows,
+        )
+    }
+}
+
+@Composable
+private fun RankingSelector(kind: String, onPick: (String) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(
+        if (LocalEink.current) 0.dp else House.Radius)
+    Box {
+        Row(
+            Modifier.height(48.dp).width(196.dp).clip(shape)
+                .background(
+                    if (expanded)
+                        MaterialTheme.colorScheme.surfaceVariant
+                    else MaterialTheme.colorScheme.surface)
+                .border(
+                    1.dp, MaterialTheme.colorScheme.outline, shape)
+                .clickable(role = Role.Button) { expanded = !expanded }
+                .semantics(mergeDescendants = true) {
+                    contentDescription = "Ranking by " +
+                        rankingKindLabel(kind) + ", tap to change"
+                }
+                .padding(start = 12.dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                rankingKindLabel(kind),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1, softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                Icons.Filled.KeyboardArrowDown,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            shape = shape,
+            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+        ) {
+            RANKING_KINDS.forEach { (value, label) ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.bodyLarge,
+                            maxLines = 1, softWrap = false,
+                        )
+                    },
+                    onClick = { expanded = false; onPick(value) },
+                    leadingIcon = {
+                        if (value == kind) {
+                            Icon(
+                                Icons.Filled.Check,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        } else {
+                            Spacer(Modifier.size(20.dp))
+                        }
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                        .semantics {
+                            role = Role.RadioButton
+                            selected = value == kind
+                        },
+                )
+            }
         }
     }
 }

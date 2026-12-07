@@ -330,7 +330,12 @@ fun BookRowCard(
         )
         // Short facts only. The long forms clipped the chapter number
         // off the card edge (milestone 4, defect 6).
-        CardFact(statusLabel(book.status))
+        // Ranking cards carry their rank fact instead of status.
+        if (book.rankLabel != null) {
+            CardFact("#${book.rank} · ${book.rankLabel}")
+        } else {
+            CardFact(statusLabel(book.status))
+        }
         CardFact("${formatChaptersShort(book.chapters)} · ${formatSize(book.sizeBytes)}")
         if (showProgress && book.progressPercent != null) {
             Spacer(Modifier.height(4.dp))

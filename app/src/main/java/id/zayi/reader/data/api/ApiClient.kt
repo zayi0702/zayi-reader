@@ -191,6 +191,10 @@ class ApiClient(private val secrets: SecretStore) {
 
     suspend fun home(): HomeDto = get("/api/home?limit=24")
 
+    /** Ranking row for one selector kind. Public read. */
+    suspend fun ranking(kind: String): RankingDto =
+        get("/api/ranking?kind=$kind&limit=24")
+
     suspend fun browse(
         genres: List<String>, status: String?, minChapters: Long?, maxChapters: Long?,
         sort: String, page: Int,

@@ -641,6 +641,10 @@ private fun FilterDropdown(
         DropdownMenu(
             expanded = expanded,
             onDismissRequest = { onExpandedChange(false) },
+            // Cap the height so a long genre list opens under
+            // its dropdown and scrolls, instead of covering
+            // the search row (seen on the Realme, 1.13.5).
+            modifier = Modifier.heightIn(max = 520.dp),
             shape = shape,
             containerColor = MaterialTheme.colorScheme.surfaceVariant,
             content = menu,

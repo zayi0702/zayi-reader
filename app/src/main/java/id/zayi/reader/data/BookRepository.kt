@@ -35,6 +35,9 @@ data class BookCard(
     val rating: Double? = null,
     val ratingVotes: Long = 0,
     val readCount: Long? = null,
+    /** Ranking row only: 1-based rank and its plain fact line. */
+    val rank: Int = 0,
+    val rankLabel: String? = null,
 )
 
 /**
@@ -61,13 +64,42 @@ fun bookmarksAtPlace(
 /** Browse page facts for the result count line. */
 data class BrowseMeta(val totalPages: Long, val total: Long, val genres: List<String>)
 
+/** The four ranking selector kinds, plain labels first.
+ *  The same words in the app, on the web, and from the server. */
+val RANKING_KINDS: List<Pair<String, String>> = listOf(
+    "views_all" to "Views · All time",
+    "views_month" to "Views · This month",
+    "rating_all" to "Rating · All time",
+    "rating_month" to "Rating · This month",
+)
+
+fun rankingKindLabel(kind: String): String =
+    RANKING_KINDS.firstOrNull { it.first == kind }?.second
+        ?: "Views · All time"
+
+/**
+ * One ranking answer. The note comes from the server and is
+ * honest about the monthly window: partial, or not enough
+ * history yet. Empty books with a note is a normal answer.
+ */
+data class RankingRow(
+    val kind: String = "views_all",
+    val label: String = "Views · All time",
+    val note: String = "",
+    val books: List<BookCard> = emptyList(),
+)
+
+/** Home rows in Zen's order, 2026-12-07: Continue,
+ *  Recommended, Ranking, Recently Updated, Random Picks. */
 data class HomeRows(
     val continueReading: List<BookCard> = emptyList(),
-    val recentlyUpdated: List<BookCard> = emptyList(),
     val recommended: List<BookCard> = emptyList(),
+    val ranking: RankingRow = RankingRow(),
+    val recentlyUpdated: List<BookCard> = emptyList(),
     val random: List<BookCard> = emptyList(),
-) { val isEmpty get() = continueReading.isEmpty() && recentlyUpdated.isEmpty() &&
-        recommended.isEmpty() && random.isEmpty() }
+) { val isEmpty get() = continueReading.isEmpty() && recommended.isEmpty() &&
+        ranking.books.isEmpty() && recentlyUpdated.isEmpty() &&
+        random.isEmpty() }
 
 class BookRepository(
     private val context: Context,
@@ -83,6 +115,7 @@ class BookRepository(
         lastReadAtMs = progress?.updatedAtMs ?: 0,
         rating = choice?.rating, ratingVotes = choice?.ratingVotes ?: 0,
         readCount = choice?.readCount,
+        rank = rank.toInt(), rankLabel = rankLabel,
     )
 
     private fun BookCardDto.toEntity(now: Long) = BookEntity(
@@ -134,23 +167,28 @@ class BookRepository(
             .mapNotNull { byId[it.bookId]?.toCard() }
         return HomeRows(
             sortContinueReading(row("continue").withLocalProgress()),
-            row("updated").withLocalProgress(),
-            row("recommended").withLocalProgress(), row("random").withLocalProgress(),
+            row("recommended").withLocalProgress(),
+            RankingRow(books = row("ranking").withLocalProgress()),
+            row("updated").withLocalProgress(), row("random").withLocalProgress(),
         )
     }
 
     suspend fun refreshHome(): HomeRows {
         val home: HomeDto = api.home()
         val now = System.currentTimeMillis()
-        val all = (home.continueReading + home.recentlyUpdated +
-            home.recommended + home.random).distinctBy { it.id }
+        val all = (home.continueReading + home.recommended +
+            home.rankingBooks + home.recentlyUpdated +
+            home.random).distinctBy { it.id }
         db.books().upsertBooks(all.map { it.toEntity(now) })
         db.books().clearHomeRows()
         fun rows(key: String, list: List<BookCardDto>) =
             list.mapIndexed { i, b -> HomeRowEntity(key, b.id, i) }
         db.books().insertHomeRows(
-            rows("continue", home.continueReading) + rows("updated", home.recentlyUpdated) +
-                rows("recommended", home.recommended) + rows("random", home.random)
+            rows("continue", home.continueReading) +
+                rows("recommended", home.recommended) +
+                rows("ranking", home.rankingBooks) +
+                rows("updated", home.recentlyUpdated) +
+                rows("random", home.random)
         )
         // Seed local progress from card progress first. Continue-row
         // positions can come from Moon+ and may not exist in the server
@@ -165,9 +203,29 @@ class BookRepository(
         runCatching { mergeServerProgress() }
         return HomeRows(
             sortContinueReading(home.continueReading.map { it.toCard() }.withLocalProgress()),
-            home.recentlyUpdated.map { it.toCard() }.withLocalProgress(),
             home.recommended.map { it.toCard() }.withLocalProgress(),
+            RankingRow(
+                kind = home.ranking.kind,
+                label = home.ranking.label,
+                note = home.ranking.note,
+                books = home.rankingBooks.map { it.toCard() }
+                    .withLocalProgress(),
+            ),
+            home.recentlyUpdated.map { it.toCard() }.withLocalProgress(),
             home.random.map { it.toCard() }.withLocalProgress(),
+        )
+    }
+
+    /** Ranking row for one selector kind, fresh from the server. */
+    suspend fun ranking(kind: String): RankingRow {
+        val dto = api.ranking(kind)
+        val now = System.currentTimeMillis()
+        db.books().upsertBooks(dto.items.map { it.toEntity(now) })
+        return RankingRow(
+            kind = dto.kind,
+            label = dto.label,
+            note = dto.note,
+            books = dto.items.map { it.toCard() }.withLocalProgress(),
         )
     }
 

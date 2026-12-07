@@ -14,7 +14,10 @@ import id.zayi.reader.data.sortContinueReading
 import id.zayi.reader.data.streakDays
 import id.zayi.reader.data.formatRemaining
 import id.zayi.reader.data.isDaytime
+import id.zayi.reader.data.RANKING_KINDS
 import id.zayi.reader.data.api.HomeDto
+import id.zayi.reader.data.api.RankingDto
+import id.zayi.reader.data.rankingKindLabel
 import id.zayi.reader.data.api.LoginReplyDto
 import id.zayi.reader.data.api.LoginRequestDto
 import id.zayi.reader.reader.ReadiumGateway
@@ -137,13 +140,17 @@ class CoreLogicTest {
         // library-server 0.10.0 shape: rows nest, progress is an object,
         // status and size may be null, numbers may arrive as strings.
         val json = """
-            {"generated_at":1796575737,"row_order":["continue","updated","recommended","random"],
+            {"generated_at":1796575737,"row_order":["continue","recommended","ranking","updated","random"],
              "rows":{"continue":[{"id":"7","title":"Fake Novel","status":null,
                "chapters":"120","size_bytes":null,"new_badge":true,"follow":true,
                "updated_at":1796498006,"unknown_field":true,
                "progress":{"book_id":7,"chapter_index":60,"position":0.5,
                  "percent":0.5,"updated_at":1796498006}}],
-              "updated":[],"recommended":[],"random":[]}}
+              "recommended":[],"ranking":[{"id":9,"title":"Ranked Fake",
+                "rank":1,"rank_label":"80M views"}],
+              "updated":[],"random":[]},
+             "ranking":{"kind":"views_all","label":"Views · All time",
+               "note":"Most views first.","tracking_since":1796573623}}
         """.trimIndent()
         val parsed = TestJson.decodeFromString<HomeDto>(json)
         val card = parsed.continueReading[0]
@@ -156,6 +163,36 @@ class CoreLogicTest {
         assertEquals(0.5, card.progressPercent!!, 0.001)
         assertEquals(60L, card.lastChapter)
         assertEquals(1796498006000L, card.progress!!.updatedAtMs)
+        // Ranking row and meta parse from the same answer.
+        assertEquals("views_all", parsed.ranking.kind)
+        assertEquals(1L, parsed.rankingBooks[0].rank)
+        assertEquals("80M views", parsed.rankingBooks[0].rankLabel)
+    }
+
+    @Test
+    fun rankingSelectorLabelsArePlain() {
+        // Zen, 2026-12-07: Views or Rating, All time or
+        // This month. Same words in app, web, and server.
+        assertEquals(
+            listOf(
+                "views_all" to "Views · All time",
+                "views_month" to "Views · This month",
+                "rating_all" to "Rating · All time",
+                "rating_month" to "Rating · This month",
+            ),
+            RANKING_KINDS,
+        )
+        assertEquals("Rating · This month",
+            rankingKindLabel("rating_month"))
+        assertEquals("Views · All time", rankingKindLabel("nope"))
+        // A monthly answer with no books still carries its
+        // honest note. Empty is a normal answer.
+        val dto = TestJson.decodeFromString<RankingDto>(
+            """{"kind":"views_month","label":"Views · This month",
+                "note":"Not enough history yet.","items":[]}""")
+        assertEquals("views_month", dto.kind)
+        assertEquals("Not enough history yet.", dto.note)
+        assertTrue(dto.items.isEmpty())
     }
 
     @Test
@@ -620,7 +657,11 @@ class CoreLogicTest {
               {"id":7,"title":"Fake Novel","chapters":120,
                "choice":{"rating":4.6,"rating_votes":2914,
                  "review_count":2914,"read_count":62100000}}],
-              "updated":[],"recommended":[],"random":[]}}
+              "recommended":[],"ranking":[{"id":9,"title":"Ranked Fake",
+                "rank":1,"rank_label":"80M views"}],
+              "updated":[],"random":[]},
+             "ranking":{"kind":"views_all","label":"Views · All time",
+               "note":"Most views first.","tracking_since":1796573623}}
         """.trimIndent()
         val card = TestJson.decodeFromString<HomeDto>(json).continueReading[0]
         assertEquals(4.6, card.choice!!.rating!!, 0.001)

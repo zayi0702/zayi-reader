@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.13.6 — 2026-12-07
+
+Home has a Ranking row. Rows are in a new order.
+
+- Home order is now Continue reading, Recommended by
+  genre, Ranking, Recently updated, Random picks.
+  The books web page uses the same order.
+- Ranking shows the most viewed books first.
+  Tap the selector to change it: Views · All time,
+  Views · This month, Rating · All time, or
+  Rating · This month.
+- Each ranking book shows its place and fact.
+  For example, #1 · 80M views, or #1 · ★4.7 · 31.7k votes.
+- This month needs two readings of the counts.
+  Counts were first saved on 6 Dec 2026.
+  So This month says "Not enough history yet" for now.
+  It starts after the next weekly update.
+  It never shows all-time counts as this month.
+- A rating needs 10 or more votes to rank.
+  A few 5-star votes cannot beat a loved book.
+- The Genre menu in Browse now opens under its dropdown
+  and scrolls. It no longer covers the search row.
+
 ## 1.13.5 — 2026-12-07
 
 Browse filters are three dropdowns in one row.

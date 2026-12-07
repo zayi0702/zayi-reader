@@ -544,6 +544,66 @@ Browse filters as per-category dropdowns in one row
   at ship time.
 - Device proof: Realme, see proof-20261207-1135/.
 
+## 1.13.6 — 2026-12-07
+
+Home order + Ranking row (Zen addition, 2026-12-07
+14:31 WIB). Server: library-server 0.16.0.
+
+- Home order in the app and on the books web page:
+  Continue, Recommended, Ranking, Recently Updated,
+  Random Picks. Finished stays after Random on the web.
+  Stats strip stays after Continue on the web.
+- Ranking selector: Views · All time (default),
+  Views · This month, Rating · All time,
+  Rating · This month. One dropdown beside the title,
+  48dp tall, tick on the pick, radio role. The server
+  note sits under the title row. Cards show the rank
+  fact in place of status: #1 · 80M views,
+  #1 · ★4.7 · 31.7k votes.
+- Server `GET /api/ranking?kind=...` ranks from
+  book_signals. Views: largest single-site read count,
+  never summed. Rating: vote-weighted, 10-vote gate,
+  shelf-mean prior (4.3, 50 votes all-time, 20 monthly)
+  so few-vote 5.0 cannot top the row; the shown rating
+  is the real mean. Monthly: observation deltas over
+  30 days. Views gain is the largest single-site gain.
+  Monthly rating is the rating of votes cast in the
+  window, from rating-sum and vote-count differences.
+- Monthly honesty: signals have one snapshot per book,
+  first saved 2026-12-06, no deltas yet. Monthly kinds
+  return no items and the note "Not enough history yet.
+  View counts were first saved on 6 Dec 2026. This
+  ranking needs a second reading, so it starts after
+  the next weekly update." (Ratings wording likewise.)
+  The row and selector stay on screen with that note.
+  When a second reading lands inside the window, the
+  note becomes "Since <date>. Tracking started then, so
+  this is not a full month yet." A full window reads
+  "Last 30 days."
+- Live check after deploy (d330, 0.16.0): views_all
+  #1 Catastrophic necromancer 80M views, #2 The Mech
+  Touch 62.1M, #3 Alchemy Emperor of the Divine Dao
+  29.5M. rating_all #1 Heaven Official's Blessing
+  ★4.7 · 31.7k votes. Both monthly kinds empty with
+  the not-enough-history note. /api/home row_order is
+  continue, recommended, ranking, updated, random.
+- Browse Genre menu height capped at 520dp: it opens
+  under its dropdown and scrolls, instead of covering
+  the search row (seen in the 1.13.5 Realme proof).
+- Tests: app 39 pass, 0 failures (1 new: ranking
+  selector labels and empty monthly answer; home parse
+  now covers ranking row and meta). Server 72 pass
+  (46 core + 26 API; 5 new ranking unit tests, 1 new
+  API test for kinds, monthly honesty, and row order).
+- Build on the PC: EXIT=0, BUILD SUCCESSFUL in 36 s,
+  versionCode 25, versionName 1.13.6. APK 19,319,547
+  bytes, SHA-256
+  889855bcf3d7d0b4b633c151733d187d4c728bda61cf1028d38165420dd5a96b.
+  Secret scan and GitHub digest are checked by ship.py
+  at ship time. Server secret scan runs at push time.
+- Device proof: Realme + web phone width, see
+  proof-20261207-1136/.
+
 ## Backlog disposition (2026-12-07, after 1.9.0)
 
 Done: audit ranked 1-9 (Continue one-tap, text preview, chapter

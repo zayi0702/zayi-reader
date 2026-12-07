@@ -100,6 +100,9 @@ data class BookCardDto(
     @SerialName("volume_count")
     @Serializable(with = FlexibleLong::class) val volumeCount: Long = 0,
     val choice: ChoiceDto? = null,
+    /** Ranking row only: 1-based rank and its plain fact line. */
+    @Serializable(with = FlexibleLong::class) val rank: Long = 0,
+    @SerialName("rank_label") val rankLabel: String? = null,
 ) {
     /** The server sends no new-chapter count on cards. Badge only. */
     val newChapters: Long get() = 0
@@ -113,19 +116,45 @@ data class BookCardDto(
 @Serializable
 data class HomeRowsDto(
     @SerialName("continue") val continueReading: List<BookCardDto> = emptyList(),
-    @SerialName("updated") val recentlyUpdated: List<BookCardDto> = emptyList(),
     val recommended: List<BookCardDto> = emptyList(),
+    val ranking: List<BookCardDto> = emptyList(),
+    @SerialName("updated") val recentlyUpdated: List<BookCardDto> = emptyList(),
     val random: List<BookCardDto> = emptyList(),
+)
+
+/**
+ * Ranking row facts from the server (library-server 0.16.0).
+ * The note is plain and honest: a monthly window that is
+ * partial or too short says so, with the tracking start date.
+ */
+@Serializable
+data class RankingMetaDto(
+    val kind: String = "views_all",
+    val label: String = "Views · All time",
+    val note: String = "",
+    @Serializable(with = FlexibleLong::class) val since: Long? = null,
+    @SerialName("tracking_since")
+    @Serializable(with = FlexibleLong::class) val trackingSince: Long? = null,
+)
+
+@Serializable
+data class RankingDto(
+    val kind: String = "views_all",
+    val label: String = "Views · All time",
+    val note: String = "",
+    val items: List<BookCardDto> = emptyList(),
 )
 
 @Serializable
 data class HomeDto(
     val rows: HomeRowsDto = HomeRowsDto(),
+    val ranking: RankingMetaDto = RankingMetaDto(),
     @Serializable(with = FlexibleLong::class) val generatedAt: Long = 0,
 ) {
     val continueReading: List<BookCardDto> get() = rows.continueReading
-    val recentlyUpdated: List<BookCardDto> get() = rows.recentlyUpdated
     val recommended: List<BookCardDto> get() = rows.recommended
+    val rankingBooks: List<BookCardDto> get() = rows.ranking
+    val recentlyUpdated: List<BookCardDto> get() = rows.recentlyUpdated
     val random: List<BookCardDto> get() = rows.random
 }
 
