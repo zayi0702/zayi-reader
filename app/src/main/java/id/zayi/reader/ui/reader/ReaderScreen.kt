@@ -2635,6 +2635,175 @@ private fun TextSettingsSheet(
         }
         Spacer(Modifier.height(16.dp))
 
+        SheetGroup("Most used", textColor)
+        SettingSlider(
+            label = "Brightness",
+            valueText = if (settings.brightness < 0f) "System"
+            else "${(settings.brightness * 100).toInt()}%",
+            value = if (settings.brightness < 0f) 0.5f else settings.brightness,
+            range = 0.05f..1f,
+            textColor = textColor, mutedColor = mutedColor,
+            accentColor = accentColor, trackColor = trackColor,
+        ) { onChange(settings.copy(brightness = it)) }
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "Slide on the left edge for brightness. " +
+                    "Slide on the right edge for font size.",
+                style = MaterialTheme.typography.bodyMedium, color = mutedColor,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(8.dp))
+            HouseTextButton(
+                onClick = { onChange(settings.copy(brightness = -1f)) },
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) { Text("Use system", color = accentColor) }
+        }
+
+        if (!eink) {
+            SwitchLine(
+                "Warm filter (less blue light)", settings.blueLight,
+                textColor, accentColor, panelColor, mutedColor, eink,
+            ) { onChange(settings.copy(blueLight = it)) }
+            if (settings.blueLight) {
+                SettingSlider(
+                    label = "Warm strength",
+                    valueText = "${(settings.blueLightOpacity * 100).toInt()}%",
+                    value = settings.blueLightOpacity, range = 0f..1f,
+                    textColor = textColor, mutedColor = mutedColor,
+                    accentColor = accentColor, trackColor = trackColor,
+                ) { onChange(settings.copy(blueLightOpacity = it)) }
+            }
+        }
+
+        SettingSlider(
+            label = "Font size", valueText = "${(settings.fontScale * 16).toInt()}",
+            value = settings.fontScale.toFloat(), range = 0.8f..2.0f,
+            textColor = textColor, mutedColor = mutedColor,
+            accentColor = accentColor, trackColor = trackColor,
+        ) { onChange(settings.copy(fontScale = it.toDouble())) }
+
+        SettingSlider(
+            label = "Line spacing", valueText = "%.1f".format(settings.lineHeight),
+            value = settings.lineHeight.toFloat(), range = 1.2f..1.8f,
+            textColor = textColor, mutedColor = mutedColor,
+            accentColor = accentColor, trackColor = trackColor,
+        ) { onChange(settings.copy(lineHeight = it.toDouble())) }
+
+        // Page margin: one-tap presets plus an exact slider.
+        // The preview at the top follows both. It used to be
+        // called "Side space" and was easy to miss.
+        Text("Page margin", style = MaterialTheme.typography.bodyLarge, color = textColor)
+        Spacer(Modifier.height(8.dp))
+        SegmentedChoice(
+            labels = listOf("Narrow", "Normal", "Wide"),
+            selectedIndex = listOf(0.6, 1.0, 1.5).indexOfFirst {
+                kotlin.math.abs(settings.pageMargins - it) < 0.05
+            },
+            onSelect = { index ->
+                onChange(settings.copy(
+                    pageMargins = listOf(0.6, 1.0, 1.5)[index]))
+            },
+            containerColor = bgColor, selectedColor = accentColor,
+            selectedTextColor = bgColor, textColor = mutedColor,
+            borderColor = trackColor,
+        )
+        SettingSlider(
+            label = "Exact margin",
+            valueText = when {
+                settings.pageMargins < 0.8 -> "Narrow"
+                settings.pageMargins > 1.25 -> "Wide"
+                else -> "Normal"
+            },
+            value = settings.pageMargins.toFloat(), range = 0.5f..2.0f,
+            textColor = textColor, mutedColor = mutedColor,
+            accentColor = accentColor, trackColor = trackColor,
+        ) { onChange(settings.copy(pageMargins = it.toDouble())) }
+
+        SettingSlider(
+            label = "Paragraph spacing",
+            valueText = "%.1f".format(settings.paragraphSpacing),
+            value = settings.paragraphSpacing.toFloat(), range = 0f..2f,
+            textColor = textColor, mutedColor = mutedColor,
+            accentColor = accentColor, trackColor = trackColor,
+        ) { onChange(settings.copy(paragraphSpacing = it.toDouble())) }
+
+        Text("Book colours", style = MaterialTheme.typography.bodyLarge, color = textColor)
+        Spacer(Modifier.height(8.dp))
+        SegmentedChoice(
+            labels = listOf("Light", "Sepia", "Dark", "E-ink"),
+            selectedIndex = listOf(
+                ReaderTheme.LIGHT, ReaderTheme.SEPIA,
+                ReaderTheme.DARK, ReaderTheme.EINK,
+            ).indexOf(settings.theme),
+            onSelect = { index ->
+                onChange(settings.copy(theme = listOf(
+                    ReaderTheme.LIGHT, ReaderTheme.SEPIA,
+                    ReaderTheme.DARK, ReaderTheme.EINK)[index]))
+            },
+            containerColor = bgColor, selectedColor = accentColor,
+            selectedTextColor = bgColor, textColor = mutedColor,
+            borderColor = trackColor,
+        )
+        Spacer(Modifier.height(8.dp))
+
+        Text("Alignment", style = MaterialTheme.typography.bodyLarge, color = textColor)
+        Spacer(Modifier.height(8.dp))
+        SegmentedChoice(
+            labels = listOf(
+                "Left", "Spread to both edges", "Centre", "Right"),
+            selectedIndex = listOf(
+                ReaderAlignment.LEFT, ReaderAlignment.JUSTIFY,
+                ReaderAlignment.CENTER, ReaderAlignment.RIGHT,
+            ).indexOf(settings.alignment),
+            onSelect = { index ->
+                onChange(settings.copy(alignment = listOf(
+                    ReaderAlignment.LEFT, ReaderAlignment.JUSTIFY,
+                    ReaderAlignment.CENTER, ReaderAlignment.RIGHT)[index]))
+            },
+            containerColor = bgColor, selectedColor = accentColor,
+            selectedTextColor = bgColor, textColor = mutedColor,
+            borderColor = trackColor,
+        )
+        Spacer(Modifier.height(8.dp))
+
+        SettingSlider(
+            label = "First line pushed in",
+            valueText = "%.1f".format(settings.paragraphIndent),
+            value = settings.paragraphIndent.toFloat(), range = 0f..3f,
+            textColor = textColor, mutedColor = mutedColor,
+            accentColor = accentColor, trackColor = trackColor,
+        ) { onChange(settings.copy(paragraphIndent = it.toDouble())) }
+
+        SheetGroup("Controls", textColor)
+        SwitchLine(
+            "Show last line of previous page", settings.keepOneLine,
+            textColor, accentColor, panelColor, mutedColor, eink,
+        ) { onChange(settings.copy(keepOneLine = it)) }
+        SwitchLine(
+            "Double-tap centre for reading mode", settings.doubleTapCentreBars,
+            textColor, accentColor, panelColor, mutedColor, eink,
+        ) { onChange(settings.copy(doubleTapCentreBars = it)) }
+        SwitchLine(
+            "Slide on the page edge", settings.edgeSlide,
+            textColor, accentColor, panelColor, mutedColor, eink,
+        ) { onChange(settings.copy(edgeSlide = it)) }
+        SwitchLine(
+            "Show time left in chapter and book", settings.showRemainingTime,
+            textColor, accentColor, panelColor, mutedColor, eink,
+        ) { onChange(settings.copy(showRemainingTime = it)) }
+        SwitchLine(
+            "Scroll instead of pages", settings.scroll,
+            textColor, accentColor, panelColor, mutedColor, eink,
+        ) { onChange(settings.copy(scroll = it)) }
+        SwitchLine(
+            "Volume keys turn pages", settings.volumeKeys,
+            textColor, accentColor, panelColor, mutedColor, eink,
+        ) { onChange(settings.copy(volumeKeys = it)) }
+
+        SheetGroup("Styles and font", textColor)
         // One-tap presets. Custom values stay available below.
         SheetGroup("Text", textColor)
         Text("Ready-made styles", style = MaterialTheme.typography.bodyLarge, color = textColor)
@@ -2718,105 +2887,6 @@ private fun TextSettingsSheet(
         }
         Spacer(Modifier.height(8.dp))
 
-        Text("Book colours", style = MaterialTheme.typography.bodyLarge, color = textColor)
-        Spacer(Modifier.height(8.dp))
-        SegmentedChoice(
-            labels = listOf("Light", "Sepia", "Dark", "E-ink"),
-            selectedIndex = listOf(
-                ReaderTheme.LIGHT, ReaderTheme.SEPIA,
-                ReaderTheme.DARK, ReaderTheme.EINK,
-            ).indexOf(settings.theme),
-            onSelect = { index ->
-                onChange(settings.copy(theme = listOf(
-                    ReaderTheme.LIGHT, ReaderTheme.SEPIA,
-                    ReaderTheme.DARK, ReaderTheme.EINK)[index]))
-            },
-            containerColor = bgColor, selectedColor = accentColor,
-            selectedTextColor = bgColor, textColor = mutedColor,
-            borderColor = trackColor,
-        )
-        Spacer(Modifier.height(8.dp))
-
-        SettingSlider(
-            label = "Font size", valueText = "${(settings.fontScale * 16).toInt()}",
-            value = settings.fontScale.toFloat(), range = 0.8f..2.0f,
-            textColor = textColor, mutedColor = mutedColor,
-            accentColor = accentColor, trackColor = trackColor,
-        ) { onChange(settings.copy(fontScale = it.toDouble())) }
-
-        SettingSlider(
-            label = "Line spacing", valueText = "%.1f".format(settings.lineHeight),
-            value = settings.lineHeight.toFloat(), range = 1.2f..1.8f,
-            textColor = textColor, mutedColor = mutedColor,
-            accentColor = accentColor, trackColor = trackColor,
-        ) { onChange(settings.copy(lineHeight = it.toDouble())) }
-
-        // Page margin: one-tap presets plus an exact slider.
-        // The preview at the top follows both. It used to be
-        // called "Side space" and was easy to miss.
-        Text("Page margin", style = MaterialTheme.typography.bodyLarge, color = textColor)
-        Spacer(Modifier.height(8.dp))
-        SegmentedChoice(
-            labels = listOf("Narrow", "Normal", "Wide"),
-            selectedIndex = listOf(0.6, 1.0, 1.5).indexOfFirst {
-                kotlin.math.abs(settings.pageMargins - it) < 0.05
-            },
-            onSelect = { index ->
-                onChange(settings.copy(
-                    pageMargins = listOf(0.6, 1.0, 1.5)[index]))
-            },
-            containerColor = bgColor, selectedColor = accentColor,
-            selectedTextColor = bgColor, textColor = mutedColor,
-            borderColor = trackColor,
-        )
-        SettingSlider(
-            label = "Exact margin",
-            valueText = when {
-                settings.pageMargins < 0.8 -> "Narrow"
-                settings.pageMargins > 1.25 -> "Wide"
-                else -> "Normal"
-            },
-            value = settings.pageMargins.toFloat(), range = 0.5f..2.0f,
-            textColor = textColor, mutedColor = mutedColor,
-            accentColor = accentColor, trackColor = trackColor,
-        ) { onChange(settings.copy(pageMargins = it.toDouble())) }
-
-        SettingSlider(
-            label = "Paragraph spacing",
-            valueText = "%.1f".format(settings.paragraphSpacing),
-            value = settings.paragraphSpacing.toFloat(), range = 0f..2f,
-            textColor = textColor, mutedColor = mutedColor,
-            accentColor = accentColor, trackColor = trackColor,
-        ) { onChange(settings.copy(paragraphSpacing = it.toDouble())) }
-
-        SettingSlider(
-            label = "First line pushed in",
-            valueText = "%.1f".format(settings.paragraphIndent),
-            value = settings.paragraphIndent.toFloat(), range = 0f..3f,
-            textColor = textColor, mutedColor = mutedColor,
-            accentColor = accentColor, trackColor = trackColor,
-        ) { onChange(settings.copy(paragraphIndent = it.toDouble())) }
-
-        Text("Alignment", style = MaterialTheme.typography.bodyLarge, color = textColor)
-        Spacer(Modifier.height(8.dp))
-        SegmentedChoice(
-            labels = listOf(
-                "Left", "Spread to both edges", "Centre", "Right"),
-            selectedIndex = listOf(
-                ReaderAlignment.LEFT, ReaderAlignment.JUSTIFY,
-                ReaderAlignment.CENTER, ReaderAlignment.RIGHT,
-            ).indexOf(settings.alignment),
-            onSelect = { index ->
-                onChange(settings.copy(alignment = listOf(
-                    ReaderAlignment.LEFT, ReaderAlignment.JUSTIFY,
-                    ReaderAlignment.CENTER, ReaderAlignment.RIGHT)[index]))
-            },
-            containerColor = bgColor, selectedColor = accentColor,
-            selectedTextColor = bgColor, textColor = mutedColor,
-            borderColor = trackColor,
-        )
-        Spacer(Modifier.height(8.dp))
-
         Text("Book font", style = MaterialTheme.typography.bodyLarge, color = textColor)
         Spacer(Modifier.height(8.dp))
         SegmentedChoice(
@@ -2873,75 +2943,6 @@ private fun TextSettingsSheet(
             Text(it, style = MaterialTheme.typography.bodyMedium, color = accentColor)
             Spacer(Modifier.height(8.dp))
         }
-
-        SheetGroup("Comfort", textColor)
-        SettingSlider(
-            label = "Brightness",
-            valueText = if (settings.brightness < 0f) "System"
-            else "${(settings.brightness * 100).toInt()}%",
-            value = if (settings.brightness < 0f) 0.5f else settings.brightness,
-            range = 0.05f..1f,
-            textColor = textColor, mutedColor = mutedColor,
-            accentColor = accentColor, trackColor = trackColor,
-        ) { onChange(settings.copy(brightness = it)) }
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                "Slide on the left edge for brightness. " +
-                    "Slide on the right edge for font size.",
-                style = MaterialTheme.typography.bodyMedium, color = mutedColor,
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.width(8.dp))
-            HouseTextButton(
-                onClick = { onChange(settings.copy(brightness = -1f)) },
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) { Text("Use system", color = accentColor) }
-        }
-
-        if (!eink) {
-            SwitchLine(
-                "Warm filter (less blue light)", settings.blueLight,
-                textColor, accentColor, panelColor, mutedColor, eink,
-            ) { onChange(settings.copy(blueLight = it)) }
-            if (settings.blueLight) {
-                SettingSlider(
-                    label = "Warm strength",
-                    valueText = "${(settings.blueLightOpacity * 100).toInt()}%",
-                    value = settings.blueLightOpacity, range = 0f..1f,
-                    textColor = textColor, mutedColor = mutedColor,
-                    accentColor = accentColor, trackColor = trackColor,
-                ) { onChange(settings.copy(blueLightOpacity = it)) }
-            }
-        }
-
-        SheetGroup("Controls", textColor)
-        SwitchLine(
-            "Slide on the page edge", settings.edgeSlide,
-            textColor, accentColor, panelColor, mutedColor, eink,
-        ) { onChange(settings.copy(edgeSlide = it)) }
-        SwitchLine(
-            "Show last line of previous page", settings.keepOneLine,
-            textColor, accentColor, panelColor, mutedColor, eink,
-        ) { onChange(settings.copy(keepOneLine = it)) }
-        SwitchLine(
-            "Double-tap centre for reading mode", settings.doubleTapCentreBars,
-            textColor, accentColor, panelColor, mutedColor, eink,
-        ) { onChange(settings.copy(doubleTapCentreBars = it)) }
-        SwitchLine(
-            "Show time left in chapter and book", settings.showRemainingTime,
-            textColor, accentColor, panelColor, mutedColor, eink,
-        ) { onChange(settings.copy(showRemainingTime = it)) }
-        SwitchLine(
-            "Scroll instead of pages", settings.scroll,
-            textColor, accentColor, panelColor, mutedColor, eink,
-        ) { onChange(settings.copy(scroll = it)) }
-        SwitchLine(
-            "Volume keys turn pages", settings.volumeKeys,
-            textColor, accentColor, panelColor, mutedColor, eink,
-        ) { onChange(settings.copy(volumeKeys = it)) }
 
         Spacer(Modifier.height(16.dp))
         Text("Page tap areas", style = MaterialTheme.typography.bodyLarge, color = textColor)

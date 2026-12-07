@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.14.3 — 2026-12-07
+
+Reading settings in the order you use them.
+
+- Most used first: brightness, warm filter, font
+  size, line spacing, page margin, paragraph
+  spacing, book colours.
+- Middle: alignment, first line pushed in, and
+  the control switches (last line, double-tap).
+- Least used last: ready-made styles, my style,
+  book font and adding your own font, page tap
+  areas, page background and columns.
+
 ## 1.14.2 — 2026-12-07
 
 Reading mode needs a double tap.
