@@ -9,12 +9,16 @@ import android.provider.Settings
 import androidx.core.content.FileProvider
 import id.zayi.reader.BuildConfig
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
+import java.io.IOException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
@@ -130,6 +134,75 @@ fun updateCheckDue(
 ): Boolean = lastCheckMs <= 0L ||
     (nowMs >= lastCheckMs && nowMs - lastCheckMs >= intervalMs)
 
+
+/** Why an update check failed, in plain words for the reader. */
+class UpdateCheckException(message: String) : Exception(message)
+
+const val UPDATE_RATE_LIMITED_MESSAGE =
+    "Could not check for updates. GitHub is limiting checks " +
+        "from this connection right now. Wait a while, or try Wi-Fi."
+const val UPDATE_NO_CONNECTION_MESSAGE =
+    "Could not check for updates. No connection to GitHub. " +
+        "Check your connection and try again."
+const val UPDATE_TIMEOUT_MESSAGE =
+    "Could not check for updates. GitHub took too long to answer. " +
+        "Try again in a moment."
+const val UPDATE_SERVER_MESSAGE =
+    "Could not check for updates. GitHub had a problem. " +
+        "Try again later."
+
+/** Plain reason for an HTTP status from GitHub, or null when fine. */
+fun updateHttpErrorMessage(code: Int, rateRemaining: String?): String? = when {
+    code in 200..299 -> null
+    // Unauthenticated API checks share 60/hour per public address.
+    // Mobile carriers put many people behind one address, so this
+    // is the common failure on phone data.
+    code == 429 || (code == 403 && rateRemaining == "0") ->
+        UPDATE_RATE_LIMITED_MESSAGE
+    code == 403 -> UPDATE_RATE_LIMITED_MESSAGE
+    code >= 500 -> UPDATE_SERVER_MESSAGE
+    else -> UPDATE_SERVER_MESSAGE
+}
+
+/** Plain reason for a network failure while checking. */
+fun updateNetworkErrorMessage(e: Throwable): String = when (e) {
+    is UnknownHostException -> UPDATE_NO_CONNECTION_MESSAGE
+    is SocketTimeoutException -> UPDATE_TIMEOUT_MESSAGE
+    else -> UPDATE_NO_CONNECTION_MESSAGE
+}
+
+data class AtomRelease(val version: String, val notes: String, val sha256: String?)
+
+/**
+ * First entry of the releases Atom feed. The feed lives on
+ * github.com, not the API host, so it has no 60/hour API limit.
+ * Notes arrive as escaped HTML; tags come off, entities decode.
+ */
+fun parseReleasesAtom(xml: String): AtomRelease? {
+    val entry = Regex("""(?s)<entry>(.*?)</entry>""").find(xml)?.groupValues?.get(1)
+        ?: return null
+    val tag = Regex("""releases/tag/v?([0-9][0-9A-Za-z.\-]*)""")
+        .find(entry)?.groupValues?.get(1) ?: return null
+    val content = Regex("""(?s)<content[^>]*>(.*?)</content>""")
+        .find(entry)?.groupValues?.get(1).orEmpty()
+    // Content is HTML escaped inside XML, so decode the angle
+    // brackets first, then strip tags. & is escaped twice.
+    val text = content
+        .replace("&lt;", "<").replace("&gt;", ">")
+        .replace(Regex("""(?i)<br\s*/?>"""), "\n")
+        .replace(Regex("""(?i)</(p|li|h[1-6])>"""), "\n")
+        .replace(Regex("""(?i)<li[^>]*>"""), "• ")
+        .replace(Regex("""<[^>]+>"""), "")
+        .replace("&quot;", "\"").replace("&#39;", "'")
+        .replace("&amp;", "&").replace("&amp;", "&")
+    return AtomRelease(tag, plainReleaseNotes(text), parseReleaseNotesSha256(text))
+}
+
+/** Download address for a release file, by the fixed naming rule. */
+fun releaseApkUrl(repo: String, version: String): String =
+    "https://github.com/$repo/releases/download/v$version/" +
+        "zayi-reader-$version.apk"
+
 data class UpdateInfo(
     val version: String,
     val changelog: String,
@@ -151,31 +224,94 @@ class UpdateChecker(private val context: Context) {
         .connectTimeout(15, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
-    /** Returns update info, or null when current. Throws on network failure. */
+    /**
+     * Returns update info, or null when current.
+     *
+     * First the GitHub API, with one retry on a passing failure.
+     * The API allows 60 unauthenticated checks an hour per public
+     * address, and phone carriers share one address across many
+     * people, so a 403 there is common on mobile data. When the
+     * API path fails for any reason, the releases Atom feed on
+     * github.com answers instead: same version, notes, and hash,
+     * no API limit. Only when both fail does the reader see a
+     * plain reason, taken from the first failure.
+     */
     suspend fun check(repo: String): UpdateInfo? = withContext(Dispatchers.IO) {
         val clean = repo.trim().trim('/')
         require(clean.count { it == '/' } == 1) {
             "Could not check for updates. Try again later."
         }
-        val request = Request.Builder()
-            .url("https://api.github.com/repos/$clean/releases/latest")
-            .header("Accept", "application/vnd.github+json")
+        var firstFailure: UpdateCheckException? = null
+        repeat(2) { attempt ->
+            try {
+                return@withContext checkViaApi(clean)
+            } catch (e: UpdateCheckException) {
+                if (firstFailure == null) firstFailure = e
+                // Rate limit will not clear in a second; go to feed.
+                if (e.message == UPDATE_RATE_LIMITED_MESSAGE) {
+                    return@withContext checkViaAtom(clean, e)
+                }
+                if (attempt == 0) delay(1200)
+            }
+        }
+        checkViaAtom(clean, firstFailure)
+    }
+
+    private fun get(url: String, accept: String): String {
+        val request = Request.Builder().url(url)
+            .header("Accept", accept)
             .header("User-Agent", "ZayiReader/${BuildConfig.VERSION_NAME}")
             .build()
-        http.newCall(request).execute().use { resp ->
-            check(resp.isSuccessful) {
-                "Could not check for updates. Try again later."
+        try {
+            http.newCall(request).execute().use { resp ->
+                updateHttpErrorMessage(
+                    resp.code, resp.header("X-RateLimit-Remaining"),
+                )?.let { throw UpdateCheckException(it) }
+                return resp.body?.string().orEmpty()
             }
-            val release = json.decodeFromString<GithubRelease>(resp.body?.string().orEmpty())
-            val latest = release.tag_name.trim().removePrefix("v")
-            if (!isNewer(latest, BuildConfig.VERSION_NAME)) return@withContext null
-            val apk = release.assets.firstOrNull { it.name.endsWith(".apk", true) }
-                ?: error("Could not check for updates. Try again later.")
-            val sha = preferredUpdateSha256(apk.digest, release.body)
-            UpdateInfo(latest, plainReleaseNotes(release.body),
-                apk.browser_download_url,
-                apk.size, sha)
+        } catch (e: IOException) {
+            throw UpdateCheckException(updateNetworkErrorMessage(e))
         }
+    }
+
+    private fun checkViaApi(clean: String): UpdateInfo? {
+        val body = get(
+            "https://api.github.com/repos/$clean/releases/latest",
+            "application/vnd.github+json",
+        )
+        val release = try {
+            json.decodeFromString<GithubRelease>(body)
+        } catch (e: Exception) {
+            throw UpdateCheckException(UPDATE_SERVER_MESSAGE)
+        }
+        val latest = release.tag_name.trim().removePrefix("v")
+        if (latest.isBlank()) throw UpdateCheckException(UPDATE_SERVER_MESSAGE)
+        if (!isNewer(latest, BuildConfig.VERSION_NAME)) return null
+        val apk = release.assets.firstOrNull { it.name.endsWith(".apk", true) }
+            ?: throw UpdateCheckException(UPDATE_SERVER_MESSAGE)
+        val sha = preferredUpdateSha256(apk.digest, release.body)
+        return UpdateInfo(latest, plainReleaseNotes(release.body),
+            apk.browser_download_url, apk.size, sha)
+    }
+
+    private fun checkViaAtom(
+        clean: String,
+        firstFailure: UpdateCheckException?,
+    ): UpdateInfo? {
+        val xml = try {
+            get("https://github.com/$clean/releases.atom",
+                "application/atom+xml")
+        } catch (e: UpdateCheckException) {
+            throw firstFailure ?: e
+        }
+        val release = parseReleasesAtom(xml)
+            ?: throw (firstFailure
+                ?: UpdateCheckException(UPDATE_SERVER_MESSAGE))
+        if (!isNewer(release.version, BuildConfig.VERSION_NAME)) return null
+        // Size is unknown from the feed; the download still checks
+        // the hash from the notes before install.
+        return UpdateInfo(release.version, release.notes,
+            releaseApkUrl(clean, release.version), 0L, release.sha256)
     }
 
     /** Numeric dotted compare: 0.10.0 is newer than 0.9.9. */

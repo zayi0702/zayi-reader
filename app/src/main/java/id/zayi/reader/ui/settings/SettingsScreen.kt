@@ -56,6 +56,7 @@ import id.zayi.reader.data.cleanServerInput
 import id.zayi.reader.data.sync.SyncScheduler
 import id.zayi.reader.data.sync.UPDATE_DOWNLOAD_FAILED_MESSAGE
 import id.zayi.reader.data.sync.UPDATE_INSTALL_FAILED_MESSAGE
+import id.zayi.reader.data.sync.UpdateCheckException
 import id.zayi.reader.data.sync.UpdateInfo
 import id.zayi.reader.data.sync.updateBadgeVersion
 import id.zayi.reader.ui.AppTheme
@@ -524,8 +525,11 @@ fun SettingsScreen(
                     if (found == null) updateNotice = "This is the latest version."
                     else update = found
                 } catch (e: Exception) {
-                    updateNotice = "Could not check for updates. " +
-                        "Check your connection and try again."
+                    // Plain reason from the checker: rate limit,
+                    // no connection, timeout, or GitHub problem.
+                    updateNotice = (e as? UpdateCheckException)?.message
+                        ?: ("Could not check for updates. " +
+                            "Check your connection and try again.")
                 } finally { updateCheckBusy = false }
             }
         }

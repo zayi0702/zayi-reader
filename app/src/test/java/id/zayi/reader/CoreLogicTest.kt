@@ -38,6 +38,12 @@ import id.zayi.reader.data.sync.parseReleaseNotesSha256
 import id.zayi.reader.data.sync.preferredUpdateSha256
 import id.zayi.reader.data.sync.updateBadgeVersion
 import id.zayi.reader.data.sync.updateCheckDue
+import id.zayi.reader.data.sync.parseReleasesAtom
+import id.zayi.reader.data.sync.releaseApkUrl
+import id.zayi.reader.data.sync.updateHttpErrorMessage
+import id.zayi.reader.data.sync.updateNetworkErrorMessage
+import id.zayi.reader.data.sync.UPDATE_RATE_LIMITED_MESSAGE
+import id.zayi.reader.data.sync.UPDATE_TIMEOUT_MESSAGE
 import id.zayi.reader.data.findGlossaryInText
 import id.zayi.reader.data.glossaryKindLabel
 import id.zayi.reader.data.matchGlossary
@@ -533,6 +539,36 @@ class CoreLogicTest {
         assertTrue(notes.contains("• See the notes."))
         assertEquals("", plainReleaseNotes(null))
         assertEquals("", plainReleaseNotes("SHA-256: $hex"))
+    }
+
+    @Test
+    fun updateCheckFallsBackToAtomFeedShape() {
+        val hex = "c".repeat(64)
+        val xml = "<feed><entry>" +
+            "<link href=\"https://github.com/zayi0702/zayi-reader/releases/tag/v9.9.9\"/>" +
+            "<content type=\"html\">&lt;p&gt;Plain &amp;amp; simple.&lt;/p&gt;" +
+            "&lt;ul&gt;&lt;li&gt;One fix.&lt;/li&gt;&lt;/ul&gt;" +
+            "&lt;p&gt;SHA-256: $hex&lt;/p&gt;</content>" +
+            "</entry></feed>"
+        val rel = parseReleasesAtom(xml)
+        assertEquals("9.9.9", rel?.version)
+        assertEquals(hex, rel?.sha256)
+        assertTrue(rel!!.notes.contains("Plain & simple."))
+        assertTrue(rel.notes.contains("• One fix."))
+        assertFalse(rel.notes.contains(hex))
+        assertNull(parseReleasesAtom("<feed></feed>"))
+        assertEquals(
+            "https://github.com/zayi0702/zayi-reader/releases/" +
+                "download/v9.9.9/zayi-reader-9.9.9.apk",
+            releaseApkUrl("zayi0702/zayi-reader", "9.9.9"))
+        // Rate limit and timeout get their own plain words.
+        assertEquals(UPDATE_RATE_LIMITED_MESSAGE,
+            updateHttpErrorMessage(403, "0"))
+        assertEquals(UPDATE_RATE_LIMITED_MESSAGE,
+            updateHttpErrorMessage(429, null))
+        assertNull(updateHttpErrorMessage(200, "59"))
+        assertEquals(UPDATE_TIMEOUT_MESSAGE,
+            updateNetworkErrorMessage(java.net.SocketTimeoutException()))
     }
 
     @Test

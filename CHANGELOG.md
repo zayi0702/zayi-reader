@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.13.13 — 2026-12-07
+
+Checking for updates works on phone data too.
+
+- GitHub limits update checks from one connection.
+  Phone carriers share one connection across many
+  people, so the check could fail with no clear reason.
+- The app now tries a second way that has no such
+  limit, and tries again once on a passing failure.
+- If a check still fails, it says why in plain
+  words: limit, no connection, too slow, or a
+  GitHub problem.
+
 ## 1.13.12 — 2026-12-07
 
 Recap is fixed. Choices stay in Settings.
