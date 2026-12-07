@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.11.0 — 2026-12-07
+
+Quotes go to Bookmarks.
+
+- Tap a paragraph in Quotes and notes, then Save to Bookmarks.
+  The quote, your note, the book, and the chapter go to
+  Bookmarks with the sign-in already on this device. No second
+  login.
+- Saved quotes gain Send to Bookmarks, so an old quote can go
+  there too.
+- The same quote sent twice stays one copy. The app says
+  "Already in Bookmarks" instead of making a second one.
+- No connection means a plain message and no save. Save the
+  quote here first if you want to keep it and send it later.
+
 ## 1.10.0 — 2026-12-07
 
 Names and words from your book.

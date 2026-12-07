@@ -322,3 +322,39 @@ data class GlossaryDto(
     @Serializable(with = FlexibleLong::class) val upToChapter: Long = 0,
     val entries: List<GlossaryEntryDto> = emptyList(),
 )
+
+/**
+ * Quote capture to Bookmarks (library-server 0.13.0, 2026-12-07).
+ * POST /api/bookmarks/quote with the device bearer token.
+ * No field has a default: the JSON writer omits default values,
+ * and every field here must reach the server, tags included.
+ * Empty author or note sends as an empty string, never null.
+ */
+@Serializable
+data class QuoteToBookmarksRequestDto(
+    @Serializable(with = FlexibleLong::class) val bookId: Long,
+    val bookTitle: String,
+    val author: String,
+    /** Plain chapter label, for example "Chapter 12" or its title. */
+    val chapter: String,
+    /** Stable place in the book. See [quoteLocator]. */
+    val locator: String,
+    val quote: String,
+    val note: String,
+    val tags: List<String>,
+)
+
+/**
+ * 201 for a new quote, 200 with duplicate=true when the same
+ * quote is already in Bookmarks. The id may arrive as a number
+ * or as text; the app never shows it, so text is enough.
+ */
+@Serializable
+data class QuoteToBookmarksReplyDto(
+    val duplicate: Boolean = false,
+    @Serializable(with = FlexibleString::class) val id: String? = null,
+)
+
+/** Stable place for one paragraph: chapter index + paragraph index. */
+fun quoteLocator(chapterIndex: Long, paragraphIndex: Int): String =
+    "chapter:$chapterIndex:paragraph:$paragraphIndex"

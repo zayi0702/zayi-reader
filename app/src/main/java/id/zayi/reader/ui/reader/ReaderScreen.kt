@@ -16,6 +16,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -24,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -46,6 +49,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -104,7 +108,10 @@ import id.zayi.reader.data.formatRemaining
 import id.zayi.reader.data.findGlossaryInText
 import id.zayi.reader.data.glossaryKindLabel
 import id.zayi.reader.data.matchGlossary
+import id.zayi.reader.data.api.ApiException
 import id.zayi.reader.data.api.GlossaryEntryDto
+import id.zayi.reader.data.api.QuoteToBookmarksRequestDto
+import id.zayi.reader.data.api.quoteLocator
 import id.zayi.reader.reader.OpenedBook
 import id.zayi.reader.reader.TtsController
 import id.zayi.reader.reader.ReaderPosition
@@ -1367,6 +1374,7 @@ fun ReaderScreen(
                 chapterTitle = position?.chapterTitle
                     ?: position?.let { formatChapterLabel(it.chapterIndex) }
                     ?: "",
+                chapterIndex = position?.chapterIndex ?: 0,
                 annotations = annotations,
                 paragraphs = paragraphs,
                 glossary = glossaryEntries.filter {
@@ -1374,7 +1382,7 @@ fun ReaderScreen(
                 },
                 textColor = colors.text, mutedColor = colors.muted,
                 accentColor = colors.accent, panelColor = colors.panel,
-                onSaveQuote = { text, colour, note ->
+                onSaveQuote = { text, colour, note, locator ->
                     scope.launch {
                         app.repository.addAnnotation(
                             AnnotationEntity(
@@ -1382,11 +1390,54 @@ fun ReaderScreen(
                                 chapterIndex = position?.chapterIndex ?: 0,
                                 chapterTitle = position?.chapterTitle,
                                 text = text, note = note, colour = colour,
-                                locatorJson = position?.locatorJson,
+                                // The paragraph place, so a later
+                                // send to Bookmarks uses the same
+                                // place and cannot make a copy.
+                                locatorJson = locator,
                                 createdAtMs = System.currentTimeMillis(),
                             ))
                         annotations = app.repository.annotations(bookId)
                         hudText = "Quote saved"
+                    }
+                },
+                onSendToBookmarks = { quote, note, chapter, locator ->
+                    // Plain words only. The server text never shows.
+                    try {
+                        val cached = runCatching {
+                            app.repository.cachedCard(bookId)
+                        }.getOrNull()
+                        val detail = if (cached?.author.isNullOrBlank()) {
+                            runCatching { app.api.bookDetail(bookId) }
+                                .getOrNull()
+                        } else null
+                        val reply = app.api.sendQuoteToBookmarks(
+                            QuoteToBookmarksRequestDto(
+                                bookId = bookId,
+                                bookTitle = book?.title
+                                    ?: cached?.title
+                                    ?: detail?.title ?: "",
+                                author = cached?.author
+                                    ?: detail?.author ?: "",
+                                chapter = chapter,
+                                locator = locator,
+                                quote = quote,
+                                note = note?.trim() ?: "",
+                                tags = listOf("quote"),
+                            ))
+                        if (reply.duplicate) "Already in Bookmarks"
+                        else "Saved to Bookmarks"
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: ApiException) {
+                        if (e.code == 401 || e.code == 403) {
+                            "Sign in again to save quotes."
+                        } else {
+                            "Could not save. Check your connection " +
+                                "and try again."
+                        }
+                    } catch (e: Exception) {
+                        "Could not save. Check your connection " +
+                            "and try again."
                     }
                 },
                 onDelete = { id ->
@@ -1412,28 +1463,54 @@ fun ReaderScreen(
 /**
  * Quotes and notes for this book. Save a paragraph as a quote with
  * a colour and a note, look a word up, or jump back to a saved
- * place. Share sends the quote to any app, Bookmarks included.
+ * place. Save to Bookmarks sends the quote to Bookmarks with the
+ * sign-in already on this device. Share sends it to any app.
+ * [onSendToBookmarks] returns the plain words to show.
  */
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun NotesSheet(
     bookTitle: String,
     chapterTitle: String,
+    chapterIndex: Long,
     annotations: List<AnnotationEntity>,
     paragraphs: List<String>,
     glossary: List<GlossaryEntryDto> = emptyList(),
     textColor: Color, mutedColor: Color, accentColor: Color,
     panelColor: Color,
-    onSaveQuote: (String, String, String?) -> Unit,
+    onSaveQuote: (String, String, String?, String) -> Unit,
+    onSendToBookmarks: suspend (String, String?, String, String) -> String,
     onDelete: (Long) -> Unit,
     onJump: (Long) -> Unit,
 ) {
     val context = LocalContext.current
-    var selected by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    var selectedIndex by remember { mutableStateOf<Int?>(null) }
     var colour by remember { mutableStateOf("copper") }
     var note by remember { mutableStateOf("") }
     var word by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
+    // One send at a time. The key names the button that sent, so
+    // the answer shows under that button and no other.
+    var sendingKey by remember { mutableStateOf<String?>(null) }
+    var sendMessage by remember { mutableStateOf<String?>(null) }
+    var sendMessageKey by remember { mutableStateOf<String?>(null) }
+
+    fun sendToBookmarks(
+        key: String, quote: String, noteText: String?,
+        chapter: String, locator: String,
+    ) {
+        if (sendingKey != null || quote.isBlank()) return
+        sendingKey = key
+        sendMessage = null
+        sendMessageKey = null
+        scope.launch {
+            val message = onSendToBookmarks(quote, noteText, chapter, locator)
+            sendingKey = null
+            sendMessage = message
+            sendMessageKey = key
+        }
+    }
 
     fun share(text: String) {
         val send = android.content.Intent(
@@ -1461,7 +1538,8 @@ private fun NotesSheet(
             color = textColor)
         Spacer(Modifier.height(8.dp))
         Text(
-            "Tap a paragraph from this chapter to save it as a quote. " +
+            "Tap a paragraph from this chapter to save it as a quote, " +
+                "here or in Bookmarks. " +
                 "Long press a paragraph to pick a word.",
             style = MaterialTheme.typography.bodyMedium, color = mutedColor,
         )
@@ -1513,7 +1591,7 @@ private fun NotesSheet(
                     ).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall, color = mutedColor,
                 )
-                Row {
+                FlowRow {
                     TextButton(onClick = { onJump(item.chapterIndex) },
                         modifier = Modifier.heightIn(min = 48.dp)) {
                         Text("Go there", color = accentColor)
@@ -1523,10 +1601,59 @@ private fun NotesSheet(
                             modifier = Modifier.heightIn(min = 48.dp)) {
                             Text("Share", color = accentColor)
                         }
+                        val key = "saved:${item.id}"
+                        TextButton(
+                            onClick = {
+                                // Quotes saved in this app keep
+                                // their paragraph place. Older ones
+                                // use this chapter when it matches,
+                                // else a place tied to this quote,
+                                // so a repeat send stays one copy.
+                                val stored = item.locatorJson
+                                    ?.takeIf { it.startsWith("chapter:") }
+                                val found = if (
+                                    item.chapterIndex == chapterIndex
+                                ) paragraphs.indexOf(item.text) else -1
+                                val locator = stored ?: if (found >= 0) {
+                                    quoteLocator(item.chapterIndex, found)
+                                } else {
+                                    "chapter:${item.chapterIndex}" +
+                                        ":saved:${item.id}"
+                                }
+                                sendToBookmarks(
+                                    key, item.text, item.note,
+                                    item.chapterTitle
+                                        ?: formatChapterLabel(
+                                            item.chapterIndex),
+                                    locator)
+                            },
+                            enabled = sendingKey == null,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            if (sendingKey == key) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    color = accentColor,
+                                    strokeWidth = 2.dp,
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text("Saving...", color = accentColor)
+                            } else {
+                                Text("Send to Bookmarks",
+                                    color = accentColor)
+                            }
+                        }
                     }
                     TextButton(onClick = { onDelete(item.id) },
                         modifier = Modifier.heightIn(min = 48.dp)) {
                         Text("Delete", color = accentColor)
+                    }
+                }
+                if (sendMessageKey == "saved:${item.id}") {
+                    sendMessage?.let {
+                        Text(it,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = textColor)
                     }
                 }
             }
@@ -1618,8 +1745,8 @@ private fun NotesSheet(
             Text("Chapter text is still loading.",
                 style = MaterialTheme.typography.bodyMedium, color = mutedColor)
         }
-        paragraphs.forEach { paragraph ->
-            val isSelected = selected == paragraph
+        paragraphs.forEachIndexed { index, paragraph ->
+            val isSelected = selectedIndex == index
             Column(
                 Modifier.fillMaxWidth()
                     .then(
@@ -1627,7 +1754,7 @@ private fun NotesSheet(
                             2.dp, accentColor, RoundedCornerShape(12.dp))
                         else Modifier)
                     .combinedClickable(
-                        onClick = { selected = paragraph },
+                        onClick = { selectedIndex = index },
                         onLongClick = {
                             // A known name or phrase from this
                             // paragraph first; else the first long
@@ -1664,20 +1791,55 @@ private fun NotesSheet(
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                 )
                 Spacer(Modifier.height(8.dp))
-                Row {
+                FlowRow {
                     Button(
                         onClick = {
                             onSaveQuote(paragraph, colour,
-                                note.takeIf { it.isNotBlank() })
-                            selected = null; note = ""
+                                note.takeIf { it.isNotBlank() },
+                                quoteLocator(chapterIndex, index))
+                            selectedIndex = null; note = ""
                         },
                         modifier = Modifier.heightIn(min = 48.dp),
                     ) { Text("Save quote") }
+                    Spacer(Modifier.width(8.dp))
+                    val key = "selected:$index"
+                    Button(
+                        onClick = {
+                            sendToBookmarks(
+                                key, paragraph,
+                                note.takeIf { it.isNotBlank() },
+                                chapterTitle.ifBlank {
+                                    formatChapterLabel(chapterIndex)
+                                },
+                                quoteLocator(chapterIndex, index))
+                        },
+                        enabled = sendingKey == null,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        if (sendingKey == key) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("Saving...")
+                        } else {
+                            Text("Save to Bookmarks")
+                        }
+                    }
                     Spacer(Modifier.width(8.dp))
                     TextButton(
                         onClick = { share(paragraph) },
                         modifier = Modifier.heightIn(min = 48.dp),
                     ) { Text("Share", color = accentColor) }
+                }
+                if (sendMessageKey == "selected:$index") {
+                    sendMessage?.let {
+                        Spacer(Modifier.height(4.dp))
+                        Text(it,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = textColor)
+                    }
                 }
             }
             Spacer(Modifier.height(4.dp))

@@ -79,6 +79,20 @@ class ApiClient(private val secrets: SecretStore) {
         }
     }
 
+    private suspend inline fun <reified T, reified R> post(
+        path: String, payload: T,
+    ): R = withContext(Dispatchers.IO) {
+        val body = json.encodeToString(payload)
+            .toRequestBody("application/json; charset=utf-8".toMediaType())
+        http.newCall(request(path).post(body).build()).execute().use { resp ->
+            val text = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) {
+                throw ApiException(resp.code, errorText(resp.code, text))
+            }
+            json.decodeFromString<R>(text)
+        }
+    }
+
     private suspend inline fun <reified T> put(path: String, payload: T) {
         withContext(Dispatchers.IO) {
             val body = json.encodeToString(payload)
@@ -190,6 +204,17 @@ class ApiClient(private val secrets: SecretStore) {
      */
     suspend fun glossary(bookId: Long, upToChapter: Long): GlossaryDto =
         get("/api/books/$bookId/glossary?up_to_chapter=$upToChapter")
+
+    /**
+     * Save one quote to Bookmarks. The device token proves the
+     * sign-in; no second login. A repeat of the same quote comes
+     * back with duplicate=true instead of a second copy.
+     * Failures throw [ApiException] with the server code, so the
+     * caller can tell a sign-in problem (401) from the rest.
+     */
+    suspend fun sendQuoteToBookmarks(
+        request: QuoteToBookmarksRequestDto,
+    ): QuoteToBookmarksReplyDto = post("/api/bookmarks/quote", request)
 
     suspend fun allProgress(): List<ProgressDto> =
         get<ProgressListDto>("/api/progress").progress

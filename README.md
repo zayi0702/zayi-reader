@@ -61,6 +61,8 @@ novels. Main job: resume reading fast, then find the next book.
   Author shelf and numbered series map.
 - Bookmarks and quotes (1.6.0): save a paragraph with a colour and
   note, search, share, jump back. Dictionary and translate look-up.
+  Save to Bookmarks (1.11.0) sends a quote to Bookmarks with the
+  sign-in already on the device. A repeat stays one copy.
 - Read-aloud (1.7.0): device voice, chapter auto-advance, speed,
   pitch, sleep timer. Offline, no account.
 - Recap and arcs (1.8.0): end of last chapter, spoiler-safe name

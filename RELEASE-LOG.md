@@ -98,6 +98,46 @@ Server glossary tap-a-word and updater digest check.
   checked by ship.py at ship time.
 - Device proof: pending. Realme unreachable on 2026-12-07.
 
+## 1.11.0 — 2026-12-07
+
+Quote capture direct to Bookmarks.
+
+- Selected paragraph in Quotes and notes gains Save to
+  Bookmarks, next to Save quote and Share. Saved quote rows
+  gain Send to Bookmarks. Both post to
+  /api/bookmarks/quote on the books server (library-server
+  0.13.0, route proven end to end before this release) with
+  the existing device bearer token. Body: book_id, book_title,
+  author (cached card, else book detail, else empty), chapter
+  label, locator, quote, note (the note field, or the saved
+  note), tags ["quote"]. No new settings, no technical words.
+- Plain states: Saving... with a spinner and the button off,
+  "Saved to Bookmarks", "Already in Bookmarks" on a repeat,
+  "Sign in again to save quotes." on 401/403, and "Could not
+  save. Check your connection and try again." for the rest.
+  Server text never shows.
+- Locator is chapter index + paragraph index. Selection is by
+  paragraph index now, not by text, so a repeated paragraph
+  still picks the right one. A locally saved quote keeps that
+  place, so a later send from its row uses the same place.
+  Older saved quotes use the paragraph place when the chapter
+  on screen matches, else a place tied to that quote, so a
+  repeat send stays one copy.
+- Offline: failure message only. No send queue this release;
+  save the quote in the app and send it later from its row.
+  Deferred on purpose, noted here.
+- Tests: 21 pass, 0 failures (1 new: quote wire shape, every
+  field present, repeat reply). Build on the PC: EXIT=0,
+  BUILD SUCCESSFUL in 42 s, versionCode 15, versionName 1.11.0
+  in the APK record. APK 19,237,583 bytes (same byte count as
+  1.10.0 by chance; the hash differs), SHA-256
+  5e37554949fec603a3e93579e9312fe74f6dd6d29e05e45e0b33a3ecad7850eb
+  (1.10.0 was 7581f043...). Secret scan and GitHub digest are
+  checked by ship.py at ship time.
+- Device proof: pending. Realme connection refused on
+  2026-12-07 (one try from d330). The send button, the repeat
+  message, and the offline message still need a phone check.
+
 ## Backlog disposition (2026-12-07, after 1.9.0)
 
 Done: audit ranked 1-9 (Continue one-tap, text preview, chapter
@@ -114,8 +154,8 @@ recap, name glossary, catch-up, daily digest (already live).
 Deferred with reasons:
 - Tap-a-word server glossary: done in 1.10.0 once the
   content-index contract landed (see above).
-- Quote send direct to Bookmarks site: that site needs its own
-  login. Share sheet sends quotes anywhere, Bookmarks included.
+- Quote send direct to Bookmarks site: done in 1.11.0 once the
+  books server route landed (see above). No second login.
 - Fingerprint lock: Moon+ study said only if Zen wants it.
 - Focused/bionic text: needs Readium text rewriting; ruler
   covers the reading-aid need at lower risk.

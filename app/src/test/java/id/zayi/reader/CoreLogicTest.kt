@@ -21,6 +21,9 @@ import id.zayi.reader.data.glossaryKindLabel
 import id.zayi.reader.data.matchGlossary
 import id.zayi.reader.data.api.GlossaryDto
 import id.zayi.reader.data.api.GlossaryEntryDto
+import id.zayi.reader.data.api.QuoteToBookmarksReplyDto
+import id.zayi.reader.data.api.QuoteToBookmarksRequestDto
+import id.zayi.reader.data.api.quoteLocator
 import id.zayi.reader.ui.common.formatChapterLabel
 import id.zayi.reader.ui.common.formatChapterShort
 import id.zayi.reader.ui.common.formatChapters
@@ -300,6 +303,38 @@ class CoreLogicTest {
         val empty = TestJson.decodeFromString<GlossaryDto>(
             "{\"book_id\":1,\"up_to_chapter\":0,\"entries\":[]}")
         assertTrue(empty.entries.isEmpty())
+    }
+
+    @Test
+    fun quoteToBookmarksWireShapeIsSnakeCaseAndComplete() {
+        val req = QuoteToBookmarksRequestDto(
+            bookId = 7, bookTitle = "Fake Novel", author = "Fake Author",
+            chapter = "Chapter 12", locator = quoteLocator(11, 4),
+            quote = "A fake line.", note = "", tags = listOf("quote"),
+        )
+        val wire = TestJson.encodeToString(req)
+        // Every field must reach the server. The JSON writer omits
+        // default values, so no field here may carry a default.
+        assertTrue(wire.contains("\"book_id\":7"))
+        assertTrue(wire.contains("\"book_title\":\"Fake Novel\""))
+        assertTrue(wire.contains("\"author\":\"Fake Author\""))
+        assertTrue(wire.contains("\"chapter\":\"Chapter 12\""))
+        assertTrue(wire.contains(
+            "\"locator\":\"chapter:11:paragraph:4\""))
+        assertTrue(wire.contains("\"quote\":\"A fake line.\""))
+        assertTrue(wire.contains("\"note\":\"\""))
+        assertTrue(wire.contains("\"tags\":[\"quote\"]"))
+        assertEquals("chapter:0:paragraph:0", quoteLocator(0, 0))
+        // New quote and repeat quote replies. The id may be a
+        // number or text; the app never shows it.
+        val fresh = TestJson.decodeFromString<QuoteToBookmarksReplyDto>(
+            "{\"duplicate\":false,\"id\":42}")
+        assertFalse(fresh.duplicate)
+        assertEquals("42", fresh.id)
+        val repeat = TestJson.decodeFromString<QuoteToBookmarksReplyDto>(
+            "{\"duplicate\":true,\"id\":\"42\"}")
+        assertTrue(repeat.duplicate)
+        assertEquals("42", repeat.id)
     }
 
     @Test
