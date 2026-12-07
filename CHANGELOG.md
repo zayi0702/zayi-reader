@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.6.0 — 2026-12-07
+
+Bookmarks, quotes, and word look-up.
+
+- Bookmark button in the reader bars saves your place.
+- Quotes and notes sheet: tap a paragraph from this chapter to
+  save it as a quote, with a colour and an optional note. Saved
+  quotes can be searched, shared to any app, jumped back to, or
+  deleted.
+- Look up a word: dictionary and translate open in your browser.
+  Long press a paragraph to start with a word from it.
+- Quotes live on this device for now. A book glossary joins the
+  same sheet when the server offers it.
+
 ## 1.5.0 — 2026-12-07
 
 Reader controls.

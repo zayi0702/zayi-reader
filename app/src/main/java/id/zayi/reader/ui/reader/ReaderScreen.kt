@@ -10,7 +10,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +34,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.FormatQuote
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -91,6 +95,7 @@ import id.zayi.reader.data.PageBackground
 import id.zayi.reader.data.PageColumns
 import id.zayi.reader.data.ReaderSettings
 import id.zayi.reader.data.TapAction
+import id.zayi.reader.data.db.AnnotationEntity
 import id.zayi.reader.data.warmActive
 import id.zayi.reader.data.formatRemaining
 import id.zayi.reader.reader.OpenedBook
@@ -150,6 +155,11 @@ fun ReaderScreen(
     var downloadProgress by remember { mutableFloatStateOf(0f) }
     var chrome by remember { mutableStateOf(true) }
     var showTextSheet by remember { mutableStateOf(false) }
+    var showNotesSheet by remember { mutableStateOf(false) }
+    var annotations by remember(bookId) {
+        mutableStateOf<List<AnnotationEntity>>(emptyList())
+    }
+    var paragraphs by remember(bookId) { mutableStateOf<List<String>>(emptyList()) }
     var position by remember(bookId) { mutableStateOf<ReaderPosition?>(null) }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
     var pageTurns by remember { mutableIntStateOf(0) }
@@ -173,6 +183,12 @@ fun ReaderScreen(
         (readerSettings.fontScale * 16 * readerSettings.lineHeight * 1.15).dp + 9.dp
     } else 0.dp
 
+    LaunchedEffect(hudText) {
+        if (hudText != null) {
+            kotlinx.coroutines.delay(2000)
+            hudText = null
+        }
+    }
     var nowHour by remember {
         mutableIntStateOf(java.util.Calendar.getInstance()
             .get(java.util.Calendar.HOUR_OF_DAY))
@@ -774,6 +790,44 @@ fun ReaderScreen(
                         Icon(Icons.AutoMirrored.Filled.List,
                             contentDescription = "Chapter list", tint = colors.text)
                     }
+                    IconButton(onClick = {
+                        val pos = position
+                        scope.launch {
+                            app.repository.addAnnotation(
+                                AnnotationEntity(
+                                    bookId = bookId,
+                                    chapterIndex = pos?.chapterIndex ?: 0,
+                                    chapterTitle = pos?.chapterTitle,
+                                    text = "Bookmark",
+                                    note = null, colour = "copper",
+                                    locatorJson = pos?.locatorJson,
+                                    createdAtMs = System.currentTimeMillis(),
+                                ))
+                            hudText = "Bookmark saved"
+                        }
+                    }) {
+                        Icon(Icons.Filled.BookmarkBorder,
+                            contentDescription = "Bookmark this place",
+                            tint = colors.text)
+                    }
+                    IconButton(onClick = {
+                        showNotesSheet = true
+                        scope.launch {
+                            annotations = app.repository.annotations(bookId)
+                            val opened = book
+                            val chapter = position?.chapterIndex ?: 0
+                            if (opened != null) {
+                                paragraphs = withContext(Dispatchers.IO) {
+                                    ReadiumGateway.chapterParagraphs(
+                                        opened, chapter)
+                                }
+                            }
+                        }
+                    }) {
+                        Icon(Icons.Filled.FormatQuote,
+                            contentDescription = "Quotes and notes",
+                            tint = colors.text)
+                    }
                     IconButton(onClick = { showTextSheet = true }) {
                         Icon(Icons.Filled.TextFields,
                             contentDescription = "Text settings", tint = colors.text)
@@ -897,6 +951,292 @@ fun ReaderScreen(
                 },
             )
         }
+    }
+
+    if (showNotesSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showNotesSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = colors.panel, contentColor = colors.text,
+            scrimColor = if (eink) Color.Transparent
+                else MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f),
+            shape = RoundedCornerShape(
+                topStart = if (eink) 0.dp else 12.dp,
+                topEnd = if (eink) 0.dp else 12.dp),
+        ) {
+            NotesSheet(
+                bookTitle = book?.title ?: "",
+                chapterTitle = position?.chapterTitle
+                    ?: position?.let { formatChapterLabel(it.chapterIndex) }
+                    ?: "",
+                annotations = annotations,
+                paragraphs = paragraphs,
+                textColor = colors.text, mutedColor = colors.muted,
+                accentColor = colors.accent, panelColor = colors.panel,
+                onSaveQuote = { text, colour, note ->
+                    scope.launch {
+                        app.repository.addAnnotation(
+                            AnnotationEntity(
+                                bookId = bookId,
+                                chapterIndex = position?.chapterIndex ?: 0,
+                                chapterTitle = position?.chapterTitle,
+                                text = text, note = note, colour = colour,
+                                locatorJson = position?.locatorJson,
+                                createdAtMs = System.currentTimeMillis(),
+                            ))
+                        annotations = app.repository.annotations(bookId)
+                        hudText = "Quote saved"
+                    }
+                },
+                onDelete = { id ->
+                    scope.launch {
+                        app.repository.deleteAnnotation(id)
+                        annotations = app.repository.annotations(bookId)
+                    }
+                },
+                onJump = { chapter ->
+                    val frag = fragment
+                    val opened = book
+                    if (frag != null && opened != null) {
+                        contextStrip = null
+                        ReadiumGateway.goToChapter(frag, opened, chapter)
+                        showNotesSheet = false
+                    }
+                },
+            )
+        }
+    }
+}
+
+/**
+ * Quotes and notes for this book. Save a paragraph as a quote with
+ * a colour and a note, look a word up, or jump back to a saved
+ * place. Share sends the quote to any app, Bookmarks included.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun NotesSheet(
+    bookTitle: String,
+    chapterTitle: String,
+    annotations: List<AnnotationEntity>,
+    paragraphs: List<String>,
+    textColor: Color, mutedColor: Color, accentColor: Color,
+    panelColor: Color,
+    onSaveQuote: (String, String, String?) -> Unit,
+    onDelete: (Long) -> Unit,
+    onJump: (Long) -> Unit,
+) {
+    val context = LocalContext.current
+    var selected by remember { mutableStateOf<String?>(null) }
+    var colour by remember { mutableStateOf("copper") }
+    var note by remember { mutableStateOf("") }
+    var word by remember { mutableStateOf("") }
+    var query by remember { mutableStateOf("") }
+
+    fun share(text: String) {
+        val send = android.content.Intent(
+            android.content.Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(android.content.Intent.EXTRA_TEXT,
+                "\u201C" + text + "\u201D\n— $bookTitle, $chapterTitle")
+        }
+        context.startActivity(
+            android.content.Intent.createChooser(send, "Share quote"))
+    }
+    fun openUrl(url: String) {
+        runCatching {
+            context.startActivity(android.content.Intent(
+                android.content.Intent.ACTION_VIEW,
+                android.net.Uri.parse(url)))
+        }
+    }
+
+    Column(
+        Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 8.dp),
+    ) {
+        Text("Quotes and notes", style = MaterialTheme.typography.titleLarge,
+            color = textColor)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Tap a paragraph from this chapter to save it as a quote. " +
+                "Long press a paragraph to pick a word.",
+            style = MaterialTheme.typography.bodyMedium, color = mutedColor,
+        )
+        Spacer(Modifier.height(12.dp))
+
+        OutlinedTextField(
+            value = query, onValueChange = { query = it },
+            label = { Text("Search saved quotes") }, singleLine = true,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+        )
+        Spacer(Modifier.height(12.dp))
+
+        val shown = annotations.filter {
+            query.isBlank() ||
+                it.text.contains(query.trim(), ignoreCase = true) ||
+                (it.note?.contains(query.trim(), ignoreCase = true) == true)
+        }
+        if (shown.isEmpty()) {
+            Text(
+                if (annotations.isEmpty()) "No saved quotes or bookmarks yet."
+                else "No saved quotes match that search.",
+                style = MaterialTheme.typography.bodyLarge, color = mutedColor,
+            )
+        }
+        shown.forEach { item ->
+            Column(
+                Modifier.fillMaxWidth()
+                    .border(1.dp, accentColor.copy(alpha = 0.5f),
+                        RoundedCornerShape(12.dp))
+                    .padding(12.dp),
+            ) {
+                Text(
+                    if (item.text == "Bookmark") {
+                        "Bookmark · " + (item.chapterTitle
+                            ?: formatChapterLabel(item.chapterIndex))
+                    } else item.text,
+                    style = MaterialTheme.typography.bodyLarge, color = textColor,
+                )
+                item.note?.takeIf { it.isNotBlank() }?.let {
+                    Spacer(Modifier.height(4.dp))
+                    Text(it, style = MaterialTheme.typography.bodyMedium,
+                        color = mutedColor)
+                }
+                Text(
+                    listOfNotNull(
+                        item.chapterTitle
+                            ?: formatChapterLabel(item.chapterIndex),
+                        item.colour.replaceFirstChar { c -> c.uppercase() },
+                    ).joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall, color = mutedColor,
+                )
+                Row {
+                    TextButton(onClick = { onJump(item.chapterIndex) },
+                        modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text("Go there", color = accentColor)
+                    }
+                    if (item.text != "Bookmark") {
+                        TextButton(onClick = { share(item.text) },
+                            modifier = Modifier.heightIn(min = 48.dp)) {
+                            Text("Share", color = accentColor)
+                        }
+                    }
+                    TextButton(onClick = { onDelete(item.id) },
+                        modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text("Delete", color = accentColor)
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+
+        Spacer(Modifier.height(16.dp))
+        Text("Look up a word", style = MaterialTheme.typography.bodyLarge,
+            color = textColor)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = word, onValueChange = { word = it },
+                label = { Text("Word") }, singleLine = true,
+                modifier = Modifier.weight(1f).heightIn(min = 56.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            TextButton(
+                onClick = {
+                    val w = word.trim()
+                    if (w.isNotEmpty()) {
+                        openUrl("https://en.wiktionary.org/wiki/" +
+                            android.net.Uri.encode(w.lowercase()))
+                    }
+                },
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) { Text("Dictionary", color = accentColor) }
+            TextButton(
+                onClick = {
+                    val w = word.trim()
+                    if (w.isNotEmpty()) {
+                        openUrl("https://translate.google.com/?sl=auto&tl=id&text=" +
+                            android.net.Uri.encode(w))
+                    }
+                },
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) { Text("Translate", color = accentColor) }
+        }
+        Text(
+            "Dictionary and translate open in your browser. " +
+                "A book glossary will join here when the server offers it.",
+            style = MaterialTheme.typography.bodySmall, color = mutedColor,
+        )
+
+        Spacer(Modifier.height(16.dp))
+        Text("This chapter", style = MaterialTheme.typography.bodyLarge,
+            color = textColor)
+        if (paragraphs.isEmpty()) {
+            Text("Chapter text is still loading.",
+                style = MaterialTheme.typography.bodyMedium, color = mutedColor)
+        }
+        paragraphs.forEach { paragraph ->
+            val isSelected = selected == paragraph
+            Column(
+                Modifier.fillMaxWidth()
+                    .then(
+                        if (isSelected) Modifier.border(
+                            2.dp, accentColor, RoundedCornerShape(12.dp))
+                        else Modifier)
+                    .combinedClickable(
+                        onClick = { selected = paragraph },
+                        onLongClick = {
+                            // First long word is a start; the field
+                            // above stays editable.
+                            word = paragraph.split(Regex("[^A-Za-z'-]+"))
+                                .firstOrNull { it.length > 3 } ?: ""
+                        },
+                    )
+                    .padding(12.dp),
+            ) {
+                Text(paragraph, style = MaterialTheme.typography.bodyLarge,
+                    color = textColor)
+            }
+            if (isSelected) {
+                Row {
+                    listOf("copper", "green", "blue", "pink").forEach { name ->
+                        TextButton(
+                            onClick = { colour = name },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text(
+                                if (colour == name) "● $name" else name,
+                                color = if (colour == name) accentColor
+                                else mutedColor,
+                            )
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = note, onValueChange = { note = it },
+                    label = { Text("Note (optional)") },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                )
+                Spacer(Modifier.height(8.dp))
+                Row {
+                    Button(
+                        onClick = {
+                            onSaveQuote(paragraph, colour,
+                                note.takeIf { it.isNotBlank() })
+                            selected = null; note = ""
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text("Save quote") }
+                    Spacer(Modifier.width(8.dp))
+                    TextButton(
+                        onClick = { share(paragraph) },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text("Share", color = accentColor) }
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+        }
+        Spacer(Modifier.height(24.dp))
     }
 }
 

@@ -43,3 +43,11 @@ Remappable tap zones + e-ink large forward zone, page
 backgrounds, two-page tablet columns (Readium ColumnCount),
 reading ruler, auto page turn / auto-scroll, warm filter
 schedule. Tests pass. Device proof pending.
+
+## 1.6.0 — 2026-12-07
+
+Bookmarks, quote capture (paragraph tap, colour, note, search,
+share, jump, delete), dictionary/translate look-up. Local only;
+Bookmarks-site send needs its own login, share sheet covers it.
+Glossary API contract not found in workspace; sheet is ready for
+it. Tests pass. Device proof pending.

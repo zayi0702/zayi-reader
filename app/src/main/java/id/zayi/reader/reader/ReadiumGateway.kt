@@ -365,6 +365,37 @@ object ReadiumGateway {
         }
     }
 
+    /**
+     * Plain paragraphs of one chapter, for quote capture and word
+     * look-up. Readium selection is not used: the chapter text is
+     * already readable, and a paragraph list works on e-ink too.
+     */
+    suspend fun chapterParagraphs(book: OpenedBook, chapterIndex: Long): List<String> {
+        val entry = book.chapters.getOrNull(chapterIndex.toInt()) ?: return emptyList()
+        val href = entry.href.substringBefore('#')
+        val link = book.readingOrder.firstOrNull {
+            it.href.toString().substringBefore('#') == href
+        } ?: return emptyList()
+        val html = runCatching {
+            book.publication.get(link)?.read()?.getOrNull()
+                ?.toString(Charsets.UTF_8)
+        }.getOrNull() ?: return emptyList()
+        return extractParagraphs(html)
+    }
+
+    internal fun extractParagraphs(html: String): List<String> {
+        val body = html
+            .replace(Regex("(?is)<(script|style)[^>]*>.*?</\\1>"), " ")
+        val parts = body.split(Regex("(?i)</p>|</div>|<br\\s*/?>"))
+        return parts.map { part ->
+            part.replace(Regex("<[^>]+>"), " ")
+                .replace("&nbsp;", " ").replace("&amp;", "&")
+                .replace("&lt;", "<").replace("&gt;", ">")
+                .replace("&quot;", "\"").replace("&#39;", "'")
+                .replace(Regex("\\s+"), " ").trim()
+        }.filter { it.length >= 2 }
+    }
+
     internal fun countWords(html: String): Long {
         val text = html
             .replace(Regex("(?is)<(script|style)[^>]*>.*?</\\1>"), " ")

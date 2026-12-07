@@ -176,6 +176,15 @@ class CoreLogicTest {
 
 
     @Test
+    fun paragraphsExtractPlainText() {
+        val html = "<html><body><p>First &amp; foremost.</p>" +
+            "<p>Second <b>bold</b> line.</p><script>bad()</script></body></html>"
+        assertEquals(
+            listOf("First & foremost.", "Second bold line."),
+            ReadiumGateway.extractParagraphs(html))
+    }
+
+    @Test
     fun loginWireShapeIsSnakeCaseAndHidesPassword() {
         val req = LoginRequestDto("fake-id", "fake-pass", "Fake Phone")
         val wire = TestJson.encodeToString(req)
