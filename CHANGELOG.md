@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.13.16 — 2026-12-07
+
+One tap to update, and no download twice.
+
+- When an update is available, the main button in
+  Settings says Download update. One tap downloads
+  and opens the installer.
+- A small Check again button sits beside Changelog.
+- If the update file already downloaded but install
+  did not proceed, the file is kept and checked. The
+  button says Install update. It does not download
+  again. The kept file goes away once installed, or
+  when a newer version appears.
+
 ## 1.13.15 — 2026-12-07
 
 Update downloads resume if the connection drops.

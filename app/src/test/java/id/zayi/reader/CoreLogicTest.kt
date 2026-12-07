@@ -37,6 +37,7 @@ import id.zayi.reader.data.sync.parseGithubAssetDigest
 import id.zayi.reader.data.sync.parseReleaseNotesSha256
 import id.zayi.reader.data.sync.preferredUpdateSha256
 import id.zayi.reader.data.sync.updateBadgeVersion
+import id.zayi.reader.data.sync.updateButtonLabel
 import id.zayi.reader.data.sync.updateCheckDue
 import id.zayi.reader.data.sync.parseReleasesAtom
 import id.zayi.reader.data.sync.releaseApkUrl
@@ -115,6 +116,26 @@ class CoreLogicTest {
         assertNull(updateBadgeVersion("1.13.11", "1.13.11"))
         assertNull(updateBadgeVersion("1.13.10", "1.13.11"))
         assertNull(updateBadgeVersion("", "1.13.11"))
+    }
+
+    @Test
+    fun updateButtonDownloadsWhenUpdateKnown() {
+        assertEquals("Check for updates",
+            updateButtonLabel(null, checking = false, downloading = false))
+        assertEquals("Download update 1.13.15",
+            updateButtonLabel("1.13.15", checking = false, downloading = false))
+        assertEquals("Checking",
+            updateButtonLabel("1.13.15", checking = true, downloading = false))
+        assertEquals("Downloading update",
+            updateButtonLabel("1.13.15", checking = false, downloading = true))
+        // Downloaded but not installed: install, never re-download.
+        assertEquals("Install update 1.13.15",
+            updateButtonLabel("1.13.15", checking = false,
+                downloading = false, downloadedVersion = "1.13.15"))
+        // A newer version supersedes the downloaded copy.
+        assertEquals("Download update 1.13.16",
+            updateButtonLabel("1.13.16", checking = false,
+                downloading = false, downloadedVersion = "1.13.15"))
     }
 
     @Test

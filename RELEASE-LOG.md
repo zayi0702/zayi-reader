@@ -724,3 +724,44 @@ Deferred with reasons:
 Blocker for full proof: Realme wireless debugging is off.
 ADB connect refused on every check on 2026-12-07. Zen turns
 it on, then install, updater, and screenshot audit can run.
+
+## 1.13.13 — 2026-12-07
+
+Update check fallback (Zen screenshot: check failed on
+v1.13.10, phone data). Cause: GitHub API allows 60
+unauthenticated checks/hour per public address; carriers
+share one address. API verified working from VM (200,
+59/60 left). Fix: one retry, then releases Atom feed on
+github.com (no API limit) with notes + SHA from feed and
+constructed asset URL. Plain error reasons: rate limit /
+no connection / timeout / GitHub problem. Tests 50 pass.
+APK 19,343,700 bytes, SHA-256
+757cbe1da73e8d5a1d23fe7126846604f3600a6c1cf374b8bfd35fb8f11ba66b.
+
+## 1.13.14 — 2026-12-07
+
+Own-server update mirror (Zen: must not happen again) +
+Changelog button spacing (10dp clear gap under Check for
+updates). library-server 0.17.0: GET /api/app-update
+(manifest) + /api/app-update/download (APK, cache-bypass
+path), mirror dir /mnt/gudang/work/app-update, publish
+script work/publish-mirror.py wired into ship.py (APK
+hash-verified on d330, manifest swapped last). App checks
+mirror first, GitHub API/Atom after; download mirror
+first, GitHub fallback, size+SHA checked either way.
+Server tests 72 pass, blue/green deploy. APK 19,343,816
+bytes, SHA-256
+3fbb809475c4ffc1f28eb0f239f7c4d45a15e1442c3b38e02a6a797d85eb83e5.
+
+## 1.13.15 — 2026-12-07
+
+Resume update downloads. Proof found public tunnel
+truncates ~14 MB responses: mirror download stopped at
+13,969,080 of 19,343,920 bytes. Server 0.17.1 adds Range
+to /api/app-update/download; app resumes with Range up
+to 6 attempts, restarts if server ignores range.
+GitHub-blocked simulation (mirror only): manifest 200
+v1.13.15, download resumed 200 -> 206 x3, final
+19,343,920 bytes, SHA-256 match
+527bd91d1fd8b82da0decb16543e24c5b94b4e55332206e5a6df72a841ce8adf.
+Device screenshot proof pending (wireless debugging).

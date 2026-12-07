@@ -30,6 +30,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,6 +60,7 @@ import id.zayi.reader.data.sync.UPDATE_INSTALL_FAILED_MESSAGE
 import id.zayi.reader.data.sync.UpdateCheckException
 import id.zayi.reader.data.sync.UpdateInfo
 import id.zayi.reader.data.sync.updateBadgeVersion
+import id.zayi.reader.data.sync.updateButtonLabel
 import id.zayi.reader.ui.AppTheme
 import id.zayi.reader.ui.ReaderTheme
 import id.zayi.reader.ui.LocalEink
@@ -121,6 +123,14 @@ fun SettingsScreen(
     var update by remember { mutableStateOf<UpdateInfo?>(null) }
     var updateProgress by remember { mutableStateOf<Float?>(null) }
     var showChangelog by remember { mutableStateOf(false) }
+    // Verified update file already on the device, if any.
+    var downloadedUpdate by remember {
+        mutableStateOf<id.zayi.reader.data.sync.UpdateChecker.DownloadedUpdate?>(null)
+    }
+    LaunchedEffect(availableUpdateVersion) {
+        downloadedUpdate =
+            app.updateChecker.downloadedUpdate(availableUpdateVersion)
+    }
 
     val notificationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -478,6 +488,74 @@ fun SettingsScreen(
             Spacer(Modifier.height(8.dp))
         }
 
+        // One tap from known update to installer. The check
+        // dialog stays for a fresh manual check.
+        fun installDownloaded(apk: java.io.File) {
+            if (app.updateChecker.canInstall()) {
+                if (!app.updateChecker.install(apk)) {
+                    updateNotice = UPDATE_INSTALL_FAILED_MESSAGE
+                }
+            } else {
+                updateNotice =
+                    "Allow installs from Zayi Reader once, " +
+                        "then tap Install update again. " +
+                        "The download is kept."
+                context.startActivity(
+                    app.updateChecker.installPermissionIntent()
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        }
+        fun downloadAndInstall(info: UpdateInfo) {
+            scope.launch {
+                updateDownloadBusy = true; updateProgress = 0f
+                updateNotice = null
+                try {
+                    val apk = app.updateChecker.download(info) { done, total ->
+                        if (total > 0) updateProgress =
+                            done.toFloat() / total.toFloat()
+                    }
+                    // Kept verified on device: if install does
+                    // not proceed, the button becomes Install
+                    // update and nothing downloads again.
+                    downloadedUpdate =
+                        id.zayi.reader.data.sync.UpdateChecker
+                            .DownloadedUpdate(info.version, apk)
+                    installDownloaded(apk)
+                } catch (e: Exception) {
+                    updateNotice = UPDATE_DOWNLOAD_FAILED_MESSAGE
+                } finally {
+                    updateProgress = null; updateDownloadBusy = false
+                }
+            }
+        }
+        fun checkUpdates(downloadIfFound: Boolean) {
+            scope.launch {
+                updateCheckBusy = true; updateNotice = null
+                try {
+                    val found = app.updateChecker.check(
+                        settings.updatesRepo, app.secrets.serverUrl)
+                    app.settings.update {
+                        it.copy(
+                            lastUpdateCheckMs = System.currentTimeMillis(),
+                            availableUpdateVersion = found?.version ?: "",
+                        )
+                    }
+                    when {
+                        found == null ->
+                            updateNotice = "This is the latest version."
+                        downloadIfFound -> downloadAndInstall(found)
+                        else -> update = found
+                    }
+                } catch (e: Exception) {
+                    // Plain reason from the checker: rate limit,
+                    // no connection, timeout, or GitHub problem.
+                    updateNotice = (e as? UpdateCheckException)?.message
+                        ?: ("Could not check for updates. " +
+                            "Check your connection and try again.")
+                } finally { updateCheckBusy = false }
+            }
+        }
+
         Section(
             "App updates",
             showUpdateDot = availableUpdateVersion != null,
@@ -490,7 +568,9 @@ fun SettingsScreen(
                 UpdateDot()
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    "Update $availableUpdateVersion is available.",
+                    if (downloadedUpdate?.version == availableUpdateVersion)
+                        "Update $availableUpdateVersion is downloaded."
+                    else "Update $availableUpdateVersion is available.",
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.error,
                 )
@@ -504,44 +584,51 @@ fun SettingsScreen(
                 style = MaterialTheme.typography.bodyMedium)
             Spacer(Modifier.height(12.dp))
         }
+        // Known update: main button downloads and installs
+        // in one tap. No known update: it checks first.
         PrimaryAction(
-            when {
-                updateDownloadBusy -> "Downloading update"
-                updateCheckBusy -> "Checking"
-                else -> "Check for updates"
-            },
+            updateButtonLabel(
+                availableUpdateVersion,
+                checking = updateCheckBusy,
+                downloading = updateDownloadBusy,
+                downloadedVersion = downloadedUpdate?.version,
+            ),
             enabled = !updateCheckBusy && !updateDownloadBusy,
         ) {
-            scope.launch {
-                updateCheckBusy = true; updateNotice = null
-                try {
-                    val found = app.updateChecker.check(settings.updatesRepo, app.secrets.serverUrl)
-                    app.settings.update {
-                        it.copy(
-                            lastUpdateCheckMs = System.currentTimeMillis(),
-                            availableUpdateVersion = found?.version ?: "",
-                        )
-                    }
-                    if (found == null) updateNotice = "This is the latest version."
-                    else update = found
-                } catch (e: Exception) {
-                    // Plain reason from the checker: rate limit,
-                    // no connection, timeout, or GitHub problem.
-                    updateNotice = (e as? UpdateCheckException)?.message
-                        ?: ("Could not check for updates. " +
-                            "Check your connection and try again.")
-                } finally { updateCheckBusy = false }
+            val cached = downloadedUpdate
+            val known = update
+            if (cached != null &&
+                (availableUpdateVersion == null ||
+                    cached.version == availableUpdateVersion)) {
+                installDownloaded(cached.file)
+            } else if (availableUpdateVersion != null && known != null &&
+                known.version == availableUpdateVersion) {
+                downloadAndInstall(known)
+            } else {
+                checkUpdates(downloadIfFound = availableUpdateVersion != null)
             }
         }
-        // Small text button under the main action, not an
-        // equal-size button beside it. Clear gap so it never
-        // sticks to or overlaps the button above.
+        // Small buttons under the main action, not equal-size
+        // buttons beside it. Clear gap so they never stick
+        // to or overlap the button above.
         Spacer(Modifier.height(10.dp))
-        Box(Modifier.fillMaxWidth()) {
-            HouseTextButton(
-                onClick = { showChangelog = true },
-                modifier = Modifier.align(Alignment.CenterEnd),
-            ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement =
+                androidx.compose.foundation.layout.Arrangement.End,
+        ) {
+            if (availableUpdateVersion != null) {
+                HouseTextButton(
+                    onClick = { checkUpdates(downloadIfFound = false) },
+                    enabled = !updateCheckBusy && !updateDownloadBusy,
+                ) {
+                    Text("Check again",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Spacer(Modifier.width(8.dp))
+            }
+            HouseTextButton(onClick = { showChangelog = true }) {
                 Text("Changelog",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -627,7 +714,8 @@ fun SettingsScreen(
                             } else {
                                 updateNotice =
                                     "Allow installs from Zayi Reader once, " +
-                                        "then tap Check for updates again."
+                                        "then tap Install update again. " +
+                                        "The download is kept."
                                 context.startActivity(
                                     app.updateChecker.installPermissionIntent()
                                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

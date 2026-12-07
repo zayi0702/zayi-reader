@@ -161,9 +161,8 @@ fun formatCoverBadge(
  */
 fun cleanParagraphs(raw: String?): List<String> {
     if (raw.isNullOrBlank()) return emptyList()
-    val text = raw
-        .replace("&#10;", "\n").replace("&#13;", "\n")
-        .replace("&nbsp;", " ").replace("\r\n", "\n")
+    val text = decodeHtmlEntities(raw)
+        .replace("\r\n", "\n")
         .replace('\r', '\n')
     val paragraphs = mutableListOf<String>()
     for (block in text.split(Regex("\n\\s*\n"))) {

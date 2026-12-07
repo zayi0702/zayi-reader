@@ -64,7 +64,7 @@ const val UPDATE_DOWNLOAD_FAILED_MESSAGE =
 /** Plain words when the installer cannot be opened. */
 const val UPDATE_INSTALL_FAILED_MESSAGE =
     "The update could not be opened for install. " +
-        "Check for updates again and tap Update now."
+        "Tap Install update to try again. The download is kept."
 
 /** Plain words when an update file does not check out. */
 const val UPDATE_CHECK_FAILED_MESSAGE =
@@ -125,6 +125,25 @@ fun updateBadgeVersion(savedVersion: String, currentVersion: String): String? =
     savedVersion.trim().removePrefix("v").takeIf {
         it.isNotBlank() && isNewerVersion(it, currentVersion)
     }
+
+/**
+ * Main update button label. Once an update is known, the
+ * button downloads it in one tap instead of checking again.
+ */
+fun updateButtonLabel(
+    availableVersion: String?,
+    checking: Boolean,
+    downloading: Boolean,
+    downloadedVersion: String? = null,
+): String = when {
+    downloading -> "Downloading update"
+    checking -> "Checking"
+    downloadedVersion != null &&
+        (availableVersion == null || downloadedVersion == availableVersion) ->
+        "Install update $downloadedVersion"
+    availableVersion != null -> "Download update $availableVersion"
+    else -> "Check for updates"
+}
 
 /** True when a quiet check is due. A moved-back clock waits. */
 fun updateCheckDue(
@@ -389,8 +408,69 @@ class UpdateChecker(private val context: Context) {
     fun isNewer(latest: String, current: String): Boolean =
         isNewerVersion(latest, current)
 
+    /** A verified update file already on the device. */
+    data class DownloadedUpdate(val version: String, val file: File)
+
+    private fun updatesDir(): File {
+        val base = context.externalCacheDir ?: context.cacheDir
+        return File(base, "updates").apply { mkdirs() }
+    }
+
+    /**
+     * Verified update APK kept on the device, or null. The
+     * file is re-hashed against its sidecar record, so a
+     * damaged copy is never offered for install. Copies at
+     * or below the installed version, and copies superseded
+     * by a newer available version, are removed.
+     */
+    suspend fun downloadedUpdate(
+        availableVersion: String?,
+    ): DownloadedUpdate? = withContext(Dispatchers.IO) {
+        val dir = updatesDir()
+        var best: DownloadedUpdate? = null
+        dir.listFiles()?.forEach { file ->
+            val version = file.name
+                .removePrefix("zayi-reader-")
+                .removeSuffix(".apk")
+            if (!file.name.startsWith("zayi-reader-") ||
+                !file.name.endsWith(".apk")) return@forEach
+            val sidecar = File(dir, file.name + ".verified")
+            val stale = !isNewerVersion(version, BuildConfig.VERSION_NAME) ||
+                (availableVersion != null &&
+                    isNewerVersion(availableVersion, version))
+            if (stale) {
+                file.delete(); sidecar.delete(); return@forEach
+            }
+            val record = runCatching { sidecar.readText().trim() }
+                .getOrNull()?.split(" ")
+            val size = record?.getOrNull(0)?.toLongOrNull()
+            val sha = record?.getOrNull(1)
+            if (size == null || sha == null || file.length() != size ||
+                sha256Hex(file) != sha) {
+                file.delete(); sidecar.delete(); return@forEach
+            }
+            if (best == null || isNewerVersion(version, best!!.version)) {
+                best = DownloadedUpdate(version, file)
+            }
+        }
+        best
+    }
+
     /** Download, verify size and SHA-256, return the file ready to install. */
     suspend fun download(info: UpdateInfo, onProgress: (Long, Long) -> Unit): File {
+        // Already downloaded and verified: never download again.
+        downloadedUpdate(info.version)?.takeIf { it.version == info.version }
+            ?.let { cached ->
+                val hashOk = info.sha256 == null ||
+                    withContext(Dispatchers.IO) {
+                        sha256Hex(cached.file) == info.sha256
+                    }
+                if ((info.apkSize <= 0 || cached.file.length() == info.apkSize) &&
+                    hashOk) {
+                    onProgress(cached.file.length(), cached.file.length())
+                    return cached.file
+                }
+            }
         try {
             return downloadFrom(info, info.apkUrl, onProgress)
         } catch (e: Exception) {
@@ -413,8 +493,7 @@ class UpdateChecker(private val context: Context) {
             // with a plain "App not installed" (Bigme B6, 1.11.1).
             // The external cache is still app-owned and needs no
             // permission. Internal cache is the fallback.
-            val base = context.externalCacheDir ?: context.cacheDir
-            val dir = File(base, "updates").apply { mkdirs() }
+            val dir = updatesDir()
             val target = File(dir, "zayi-reader-${info.version}.apk")
             val part = File(dir, target.name + ".part")
             if (part.exists()) part.delete()
@@ -489,6 +568,15 @@ class UpdateChecker(private val context: Context) {
             if (target.exists()) target.delete()
             check(part.renameTo(target)) {
                 UPDATE_DOWNLOAD_FAILED_MESSAGE
+            }
+            // Keep the verified file until it installs or a
+            // newer version appears. The sidecar lets a later
+            // launch re-verify it without downloading again.
+            File(dir, target.name + ".verified").writeText(
+                "${target.length()} ${sha256Hex(target)}")
+            dir.listFiles()?.forEach { other ->
+                if (other.name.startsWith("zayi-reader-") &&
+                    !other.name.startsWith(target.name)) other.delete()
             }
             target
         }
