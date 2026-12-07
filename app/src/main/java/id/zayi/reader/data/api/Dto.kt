@@ -294,3 +294,31 @@ data class LoginReplyDto(
     override fun toString(): String =
         "LoginReplyDto(token=<hidden>, username=$username)"
 }
+
+/**
+ * Book glossary (library-server 0.12.0, contract 2026-12-07).
+ * GET /api/books/{id}/glossary?up_to_chapter=N, public read.
+ * Empty entries means the book is not indexed yet: no popup, never
+ * an error. first_chapter is a 0-based chapter index.
+ */
+@Serializable
+data class GlossaryEntryDto(
+    val term: String = "",
+    /** The one spelling to show, whatever spelling was tapped. */
+    val locked: String = "",
+    /** "name" | "term" | "skill" on the wire. UI uses plain words. */
+    val kind: String = "",
+    /** Other spellings seen in the text, most frequent first. */
+    val variants: List<String> = emptyList(),
+    @Serializable(with = FlexibleLong::class) val firstChapter: Long = 0,
+    @Serializable(with = FlexibleLong::class) val mentions: Long = 0,
+    /** First-mention sentence, or absent. Cannot spoil. */
+    val description: String? = null,
+)
+
+@Serializable
+data class GlossaryDto(
+    @Serializable(with = FlexibleLong::class) val bookId: Long = 0,
+    @Serializable(with = FlexibleLong::class) val upToChapter: Long = 0,
+    val entries: List<GlossaryEntryDto> = emptyList(),
+)

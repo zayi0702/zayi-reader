@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.10.0 — 2026-12-07
+
+Names and words from your book.
+
+- Look up a word or name in Quotes and notes. If the book knows
+  it, you see what it is, when it first appears, and other
+  spellings of it. Only names from chapters you have reached, so
+  no spoilers.
+- Long press a paragraph and the app picks a known name or phrase
+  from it when it can. The word stays editable, and dictionary
+  and translate still work as before.
+- Update downloads are checked against the release record before
+  install. A damaged or wrong file stops the update.
+
 ## 1.9.0 — 2026-12-07
 
 Polish.

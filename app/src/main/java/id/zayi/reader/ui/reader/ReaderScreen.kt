@@ -101,6 +101,10 @@ import id.zayi.reader.data.arcGroups
 import id.zayi.reader.data.extractNames
 import id.zayi.reader.data.warmActive
 import id.zayi.reader.data.formatRemaining
+import id.zayi.reader.data.findGlossaryInText
+import id.zayi.reader.data.glossaryKindLabel
+import id.zayi.reader.data.matchGlossary
+import id.zayi.reader.data.api.GlossaryEntryDto
 import id.zayi.reader.reader.OpenedBook
 import id.zayi.reader.reader.TtsController
 import id.zayi.reader.reader.ReaderPosition
@@ -188,6 +192,21 @@ fun ReaderScreen(
     val chapterListState = rememberLazyListState()
     var goToChapter by remember { mutableStateOf("") }
     val sessionStartMs = remember(bookId) { System.currentTimeMillis() }
+    // Book glossary, fetched once per book at the chapter being read
+    // and kept in memory. Reading past that chapter refetches, so
+    // names from ahead never show. Any failure just means no card.
+    var glossaryEntries by remember(bookId) {
+        mutableStateOf<List<GlossaryEntryDto>>(emptyList())
+    }
+    var glossaryCap by remember(bookId) { mutableLongStateOf(-1L) }
+    LaunchedEffect(showNotesSheet, position?.chapterIndex) {
+        val chapter = position?.chapterIndex ?: return@LaunchedEffect
+        if (!showNotesSheet || chapter <= glossaryCap) return@LaunchedEffect
+        val fetched = runCatching { app.api.glossary(bookId, chapter) }
+            .getOrNull() ?: return@LaunchedEffect
+        glossaryEntries = fetched.entries
+        glossaryCap = chapter
+    }
     var sessionStartPercent by remember(bookId) { mutableStateOf<Double?>(null) }
 
     val bottomBand = if (readerSettings.showRemainingTime) 76.dp else 56.dp
@@ -1350,6 +1369,9 @@ fun ReaderScreen(
                     ?: "",
                 annotations = annotations,
                 paragraphs = paragraphs,
+                glossary = glossaryEntries.filter {
+                    it.firstChapter <= (position?.chapterIndex ?: Long.MAX_VALUE)
+                },
                 textColor = colors.text, mutedColor = colors.muted,
                 accentColor = colors.accent, panelColor = colors.panel,
                 onSaveQuote = { text, colour, note ->
@@ -1399,6 +1421,7 @@ private fun NotesSheet(
     chapterTitle: String,
     annotations: List<AnnotationEntity>,
     paragraphs: List<String>,
+    glossary: List<GlossaryEntryDto> = emptyList(),
     textColor: Color, mutedColor: Color, accentColor: Color,
     panelColor: Color,
     onSaveQuote: (String, String, String?) -> Unit,
@@ -1511,12 +1534,12 @@ private fun NotesSheet(
         }
 
         Spacer(Modifier.height(16.dp))
-        Text("Look up a word", style = MaterialTheme.typography.bodyLarge,
+        Text("Look up a word or name", style = MaterialTheme.typography.bodyLarge,
             color = textColor)
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = word, onValueChange = { word = it },
-                label = { Text("Word") }, singleLine = true,
+                label = { Text("Word or name") }, singleLine = true,
                 modifier = Modifier.weight(1f).heightIn(min = 56.dp),
             )
             Spacer(Modifier.width(8.dp))
@@ -1541,9 +1564,50 @@ private fun NotesSheet(
                 modifier = Modifier.heightIn(min = 48.dp),
             ) { Text("Translate", color = accentColor) }
         }
+        val glossaryMatch = remember(word, glossary) {
+            if (word.isBlank()) null else matchGlossary(glossary, word)
+        }
+        glossaryMatch?.let { match ->
+            Spacer(Modifier.height(8.dp))
+            Column(
+                Modifier.fillMaxWidth()
+                    .border(1.dp, accentColor.copy(alpha = 0.5f),
+                        RoundedCornerShape(12.dp))
+                    .padding(12.dp),
+            ) {
+                Text(match.displayTerm,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = textColor)
+                Text(
+                    glossaryKindLabel(match.entry.kind) +
+                        " \u00B7 First seen in " +
+                        formatChapterLabel(match.entry.firstChapter),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = mutedColor,
+                )
+                if (match.alsoWritten.isNotEmpty()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Also written " +
+                            match.alsoWritten.joinToString(", ") + ".",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = mutedColor,
+                    )
+                }
+                match.entry.description?.takeIf { it.isNotBlank() }?.let {
+                    Spacer(Modifier.height(4.dp))
+                    Text(it, style = MaterialTheme.typography.bodyLarge,
+                        color = textColor)
+                }
+            }
+        }
         Text(
-            "Dictionary and translate open in your browser. " +
-                "A book glossary will join here when the server offers it.",
+            if (glossary.isEmpty()) {
+                "Dictionary and translate open in your browser."
+            } else {
+                "Names and words from this book show here first. " +
+                    "Dictionary and translate open in your browser."
+            },
             style = MaterialTheme.typography.bodySmall, color = mutedColor,
         )
 
@@ -1565,10 +1629,13 @@ private fun NotesSheet(
                     .combinedClickable(
                         onClick = { selected = paragraph },
                         onLongClick = {
-                            // First long word is a start; the field
-                            // above stays editable.
-                            word = paragraph.split(Regex("[^A-Za-z'-]+"))
-                                .firstOrNull { it.length > 3 } ?: ""
+                            // A known name or phrase from this
+                            // paragraph first; else the first long
+                            // word. The field above stays editable.
+                            word = findGlossaryInText(glossary, paragraph)
+                                ?.matchedText
+                                ?: paragraph.split(Regex("[^A-Za-z'-]+"))
+                                    .firstOrNull { it.length > 3 } ?: ""
                         },
                     )
                     .padding(12.dp),

@@ -22,7 +22,27 @@ data class GithubAsset(
     val name: String = "",
     val browser_download_url: String = "",
     val size: Long = 0,
+    /** GitHub's own file record, "sha256:<64 hex>", when present. */
+    val digest: String? = null,
 )
+
+/** SHA-256 hex from a GitHub asset digest field, or null when absent or bad. */
+fun parseGithubAssetDigest(digest: String?): String? =
+    digest?.trim()?.let {
+        Regex("""(?i)^sha256:([0-9a-f]{64})$""").find(it)?.groupValues?.get(1)?.lowercase()
+    }
+
+/** SHA-256 hex from a "SHA-256: <64 hex>" line in release notes, or null. */
+fun parseReleaseNotesSha256(body: String?): String? =
+    Regex("""(?i)sha-?256[:\s]*([0-9a-f]{64})""")
+        .find(body.orEmpty())?.groupValues?.get(1)?.lowercase()
+
+/**
+ * The hash to check a download against. GitHub's asset record wins;
+ * the release-notes line is the fallback for older releases.
+ */
+fun preferredUpdateSha256(assetDigest: String?, releaseBody: String?): String? =
+    parseGithubAssetDigest(assetDigest) ?: parseReleaseNotesSha256(releaseBody)
 
 @Serializable
 data class GithubRelease(
@@ -37,7 +57,7 @@ data class UpdateInfo(
     val changelog: String,
     val apkUrl: String,
     val apkSize: Long,
-    /** SHA-256 hex from the release notes, when the notes carry one. */
+    /** SHA-256 hex from GitHub's asset record, else the release notes. */
     val sha256: String?,
 )
 
@@ -45,7 +65,8 @@ data class UpdateInfo(
  * Update check against GitHub Releases (design section 4).
  * The repo is "owner/repo" from Settings. No token: the repo is public and
  * the APK holds no secrets. The downloaded APK is size-checked, and its
- * SHA-256 is checked when the release notes state one.
+ * SHA-256 is checked against GitHub's asset record when present, else
+ * against the hash line in the release notes.
  */
 class UpdateChecker(private val context: Context) {
     private val http = OkHttpClient.Builder()
@@ -70,8 +91,7 @@ class UpdateChecker(private val context: Context) {
             if (!isNewer(latest, BuildConfig.VERSION_NAME)) return@withContext null
             val apk = release.assets.firstOrNull { it.name.endsWith(".apk", true) }
                 ?: error("The latest release has no APK file.")
-            val sha = Regex("""(?i)sha-?256[:\s]*([0-9a-f]{64})""")
-                .find(release.body.orEmpty())?.groupValues?.get(1)?.lowercase()
+            val sha = preferredUpdateSha256(apk.digest, release.body)
             UpdateInfo(latest, release.body?.trim().orEmpty(), apk.browser_download_url,
                 apk.size, sha)
         }

@@ -183,6 +183,14 @@ class ApiClient(private val secrets: SecretStore) {
 
     suspend fun bookDetail(id: Long): BookDetailDto = get("/api/books/$id")
 
+    /**
+     * Book glossary up to the chapter being read (0-based), so nothing
+     * from ahead can spoil. Public read; the token rides along as usual.
+     * Empty entries is a normal answer, never an error to show.
+     */
+    suspend fun glossary(bookId: Long, upToChapter: Long): GlossaryDto =
+        get("/api/books/$bookId/glossary?up_to_chapter=$upToChapter")
+
     suspend fun allProgress(): List<ProgressDto> =
         get<ProgressListDto>("/api/progress").progress
 

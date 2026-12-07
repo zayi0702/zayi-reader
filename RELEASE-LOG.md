@@ -69,6 +69,35 @@ no server change. Tests pass. Device proof pending.
 Personal preset save/apply, search no-exact-match label, README
 brought current. Tests pass. Device proof pending.
 
+## 1.10.0 — 2026-12-07
+
+Server glossary tap-a-word and updater digest check.
+
+- Quotes and notes look-up checks the book glossary first
+  (GET /api/books/{id}/glossary?up_to_chapter=N, contract
+  2026-12-07). Fetched once per book at the current chapter,
+  kept in memory, refetched after reading past that chapter.
+  Longest phrase first up to four words, case-insensitive,
+  possessive stripped; another spelling shows the locked entry
+  with "also written" spellings. Empty glossary or any failure
+  shows no card and no error. Dictionary and translate stay.
+  Long press a paragraph picks a known name or phrase from it.
+- Updater reads GitHub's asset digest (sha256:<hex>) first and
+  falls back to the SHA-256 line in the release notes. ship.py
+  now appends that line to the notes and refuses to ship an APK
+  whose hash matches the previous version. build-pc.py fails
+  loud when the Gradle EXIT line is missing or non-zero.
+- Tests: 20 pass, 0 failures (3 new: glossary matching,
+  glossary JSON shape, digest preference). Build on the PC:
+  BUILD SUCCESSFUL; the build-pc.py client hit its 120 s read
+  timeout and the EXIT line was not captured, but the PC log
+  shows success and the APK is new. APK 19,237,583 bytes,
+  SHA-256
+  7581f043819dbf4335213de7b6c8096f70f2d43cc9b2401493dd3c9e910c1672
+  (1.9.0 was d5f23171...). Secret scan and GitHub digest are
+  checked by ship.py at ship time.
+- Device proof: pending. Realme unreachable on 2026-12-07.
+
 ## Backlog disposition (2026-12-07, after 1.9.0)
 
 Done: audit ranked 1-9 (Continue one-tap, text preview, chapter
@@ -83,9 +112,8 @@ author shelf, speed calibration (pace + genre pace). V2 core:
 recap, name glossary, catch-up, daily digest (already live).
 
 Deferred with reasons:
-- Tap-a-word server glossary: no API contract found in the
-  workspace from the content-index lane. Local name glossary
-  and dictionary look-up cover the need today.
+- Tap-a-word server glossary: done in 1.10.0 once the
+  content-index contract landed (see above).
 - Quote send direct to Bookmarks site: that site needs its own
   login. Share sheet sends quotes anywhere, Bookmarks included.
 - Fingerprint lock: Moon+ study said only if Zen wants it.

@@ -13,6 +13,14 @@ import id.zayi.reader.data.api.LoginReplyDto
 import id.zayi.reader.data.api.LoginRequestDto
 import id.zayi.reader.reader.ReadiumGateway
 import id.zayi.reader.data.sync.UpdateChecker
+import id.zayi.reader.data.sync.parseGithubAssetDigest
+import id.zayi.reader.data.sync.parseReleaseNotesSha256
+import id.zayi.reader.data.sync.preferredUpdateSha256
+import id.zayi.reader.data.findGlossaryInText
+import id.zayi.reader.data.glossaryKindLabel
+import id.zayi.reader.data.matchGlossary
+import id.zayi.reader.data.api.GlossaryDto
+import id.zayi.reader.data.api.GlossaryEntryDto
 import id.zayi.reader.ui.common.formatChapterLabel
 import id.zayi.reader.ui.common.formatChapterShort
 import id.zayi.reader.ui.common.formatChapters
@@ -21,6 +29,7 @@ import id.zayi.reader.ui.common.formatPercent
 import id.zayi.reader.ui.common.formatSize
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -229,6 +238,89 @@ class CoreLogicTest {
         assertEquals("fake-token", reply.token)
         assertEquals("fake-id", reply.username)
         assertFalse(reply.toString().contains("fake-token"))
+    }
+
+
+    @Test
+    fun glossaryMatchesLongestPhraseVariantAndPossessive() {
+        val entries = listOf(
+            GlossaryEntryDto(term = "Dawn", locked = "Dawn", kind = "term",
+                firstChapter = 2, mentions = 900),
+            GlossaryEntryDto(term = "Sword of Dawn", locked = "Sword of Dawn",
+                kind = "skill", variants = listOf("Dawn Sword"),
+                firstChapter = 9, mentions = 40),
+            GlossaryEntryDto(term = "Illyna", locked = "Illyna", kind = "name",
+                variants = listOf("Illina", "Ilina"),
+                firstChapter = 14, mentions = 4001,
+                description = "Illyna stepped off the boat."),
+        )
+        // Longest phrase wins over the single word inside it.
+        val phrase = matchGlossary(entries, "sword of dawn")!!
+        assertEquals("Sword of Dawn", phrase.displayTerm)
+        assertFalse(phrase.viaVariant)
+        // Case and possessive do not matter.
+        assertEquals("Illyna", matchGlossary(entries, "ILLYNA'S")!!.displayTerm)
+        assertEquals("Illyna",
+            matchGlossary(entries, "Illyna\u2019s sword")!!.displayTerm)
+        // Another spelling shows the locked entry, with spellings listed.
+        val variant = matchGlossary(entries, "illina")!!
+        assertEquals("Illyna", variant.displayTerm)
+        assertTrue(variant.viaVariant)
+        assertEquals(listOf("Illina", "Ilina"), variant.alsoWritten)
+        // No match and empty glossary are quiet, never an error.
+        assertNull(matchGlossary(entries, "zebra"))
+        assertNull(matchGlossary(emptyList(), "Illyna"))
+        assertNull(matchGlossary(entries, "  "))
+        // Long press finds the longest known phrase in a paragraph.
+        val found = findGlossaryInText(entries,
+            "She raised the Sword of Dawn and Illyna smiled.")!!
+        assertEquals("Sword of Dawn", found.matchedText)
+        assertNull(findGlossaryInText(entries, "Nothing known here."))
+        assertEquals("A name in this book", glossaryKindLabel("name"))
+        assertEquals("A skill in this book", glossaryKindLabel("skill"))
+        assertEquals("A word used in this book", glossaryKindLabel("term"))
+    }
+
+    @Test
+    fun glossaryJsonParsesServerShape() {
+        val json = """
+            {"book_id":6386,"up_to_chapter":350,"entries":[
+              {"term":"Illyna","locked":"Illyna","kind":"name",
+               "variants":["Illina","Ilina"],"first_chapter":14,
+               "mentions":4001,"description":"First sentence."},
+              {"term":"Dawn","locked":"Dawn","kind":"term","variants":[],
+               "first_chapter":2,"mentions":900}]}
+        """.trimIndent()
+        val parsed = TestJson.decodeFromString<GlossaryDto>(json)
+        assertEquals(6386L, parsed.bookId)
+        assertEquals(350L, parsed.upToChapter)
+        assertEquals(14L, parsed.entries[0].firstChapter)
+        assertEquals(listOf("Illina", "Ilina"), parsed.entries[0].variants)
+        assertNull(parsed.entries[1].description)
+        val empty = TestJson.decodeFromString<GlossaryDto>(
+            "{\"book_id\":1,\"up_to_chapter\":0,\"entries\":[]}")
+        assertTrue(empty.entries.isEmpty())
+    }
+
+    @Test
+    fun updateDigestPrefersAssetRecordThenNotes() {
+        val assetHex = "a".repeat(64)
+        val notesHex = "b".repeat(64)
+        assertEquals(assetHex, parseGithubAssetDigest("sha256:$assetHex"))
+        assertEquals(assetHex, parseGithubAssetDigest("SHA256:${assetHex.uppercase()}"))
+        assertNull(parseGithubAssetDigest(null))
+        assertNull(parseGithubAssetDigest("sha256:short"))
+        assertNull(parseGithubAssetDigest("md5:$assetHex"))
+        assertEquals(notesHex,
+            parseReleaseNotesSha256("Notes here.\nSHA-256: $notesHex\n"))
+        assertNull(parseReleaseNotesSha256("No hash in these notes."))
+        assertNull(parseReleaseNotesSha256(null))
+        // Asset record wins; notes are the fallback for older releases.
+        assertEquals(assetHex, preferredUpdateSha256(
+            "sha256:$assetHex", "SHA-256: $notesHex"))
+        assertEquals(notesHex, preferredUpdateSha256(null, "SHA-256: $notesHex"))
+        assertEquals(notesHex, preferredUpdateSha256("bad", "SHA-256: $notesHex"))
+        assertNull(preferredUpdateSha256(null, null))
     }
 
     private object TestJson {
