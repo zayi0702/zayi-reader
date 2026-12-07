@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.13.9 — 2026-12-07
+
+See what changed, inside the app.
+
+- Settings has a small Changelog button
+  under Check for updates.
+- Tap it to see what changed in this version
+  and recent versions, in plain words.
+- The notes come with the app. No connection
+  is needed to read them.
+
 ## 1.13.8 — 2026-12-07
 
 A bad download now heals itself.

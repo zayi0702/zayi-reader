@@ -44,6 +44,8 @@ import id.zayi.reader.ZayiApp
 import id.zayi.reader.data.AutoTheme
 import id.zayi.reader.data.FontChoice
 import id.zayi.reader.data.FontStore
+import id.zayi.reader.data.ReleaseNotes
+import id.zayi.reader.data.parseChangelog
 import id.zayi.reader.data.advancedServerField
 import id.zayi.reader.data.cleanServerInput
 import id.zayi.reader.data.sync.SyncScheduler
@@ -108,6 +110,7 @@ fun SettingsScreen(
     var updateDownloadBusy by remember { mutableStateOf(false) }
     var update by remember { mutableStateOf<UpdateInfo?>(null) }
     var updateProgress by remember { mutableStateOf<Float?>(null) }
+    var showChangelog by remember { mutableStateOf(false) }
 
     val notificationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -466,6 +469,18 @@ fun SettingsScreen(
                 } finally { updateCheckBusy = false }
             }
         }
+        // Small text button under the main action, not an
+        // equal-size button beside it.
+        Box(Modifier.fillMaxWidth()) {
+            TextButton(
+                onClick = { showChangelog = true },
+                modifier = Modifier.align(Alignment.CenterEnd),
+            ) {
+                Text("Changelog",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
         if (updateNotice != null) {
             Spacer(Modifier.height(12.dp))
             Text(updateNotice!!, style = MaterialTheme.typography.bodyLarge,
@@ -567,6 +582,62 @@ fun SettingsScreen(
             },
         )
     }
+
+    if (showChangelog) {
+        // Bundled at build time from CHANGELOG.md, so this
+        // popup always matches the release notes.
+        val releases = remember {
+            runCatching {
+                context.assets.open("CHANGELOG.md").bufferedReader()
+                    .use { parseChangelog(it.readText()) }
+            }.getOrDefault(emptyList())
+        }
+        AlertDialog(
+            onDismissRequest = { showChangelog = false },
+            title = { Text("What changed") },
+            text = {
+                Column(
+                    Modifier.heightIn(max = 520.dp)
+                        .verticalScroll(ScrollState(0)),
+                    verticalArrangement =
+                        androidx.compose.foundation.layout.Arrangement
+                            .spacedBy(8.dp),
+                ) {
+                    if (releases.isEmpty()) {
+                        Text("No notes in this version.",
+                            style = MaterialTheme.typography.bodyMedium)
+                    }
+                    releases.forEach { release ->
+                        ChangelogRelease(release)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showChangelog = false }) {
+                    Text("Close")
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun ChangelogRelease(release: ReleaseNotes) {
+    val current = release.version == BuildConfig.VERSION_NAME
+    Text(
+        buildString {
+            append("Version ${release.version}")
+            if (release.date.isNotEmpty()) append(" · ${release.date}")
+            if (current) append(" · You are on this version")
+        },
+        style = MaterialTheme.typography.titleMedium,
+        color = if (current) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.onSurface,
+    )
+    release.blocks.forEach { block ->
+        Text(block, style = MaterialTheme.typography.bodyMedium)
+    }
+    Spacer(Modifier.height(8.dp))
 }
 
 @Composable

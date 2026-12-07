@@ -25,8 +25,8 @@ android {
         applicationId = "id.zayi.reader"
         minSdk = 26
         targetSdk = 35
-        versionCode = 27
-        versionName = "1.13.8"
+        versionCode = 28
+        versionName = "1.13.9"
         vectorDrawables { useSupportLibrary = true }
     }
 
@@ -62,6 +62,19 @@ android {
     buildFeatures { compose = true; buildConfig = true }
     packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }
 }
+
+// Bundle the project changelog so Settings can show what
+// changed. One source: CHANGELOG.md in the project root,
+// the same file the release notes come from.
+val changelogAssets = layout.buildDirectory.dir("generated/changelogAssets")
+val copyChangelog = tasks.register<Copy>("copyChangelog") {
+    from(rootProject.file("CHANGELOG.md"))
+    into(changelogAssets)
+}
+android.sourceSets.getByName("main") {
+    assets.srcDir(changelogAssets)
+}
+tasks.named("preBuild") { dependsOn(copyChangelog) }
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")

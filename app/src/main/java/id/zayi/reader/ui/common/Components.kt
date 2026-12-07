@@ -492,21 +492,31 @@ fun SkeletonRow() {
 }
 
 @Composable
-fun PrimaryAction(text: String, enabled: Boolean = true, onClick: () -> Unit) {
+fun PrimaryAction(
+    text: String,
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier.fillMaxWidth(),
+    onClick: () -> Unit,
+) {
     Button(
         onClick = onClick, enabled = enabled,
-        modifier = Modifier.fillMaxWidth().heightIn(min = House.MinTarget),
+        modifier = modifier.heightIn(min = House.MinTarget),
         shape = RoundedCornerShape(if (LocalEink.current) 0.dp else House.Radius),
     ) { Text(text, style = MaterialTheme.typography.labelLarge) }
 }
 
 @Composable
-fun SecondaryAction(text: String, enabled: Boolean = true, onClick: () -> Unit) {
+fun SecondaryAction(
+    text: String,
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier.fillMaxWidth(),
+    onClick: () -> Unit,
+) {
     // Secondary text is the text colour, not copper. Copper is
     // for the primary action and the selected state only.
     OutlinedButton(
         onClick = onClick, enabled = enabled,
-        modifier = Modifier.fillMaxWidth().heightIn(min = House.MinTarget),
+        modifier = modifier.heightIn(min = House.MinTarget),
         shape = RoundedCornerShape(if (LocalEink.current) 0.dp else House.Radius),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         colors = androidx.compose.material3.ButtonDefaults

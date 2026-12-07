@@ -5,6 +5,7 @@ import id.zayi.reader.data.DEFAULT_SERVER_URL
 import id.zayi.reader.data.advancedServerField
 import id.zayi.reader.data.bookmarksAtPlace
 import id.zayi.reader.data.isValidEpubFile
+import id.zayi.reader.data.parseChangelog
 import id.zayi.reader.data.isEinkDevice
 import id.zayi.reader.data.cleanServerInput
 import id.zayi.reader.data.resolveServerUrl
@@ -852,5 +853,38 @@ class CoreLogicTest {
         // A short copy fails against the expected size.
         assertEquals(false, isValidEpubFile(good, expectedBytes = 9999))
         assertEquals(true, isValidEpubFile(good, expectedBytes = good.length()))
+    }
+
+    @Test
+    fun changelogParsesRecentReleases() {
+        val md = """
+            # Changelog
+
+            ## 1.13.9 — 2026-12-07
+
+            See what changed, inside the app.
+
+            - Settings has a small Changelog button
+              under Check for updates.
+            - The notes come with the app.
+
+            ## 1.13.8 — 2026-12-07
+
+            A bad download now heals itself.
+
+            - Empty files are thrown away.
+        """.trimIndent()
+        val releases = parseChangelog(md)
+        assertEquals(2, releases.size)
+        assertEquals("1.13.9", releases[0].version)
+        assertEquals("2026-12-07", releases[0].date)
+        assertEquals("See what changed, inside the app.", releases[0].blocks[0])
+        // Wrapped bullet lines join into one block.
+        assertEquals(
+            "• Settings has a small Changelog button under Check for updates.",
+            releases[0].blocks[1])
+        assertEquals("1.13.8", releases[1].version)
+        // Limit keeps only the newest releases.
+        assertEquals(1, parseChangelog(md, limit = 1).size)
     }
 }
