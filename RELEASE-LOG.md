@@ -489,6 +489,61 @@ Supersedes the 1.13.2 compact persistent filter menu.
 - Device proof and screenshots are a separate slice; no
   device install in this slice.
 
+## 1.13.5 — 2026-12-07
+
+Browse filters as per-category dropdowns in one row
+(Zen correction, 2026-12-07 14:26 WIB). Supersedes the
+1.13.4 collapsible Filters panel.
+
+- Closed, the Browse header is two rows: search, then one
+  row with three dropdowns side by side, always visible:
+  Genre, Status, Sort. No click-to-reveal Filters panel.
+  The panel, its toggle bar, and the active-count badge
+  are removed.
+- Each dropdown is 52dp tall and shows two lines: the
+  category in small muted words, and the picked value
+  under it (Genre: All / Fantasy / Fantasy +1; Status:
+  Any / Ongoing / Completed / Not known; Sort: Updated /
+  Chapters / Title A–Z). A down arrow marks it as a
+  dropdown. A pick that is on turns the border and value
+  accent. The row keeps one width in every state: side
+  padding 12dp to match the grid, 8dp gaps, equal thirds.
+- Genre menu: All genres, then every genre with a tick
+  box role. Picking stays open for multi-select. Done, a
+  tap outside, or Back closes it. Status and Sort menus
+  close on pick, radio role, tick on the picked value.
+  Menu picks are at least 48dp tall. Menus use the house
+  panel colour and radius 12, square in e-ink.
+- Chapter range is inside the Sort dropdown (a fourth
+  control would make all four too narrow to read): Sort
+  picks, a divider, then Chapters Min to Max 48dp fields
+  with the number keyboard and "Leave blank for no
+  limit." A set range rides on the Sort category line
+  (Sort · 100–500 ch. / 100+ ch. / up to 500 ch.), so it
+  stays visible with the menu closed.
+- Clear filters is in each menu when any pick is on, so
+  the row never changes width. It keeps the search text
+  and runs the search again with no filters. The empty
+  screen still has Clear all, which also clears search.
+  Empty words now say to change Genre, Status, or Sort.
+- The book count line has no row in the two-row header.
+  A screen reader hears it on the dropdown row. Each
+  dropdown reads as category, full value, tap to change
+  (genre names in full, chapter range in full words).
+- Kept: 3 books per row on a phone, 52dp search, badge
+  rule and see-through badges, plain labels.
+- Tests: 38 pass, 0 failures (1 new: dropdown labels,
+  genre +N, status/sort words, chapter range short and
+  full; the 1.13.4 bar-label asserts are replaced).
+- Build on the PC: EXIT=0, BUILD SUCCESSFUL in 8 s,
+  versionCode 24, versionName 1.13.5. APK 19,303,163
+  bytes, SHA-256
+  6eb3290a95d3dabf79960ddde65f2d70dc25d665cc595b716314658c6ea916df.
+  Same byte size as 1.13.4 by chance; the hash differs.
+  Secret scan and GitHub digest are checked by ship.py
+  at ship time.
+- Device proof: Realme, see proof-20261207-1135/.
+
 ## Backlog disposition (2026-12-07, after 1.9.0)
 
 Done: audit ranked 1-9 (Continue one-tap, text preview, chapter

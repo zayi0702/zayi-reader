@@ -53,7 +53,13 @@ import androidx.compose.ui.input.pointer.PointerType
 import id.zayi.reader.ui.browse.browseColumnCount
 import id.zayi.reader.ui.home.railArrowsForPointer
 import id.zayi.reader.ui.browse.activeFilterCount
-import id.zayi.reader.ui.browse.filterBarLabel
+import id.zayi.reader.ui.browse.chapterRangeShort
+import id.zayi.reader.ui.browse.chapterRangeWords
+import id.zayi.reader.ui.browse.genreDropdownLabel
+import id.zayi.reader.ui.browse.genreWords
+import id.zayi.reader.ui.browse.sortCategoryLabel
+import id.zayi.reader.ui.browse.sortDropdownLabel
+import id.zayi.reader.ui.browse.statusDropdownLabel
 import id.zayi.reader.ui.browse.filterSearchResults
 import id.zayi.reader.ui.browse.resultSummary
 import org.junit.Assert.assertEquals
@@ -642,9 +648,10 @@ class CoreLogicTest {
     private object FakeContext : android.content.ContextWrapper(null)
 
     @Test
-    fun filterBarCountIsAccurate() {
-        // Zen, 2026-12-07: filters fold into one bar. The
-        // badge must say how many filters are on. Defaults
+    fun dropdownPickCountIsAccurate() {
+        // Zen correction, 2026-12-07: Genre, Status, and Sort
+        // are dropdowns in one row, always visible. The pick
+        // count only decides if Clear filters shows. Defaults
         // count as off: Any status, Updated sort, no limits.
         assertEquals(0, activeFilterCount(
             emptySet(), null, "", "", "updated"))
@@ -664,18 +671,52 @@ class CoreLogicTest {
         assertEquals(6, activeFilterCount(
             setOf("Fantasy", "Romance"), "ongoing",
             "100", "500", "title"))
-        // The bar label says the count and the open state.
-        assertEquals("Filters, collapsed", filterBarLabel(0, false))
-        assertEquals("Filters, 1 active, expanded",
-            filterBarLabel(1, true))
-        assertEquals("Filters, 6 active, collapsed",
-            filterBarLabel(6, false))
     }
 
     @Test
-    fun resultSummarySitsOnFilterBar() {
-        // The count line moved onto the filter bar row. The
-        // words stay the same in every case.
+    fun dropdownLabelsArePlainAndShort() {
+        // Each dropdown shows its category and the picked
+        // value in one third of a phone row. The words stay
+        // plain and short. Full words go to a screen reader.
+        assertEquals("All", genreDropdownLabel(emptySet()))
+        assertEquals("Fantasy",
+            genreDropdownLabel(setOf("Fantasy")))
+        // First name in letter order, plus how many more.
+        assertEquals("Fantasy +1",
+            genreDropdownLabel(setOf("Romance", "Fantasy")))
+        assertEquals("Action +2", genreDropdownLabel(
+            setOf("Romance", "Fantasy", "Action")))
+        assertEquals("all genres", genreWords(emptySet()))
+        assertEquals("Fantasy and Romance",
+            genreWords(setOf("Romance", "Fantasy")))
+        assertEquals("Any", statusDropdownLabel(null))
+        assertEquals("Ongoing", statusDropdownLabel("ongoing"))
+        assertEquals("Completed",
+            statusDropdownLabel("completed"))
+        assertEquals("Not known", statusDropdownLabel("unknown"))
+        assertEquals("Updated", sortDropdownLabel("updated"))
+        assertEquals("Chapters", sortDropdownLabel("chapters"))
+        assertEquals("Title A–Z", sortDropdownLabel("title"))
+        // The chapter range rides on the Sort category line,
+        // so it stays visible with the menu closed.
+        assertEquals("Sort", sortCategoryLabel("", ""))
+        assertEquals("Sort · 100–500 ch.",
+            sortCategoryLabel("100", "500"))
+        assertEquals("Sort · 100+ ch.", sortCategoryLabel("100", ""))
+        assertEquals("Sort · up to 500 ch.",
+            sortCategoryLabel("", "500"))
+        assertEquals("", chapterRangeShort("", ""))
+        assertEquals("any number", chapterRangeWords("", ""))
+        assertEquals("100 to 500", chapterRangeWords("100", "500"))
+        assertEquals("at least 100", chapterRangeWords("100", ""))
+        assertEquals("at most 500", chapterRangeWords("", "500"))
+    }
+
+    @Test
+    fun resultSummaryWordsStayPlain() {
+        // The count has no row in the two-row header. A
+        // screen reader hears these words on the dropdown
+        // row. The words stay the same in every case.
         fun card(id: Long, title: String) = BookCard(
             id = id, title = title, author = null, status = "ongoing",
             chapters = 10, sizeBytes = 0, coverUrl = null,

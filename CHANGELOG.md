@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.13.5 — 2026-12-07
+
+Browse filters are three dropdowns in one row.
+
+- Browse opens with two rows at the top. Search is row one.
+  Genre, Status, and Sort are row two, side by side.
+- The three dropdowns stay on screen. There is no Filters
+  panel to open first.
+- Each dropdown shows what is picked. For example, Genre
+  shows All, or Fantasy, or Fantasy +1 for two genres.
+- Tap Genre to pick one genre or more. The menu stays open
+  while you pick. Tap Done or tap outside to close it.
+- Tap Status to pick Any, Ongoing, Completed, or Not known.
+- Tap Sort to pick Updated, Most chapters, or Title A to Z.
+  The chapter range is in the Sort menu too: Min to Max.
+  A chapter limit shows on the Sort dropdown, for example
+  Sort · 100–500 ch.
+- Clear filters is in each menu. It keeps your search words.
+  It removes only the filter picks.
+- Filters still apply while you search.
+- Browse still shows 3 books per row on a phone. Every
+  dropdown and menu pick is still easy to tap.
+
 ## 1.13.4 — 2026-12-07
 
 Browse filters fold away. More room for books.
