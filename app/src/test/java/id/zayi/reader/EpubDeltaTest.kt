@@ -2,7 +2,12 @@ package id.zayi.reader
 
 import id.zayi.reader.data.countEpubChapters
 import id.zayi.reader.data.epubPrefixSha256
+import id.zayi.reader.data.improvedChaptersLabel
 import id.zayi.reader.data.mergeEpubDelta
+import id.zayi.reader.data.mergeProofreadDelta
+import id.zayi.reader.data.parseProofreadManifest
+import id.zayi.reader.data.proofreadManifestJson
+import id.zayi.reader.data.sha256Hex
 import id.zayi.reader.data.newChaptersLabel
 import id.zayi.reader.data.readDeltaMeta
 import org.junit.Assert.assertEquals
@@ -100,5 +105,92 @@ class EpubDeltaTest {
     fun labelsReadPlain() {
         assertEquals("1 new chapter", newChaptersLabel(1))
         assertEquals("12 new chapters", newChaptersLabel(12))
+    }
+
+    private fun proofreadZip(
+        changed: Map<Int, String>,
+        manifest: Map<Long, String>,
+        badHash: Boolean = false,
+    ): File {
+        val hrefs = changed.keys.sorted().map {
+            "OEBPS/text/ch%04d.xhtml".format(it)
+        }
+        val entryHashes = changed.entries.sortedBy { it.key }
+            .joinToString(",") { (idx, text) ->
+                val href = "OEBPS/text/ch%04d.xhtml".format(idx)
+                val hash = if (badHash) "0".repeat(64)
+                else sha256Hex(text.toByteArray())
+                "\"$href\":\"$hash\""
+            }
+        val hrefByIdx = (changed.keys + manifest.keys.map {
+            it.toInt()
+        }).toSortedSet().joinToString(",") {
+            "\"$it\":\"OEBPS/text/ch%04d.xhtml\"".format(it)
+        }
+        val json = """{"kind":"proofread","book_id":7,""" +
+            """"from_chapters":0,"to_chapters":5,"new_chapters":0,""" +
+            """"prefix_sha256":"","proofread_version":"v1",""" +
+            """"changed":[${changed.keys.sorted().joinToString(",")}],""" +
+            """"removed":[],"replace":[${hrefs.joinToString(",") {
+                "\"$it\"" }}],""" +
+            """"href_by_idx":{$hrefByIdx},""" +
+            """"entry_sha256":{$entryHashes},""" +
+            """"proofread_manifest":${proofreadManifestJson(manifest)}}"""
+        val entries = mutableMapOf("delta.json" to json)
+        for ((idx, text) in changed) {
+            entries["OEBPS/text/ch%04d.xhtml".format(idx)] = text
+        }
+        return epub(entries)
+    }
+
+    @Test
+    fun proofreadMergeChangesOnlyNamedChapters() {
+        val local = epub(baseBook(3))
+        val delta = proofreadZip(
+            mapOf(2 to "improved chapter 2"),
+            mapOf(2L to "hash2", 9L to "hash9"))
+        val out = File.createTempFile("merged", ".epub")
+        val result = mergeProofreadDelta(local, delta, out)
+        assertEquals(1, result?.applied)
+        // Chapter 9 is not held yet: not recorded as held.
+        assertEquals(mapOf(2L to "hash2"), result?.manifest)
+        ZipFile(out).use { zip ->
+            assertEquals("chapter 1", zip.getInputStream(
+                zip.getEntry("OEBPS/text/ch0001.xhtml"))
+                .readBytes().decodeToString())
+            assertEquals("improved chapter 2", zip.getInputStream(
+                zip.getEntry("OEBPS/text/ch0002.xhtml"))
+                .readBytes().decodeToString())
+            assertEquals("chapter 3", zip.getInputStream(
+                zip.getEntry("OEBPS/text/ch0003.xhtml"))
+                .readBytes().decodeToString())
+            val first = zip.entries().nextElement()
+            assertEquals("mimetype", first.name)
+            assertEquals(ZipEntry.STORED, first.method)
+        }
+        val meta = readDeltaMeta(delta)
+        assertEquals("proofread", meta?.kind)
+        assertEquals(listOf(2L), meta?.changedChapters)
+    }
+
+    @Test
+    fun proofreadMergeRefusesBadPayloadHash() {
+        val local = epub(baseBook(3))
+        val delta = proofreadZip(
+            mapOf(2 to "improved chapter 2"),
+            mapOf(2L to "hash2"), badHash = true)
+        val out = File.createTempFile("merged", ".epub")
+        assertEquals(null, mergeProofreadDelta(local, delta, out))
+    }
+
+    @Test
+    fun proofreadManifestRoundTrips() {
+        val manifest = mapOf(2L to "aa", 10L to "bb")
+        assertEquals(manifest,
+            parseProofreadManifest(proofreadManifestJson(manifest)))
+        assertEquals(emptyMap<Long, String>(),
+            parseProofreadManifest(""))
+        assertEquals("1 improved chapter", improvedChaptersLabel(1))
+        assertEquals("30 improved chapters", improvedChaptersLabel(30))
     }
 }

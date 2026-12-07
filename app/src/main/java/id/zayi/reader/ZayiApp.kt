@@ -27,7 +27,7 @@ class ZayiApp : Application() {
         db = Room.databaseBuilder(this, ZayiDatabase::class.java, "zayi.db")
             .addMigrations(
                 ZayiDatabase.MIGRATION_1_2, ZayiDatabase.MIGRATION_2_3,
-                ZayiDatabase.MIGRATION_3_4)
+                ZayiDatabase.MIGRATION_3_4, ZayiDatabase.MIGRATION_4_5)
             // No destructive fallback: progress, downloads,
             // quotes, and sessions must survive every update.
             // A missing migration fails loud in tests instead

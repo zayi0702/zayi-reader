@@ -353,6 +353,53 @@ class ApiClient(private val secrets: SecretStore) {
     }
 
     /**
+     * Ask for proofread chapters this copy does not hold yet.
+     * [knownJson] maps chapter index to corrected-text hash.
+     * Only changed chapters travel, as a small zip. Returns
+     * false when the server says the copy is already current.
+     */
+    suspend fun downloadProofreadDelta(
+        bookId: Long, knownJson: String, target: File,
+    ): Boolean = withContext(Dispatchers.IO) {
+        target.parentFile?.mkdirs()
+        val body = "{\"known\":$knownJson}"
+            .toRequestBody("application/json; charset=utf-8".toMediaType())
+        http.newCall(
+            request("/api/books/$bookId/proofread-delta")
+                .post(body).build()
+        ).execute().use { resp ->
+            if (!resp.isSuccessful) {
+                throw ApiException(resp.code,
+                    plainApiError(resp.code, bookContext = true))
+            }
+            val type = resp.header("Content-Type").orEmpty()
+            if (!type.contains("zip")) return@use false
+            val respBody = resp.body
+                ?: throw ApiException(0, LOAD_FAILED_MESSAGE)
+            val total = respBody.contentLength()
+            var done = 0L
+            respBody.byteStream().use { input ->
+                target.outputStream().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        output.write(buffer, 0, read)
+                        done += read
+                    }
+                }
+            }
+            if (done <= 0 || (total > 0 && done != total)) {
+                target.delete()
+                throw ApiException(0,
+                    "The improved chapters did not finish " +
+                        "downloading. Try again.")
+            }
+            true
+        }
+    }
+
+    /**
      * Stream the EPUB to [target]. Writes to a .part file first, then renames,
      * so a cut download never looks like a finished book.
      */

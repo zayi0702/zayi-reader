@@ -1,5 +1,10 @@
 package id.zayi.reader.data
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 import java.security.MessageDigest
 import java.util.zip.CRC32
@@ -29,11 +34,26 @@ data class DeltaMeta(
     val newChapters: Long,
     val prefixSha256: String,
     val replace: List<String>,
+    /** "chapters" for new chapters, "proofread" for edited text. */
+    val kind: String = "chapters",
+    /** Hash of every proofread chapter on the server. */
+    val proofreadVersion: String = "",
+    /** Chapter index to hash of its corrected text. */
+    val proofreadManifest: Map<Long, String> = emptyMap(),
+    val changedChapters: List<Long> = emptyList(),
+    val removedChapters: List<Long> = emptyList(),
+    val hrefByChapter: Map<Long, String> = emptyMap(),
+    /** Entry name to hash of the payload bytes sent. */
+    val entrySha256: Map<String, String> = emptyMap(),
 )
 
 /** Plain words for the notice. One chapter is never "1 chapters". */
 fun newChaptersLabel(count: Long): String =
     if (count == 1L) "1 new chapter" else "$count new chapters"
+
+/** Plain words for proofread text arriving in a downloaded book. */
+fun improvedChaptersLabel(count: Long): String =
+    if (count == 1L) "1 improved chapter" else "$count improved chapters"
 
 private val STABLE_ENTRIES = setOf("mimetype", "META-INF/container.xml")
 
@@ -87,26 +107,162 @@ fun readDeltaMeta(deltaZip: File): DeltaMeta? = try {
     ZipFile(deltaZip).use { zip ->
         val entry = zip.getEntry("delta.json") ?: return null
         val text = zip.getInputStream(entry).bufferedReader().readText()
+        val root = Json.parseToJsonElement(text).jsonObject
         fun longField(name: String): Long? =
-            Regex("\"$name\"\\s*:\\s*(-?\\d+)").find(text)
-                ?.groupValues?.get(1)?.toLongOrNull()
-        val prefix = Regex("\"prefix_sha256\"\\s*:\\s*\"([0-9a-f]+)\"")
-            .find(text)?.groupValues?.get(1) ?: return null
-        val replaceBlock = Regex("\"replace\"\\s*:\\s*\\[(.*?)]", RegexOption.DOT_MATCHES_ALL)
-            .find(text)?.groupValues?.get(1) ?: return null
-        val replace = Regex("\"([^\"]+)\"").findAll(replaceBlock)
-            .map { it.groupValues[1] }.toList()
+            root[name]?.jsonPrimitive?.content?.toLongOrNull()
+        fun stringField(name: String): String =
+            root[name]?.jsonPrimitive?.content.orEmpty()
+        fun stringList(name: String): List<String> =
+            root[name]?.jsonArray?.map { it.jsonPrimitive.content }
+                ?: emptyList()
+        fun longList(name: String): List<Long> =
+            root[name]?.jsonArray?.mapNotNull {
+                it.jsonPrimitive.content.toLongOrNull()
+            } ?: emptyList()
+        fun longStringMap(name: String): Map<Long, String> =
+            (root[name] as? JsonObject)?.entries?.mapNotNull { (k, v) ->
+                k.toLongOrNull()?.let { it to v.jsonPrimitive.content }
+            }?.toMap() ?: emptyMap()
+        fun stringMap(name: String): Map<String, String> =
+            (root[name] as? JsonObject)?.entries?.associate { (k, v) ->
+                k to v.jsonPrimitive.content
+            } ?: emptyMap()
+        val kind = stringField("kind").ifEmpty { "chapters" }
+        val prefix = stringField("prefix_sha256")
+        // A chapters delta must carry its safety hash. A
+        // proofread delta carries per-entry hashes instead.
+        if (kind != "proofread" && prefix.isEmpty()) return null
         DeltaMeta(
             bookId = longField("book_id") ?: return null,
-            fromChapters = longField("from_chapters") ?: return null,
-            toChapters = longField("to_chapters") ?: return null,
-            newChapters = longField("new_chapters") ?: return null,
+            fromChapters = longField("from_chapters") ?: 0,
+            toChapters = longField("to_chapters") ?: 0,
+            newChapters = longField("new_chapters") ?: 0,
             prefixSha256 = prefix,
-            replace = replace,
+            replace = stringList("replace"),
+            kind = kind,
+            proofreadVersion = stringField("proofread_version"),
+            proofreadManifest = longStringMap("proofread_manifest"),
+            changedChapters = longList("changed"),
+            removedChapters = longList("removed"),
+            hrefByChapter = longStringMap("href_by_idx"),
+            entrySha256 = stringMap("entry_sha256"),
         )
     }
 } catch (e: Exception) {
     null
+}
+
+fun sha256Hex(bytes: ByteArray): String =
+    MessageDigest.getInstance("SHA-256").digest(bytes)
+        .joinToString("") { "%02x".format(it) }
+
+/** Manifest JSON the app sends back as what it already holds. */
+fun proofreadManifestJson(manifest: Map<Long, String>): String =
+    manifest.entries.sortedBy { it.key }.joinToString(
+        ",", prefix = "{", postfix = "}") {
+        "\"${it.key}\":\"${it.value}\""
+    }
+
+fun parseProofreadManifest(text: String): Map<Long, String> = try {
+    if (text.isBlank()) emptyMap() else
+        Json.parseToJsonElement(text).jsonObject.entries
+            .mapNotNull { (k, v) ->
+                k.toLongOrNull()?.let { it to v.jsonPrimitive.content }
+            }.toMap()
+} catch (e: Exception) {
+    emptyMap()
+}
+
+data class ProofreadMerge(
+    /** Chapters whose text actually changed on this device. */
+    val applied: Int,
+    /** Manifest to store: only chapters held in the local file. */
+    val manifest: Map<Long, String>,
+)
+
+/**
+ * Merge proofread chapters into [local], writing [out].
+ * Only chapter entries named by the delta change; every
+ * other entry is copied byte for byte, so progress and
+ * bookmarks (database rows keyed by chapter) stay exact.
+ * Payload hashes must match delta.json. A chapter the
+ * local copy does not hold yet is skipped and left out
+ * of the stored manifest, so it arrives with its chapter.
+ * Null on any mismatch: the caller keeps the old copy.
+ */
+fun mergeProofreadDelta(
+    local: File, deltaZip: File, out: File,
+): ProofreadMerge? {
+    val meta = readDeltaMeta(deltaZip) ?: return null
+    if (meta.kind != "proofread") return null
+    val payload = mutableMapOf<String, ByteArray>()
+    ZipFile(deltaZip).use { zip ->
+        for (name in meta.replace) {
+            val entry = zip.getEntry(name) ?: return null
+            val bytes = zip.getInputStream(entry).readBytes()
+            val want = meta.entrySha256[name]
+            if (want != null && sha256Hex(bytes) != want) return null
+            payload[name] = bytes
+        }
+    }
+    val localNames = mutableSetOf<String>()
+    ZipFile(local).use { zip ->
+        val entries = zip.entries()
+        while (entries.hasMoreElements()) {
+            localNames += entries.nextElement().name
+        }
+    }
+    // Chapters applied here: changed or restored, held locally.
+    val appliedIdx = (meta.changedChapters + meta.removedChapters)
+        .filter { idx ->
+            meta.hrefByChapter[idx]?.let { it in localNames } == true
+        }
+    val appliedHrefs = appliedIdx
+        .mapNotNull { meta.hrefByChapter[it] }.toSet()
+    // Stored manifest: server manifest, minus chapters whose
+    // file this copy does not hold yet.
+    val manifest = meta.proofreadManifest.filter { (idx, _) ->
+        val href = meta.hrefByChapter[idx]
+        if (href != null) href in localNames
+        else idx !in meta.changedChapters
+    }
+    val written = mutableSetOf<String>()
+    ZipFile(local).use { zip ->
+        ZipOutputStream(out.outputStream().buffered()).use { zos ->
+            val mime = zip.getEntry("mimetype")
+            val mimeBytes = if (mime != null) {
+                zip.getInputStream(mime).readBytes()
+            } else {
+                "application/epub+zip".toByteArray(Charsets.US_ASCII)
+            }
+            val mimeEntry = ZipEntry("mimetype").apply {
+                method = ZipEntry.STORED
+                size = mimeBytes.size.toLong()
+                crc = CRC32().apply { update(mimeBytes) }.value
+            }
+            zos.putNextEntry(mimeEntry)
+            zos.write(mimeBytes)
+            zos.closeEntry()
+            written += "mimetype"
+            val entries = zip.entries()
+            while (entries.hasMoreElements()) {
+                val entry = entries.nextElement()
+                if (entry.isDirectory || entry.name in written) continue
+                val bytes = if (entry.name in appliedHrefs) {
+                    payload[entry.name]
+                        ?: zip.getInputStream(entry).readBytes()
+                } else {
+                    zip.getInputStream(entry).readBytes()
+                }
+                zos.putNextEntry(ZipEntry(entry.name))
+                zos.write(bytes)
+                zos.closeEntry()
+                written += entry.name
+            }
+        }
+    }
+    if (!isValidEpubFile(out)) return null
+    return ProofreadMerge(appliedIdx.size, manifest)
 }
 
 /**

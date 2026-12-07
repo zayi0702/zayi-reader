@@ -347,7 +347,28 @@ fun DetailScreen(
                             modifier = Modifier.heightIn(min = 48.dp)
                                 .padding(vertical = 12.dp),
                         )
-                        Spacer(Modifier.height(12.dp))
+                        if (pendingChapters <= 0) {
+                            SecondaryAction(
+                                "Check for improved chapters",
+                                enabled = !busy,
+                            ) {
+                                scope.launch {
+                                    busy = true; notice = null
+                                    try {
+                                        notice = app.repository
+                                            .updateDownloadedBook(bookId)
+                                            ?: "Already up to date."
+                                    } catch (e: Exception) {
+                                        authError = isAuthError(e)
+                                        notice = plainErrorMessage(
+                                            e, bookContext = true)
+                                    } finally {
+                                        busy = false
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(12.dp))
+                        }
                         SecondaryAction("Delete download", enabled = !busy) {
                             confirmDeleteDownload = true
                         }

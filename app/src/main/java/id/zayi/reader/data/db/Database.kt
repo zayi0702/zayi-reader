@@ -50,6 +50,12 @@ data class DownloadEntity(
     val downloadedAtMs: Long,
     /** Chapters held in the downloaded file. 0 = not counted yet. */
     val chapters: Long = 0,
+    /**
+     * Proofread chapters held in the file, as JSON mapping
+     * chapter index to corrected-text hash. Empty: none yet.
+     * The check sends this, so only changed chapters travel.
+     */
+    val proofreadManifest: String = "",
 )
 
 /** Local progress. Written on every page turn, before any network call. */
@@ -226,7 +232,7 @@ interface ProgressDao {
         ProgressEntity::class, ProgressQueueEntity::class,
         SessionEntity::class, AnnotationEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = false,
 )
 abstract class ZayiDatabase : RoomDatabase() {
@@ -237,6 +243,15 @@ abstract class ZayiDatabase : RoomDatabase() {
     abstract fun annotations(): AnnotationDao
 
     companion object {
+        /** v5 remembers proofread chapters held in each download. */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `downloads` ADD COLUMN " +
+                        "`proofreadManifest` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         /** v4 counts chapters in each download, for new-chapter updates. */
         val MIGRATION_3_4 = object : Migration(3, 4) {
             override fun migrate(db: SupportSQLiteDatabase) {

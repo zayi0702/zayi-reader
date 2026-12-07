@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.14.5 — 2026-12-08
+
+Improved chapters reach downloaded books.
+
+- When chapters are proofread on the server, the app
+  checks on open and downloads only the changed
+  chapters, not the whole book.
+- Text never changes while you read. Improved
+  chapters wait beside the book and merge when you
+  close it, so your exact place stays put. They
+  show next time you open the book.
+- A fresh download already holds the improved text.
+- Book page: "Check for improved chapters" for a
+  downloaded book. Offline reading is unchanged;
+  edits simply wait for a connection.
+
 ## 1.14.4 — 2026-12-07
 
 E-ink mode, audited and fixed.
