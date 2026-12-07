@@ -417,38 +417,80 @@ class UpdateChecker(private val context: Context) {
             val dir = File(base, "updates").apply { mkdirs() }
             val target = File(dir, "zayi-reader-${info.version}.apk")
             val part = File(dir, target.name + ".part")
-            val request = Request.Builder().url(url)
-                .header("User-Agent", "ZayiReader/${BuildConfig.VERSION_NAME}").build()
-            http.newCall(request).execute().use { resp ->
-                check(resp.isSuccessful) { UPDATE_DOWNLOAD_FAILED_MESSAGE }
-                val body = resp.body ?: error(UPDATE_DOWNLOAD_FAILED_MESSAGE)
-                val total = body.contentLength().takeIf { it > 0 } ?: info.apkSize
-                var done = 0L
-                body.byteStream().use { input ->
-                    part.outputStream().use { output ->
-                        val buffer = ByteArray(64 * 1024)
-                        while (true) {
-                            val read = input.read(buffer)
-                            if (read < 0) break
-                            output.write(buffer, 0, read); done += read
-                            onProgress(done, total)
+            if (part.exists()) part.delete()
+            // A long download can drop part-way (tunnel, phone
+            // data). Resume from the byte reached with a Range
+            // request instead of starting over or failing.
+            var done = 0L
+            var total = info.apkSize
+            var lastError: Exception? = null
+            for (attempt in 0 until 6) {
+                if (total > 0 && done >= total) break
+                try {
+                    val builder = Request.Builder().url(url)
+                        .header("User-Agent",
+                            "ZayiReader/${BuildConfig.VERSION_NAME}")
+                    if (done > 0) {
+                        builder.header("Range", "bytes=$done-")
+                    }
+                    http.newCall(builder.build()).execute().use { resp ->
+                        check(resp.isSuccessful) {
+                            UPDATE_DOWNLOAD_FAILED_MESSAGE
+                        }
+                        val body = resp.body
+                            ?: error(UPDATE_DOWNLOAD_FAILED_MESSAGE)
+                        if (done > 0 && resp.code == 200) {
+                            // Server ignored the range: start over.
+                            done = 0L
+                            if (part.exists()) part.delete()
+                        }
+                        if (resp.code == 206) {
+                            // Content-Range: bytes start-end/total
+                            resp.header("Content-Range")
+                                ?.substringAfterLast('/')
+                                ?.toLongOrNull()?.let { total = it }
+                        } else {
+                            body.contentLength().takeIf { it > 0 }
+                                ?.let { total = it }
+                        }
+                        body.byteStream().use { input ->
+                            java.io.FileOutputStream(part, done > 0)
+                                .use { output ->
+                                    val buffer = ByteArray(64 * 1024)
+                                    while (true) {
+                                        val read = input.read(buffer)
+                                        if (read < 0) break
+                                        output.write(buffer, 0, read)
+                                        done += read
+                                        onProgress(done, total)
+                                    }
+                                }
                         }
                     }
+                    if (total <= 0 || done >= total) break
+                    // Short body with no error: resume next round.
+                } catch (e: Exception) {
+                    lastError = e
+                    if (attempt == 5) throw e
+                    delay(800L * (attempt + 1))
                 }
-                if (info.apkSize > 0) check(done == info.apkSize) {
+            }
+            if (total > 0) check(done == total) {
+                UPDATE_CHECK_FAILED_MESSAGE
+            }
+            if (info.apkSize > 0) check(done == info.apkSize) {
+                UPDATE_CHECK_FAILED_MESSAGE
+            }
+            if (info.sha256 != null) {
+                check(sha256Hex(part) == info.sha256) {
                     UPDATE_CHECK_FAILED_MESSAGE
                 }
-                if (info.sha256 != null) {
-                    check(sha256Hex(part) == info.sha256) {
-                        UPDATE_CHECK_FAILED_MESSAGE
-                    }
-                }
-                if (target.exists()) target.delete()
-                check(part.renameTo(target)) {
-                    UPDATE_DOWNLOAD_FAILED_MESSAGE
-                }
-                target
             }
+            if (target.exists()) target.delete()
+            check(part.renameTo(target)) {
+                UPDATE_DOWNLOAD_FAILED_MESSAGE
+            }
+            target
         }
 
     private fun sha256Hex(file: File): String {

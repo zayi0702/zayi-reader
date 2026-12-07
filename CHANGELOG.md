@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.13.15 — 2026-12-07
+
+Update downloads resume if the connection drops.
+
+- A long update download can stop part-way on
+  phone data or through the tunnel.
+- The app now continues from the byte it reached
+  instead of starting over or failing.
+- Size and hash are still checked before install.
+
 ## 1.13.14 — 2026-12-07
 
 Updates no longer depend on GitHub alone.
