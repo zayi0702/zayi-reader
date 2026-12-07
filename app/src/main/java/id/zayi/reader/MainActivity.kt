@@ -42,6 +42,11 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -97,6 +102,12 @@ class MainActivity : FragmentActivity() {
         setContent { ZayiRoot() }
     }
 
+    override fun onPause() {
+        super.onPause()
+        // Coalesced settings writes land before the app sleeps.
+        (application as? ZayiApp)?.settings?.flush()
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean =
         VolumeKeyBus.onKey(event) || super.dispatchKeyEvent(event)
 }
@@ -127,12 +138,49 @@ private fun TabIcon(entry: Tab, showUpdateDot: Boolean) {
     }
 }
 
-private sealed interface Destination {
+sealed interface Destination {
     data object Tabs : Destination
     data class Detail(val bookId: Long) : Destination
     /** [fromDetail] true: Back returns to details. False: Back to the tabs. */
     data class Reader(val bookId: Long, val fromDetail: Boolean = true) : Destination
 }
+
+/** Plain saved form of a destination, for rememberSaveable. */
+fun encodeDestination(destination: Destination): String = when (destination) {
+    Destination.Tabs -> "tabs"
+    is Destination.Detail -> "detail:${destination.bookId}"
+    is Destination.Reader ->
+        "reader:${destination.bookId}:${if (destination.fromDetail) 1 else 0}"
+}
+
+fun decodeDestination(text: String): Destination {
+    val parts = text.split(":")
+    val id = parts.getOrNull(1)?.toLongOrNull()
+    return when {
+        parts.firstOrNull() == "detail" && id != null ->
+            Destination.Detail(id)
+        parts.firstOrNull() == "reader" && id != null ->
+            Destination.Reader(id, parts.getOrNull(2) == "1")
+        else -> Destination.Tabs
+    }
+}
+
+private val TabSaver = Saver<Tab, String>(
+    save = { it.name },
+    restore = { name ->
+        runCatching { Tab.valueOf(name) }.getOrDefault(Tab.HOME)
+    },
+)
+
+private val DestinationSaver = Saver<Destination, String>(
+    save = { encodeDestination(it) },
+    restore = { decodeDestination(it) },
+)
+
+private val DetailStackSaver = listSaver<List<Long>, Long>(
+    save = { it },
+    restore = { it },
+)
 
 @Composable
 private fun ZayiRoot() {
@@ -140,20 +188,28 @@ private fun ZayiRoot() {
     val app = context.applicationContext as ZayiApp
     val settings by app.settings.state.collectAsState()
     var loggedIn by remember { mutableStateOf(app.secrets.isLoggedIn) }
-    var tab by remember { mutableStateOf(Tab.HOME) }
+    var tab by rememberSaveable(stateSaver = TabSaver) {
+        mutableStateOf(Tab.HOME)
+    }
     // Held here so Detail -> Back keeps the search (defect 8).
     val browseState = remember { BrowseState() }
     val homeState = remember { HomeState() }
     val libraryState = remember { LibraryState() }
     val settingsState = remember { SettingsState() }
-    var destination by remember { mutableStateOf<Destination>(Destination.Tabs) }
+    // Navigation survives rotation and process death: the
+    // destination is saved as one plain string.
+    var destination by rememberSaveable(stateSaver = DestinationSaver) {
+        mutableStateOf<Destination>(Destination.Tabs)
+    }
     // The book read last, for the floating continue button.
     // Progress writes move this at once, on every page turn.
     val latestRead by app.repository.latestReadFlow
         .collectAsState(initial = null)
     // Detail page stack: a volume tap pushes, Back returns to the
     // first book page instead of losing it to the tabs.
-    var detailStack by remember { mutableStateOf<List<Long>>(emptyList()) }
+    var detailStack by rememberSaveable(stateSaver = DetailStackSaver) {
+        mutableStateOf<List<Long>>(emptyList())
+    }
     // A saved newer version lights the Settings dot at once.
     // Once this app is that version, the dot is gone.
     val availableUpdateVersion = updateBadgeVersion(
@@ -302,6 +358,11 @@ private fun ZayiRoot() {
                 return@Surface
             }
 
+            // Back from a tab goes Home first, never straight out.
+            BackHandler(
+                enabled = destination == Destination.Tabs &&
+                    tab != Tab.HOME,
+            ) { tab = Tab.HOME }
             BackHandler(enabled = destination != Destination.Tabs) {
                 destination = when (val current = destination) {
                     is Destination.Reader ->
@@ -326,6 +387,27 @@ private fun ZayiRoot() {
                 destination = Destination.Tabs
                 detailStack = emptyList()
                 tab = Tab.HOME
+            }
+
+            val navScope = rememberCoroutineScope()
+            fun onTabClick(entry: Tab) {
+                if (tab == entry) {
+                    // Re-tap: back to the top of that tab.
+                    navScope.launch {
+                        when (entry) {
+                            Tab.HOME -> homeState.listState
+                                .animateScrollToItem(0)
+                            Tab.BROWSE -> browseState.gridState
+                                .animateScrollToItem(0)
+                            Tab.LIBRARY -> libraryState.listState
+                                .animateScrollToItem(0)
+                            Tab.SETTINGS -> settingsState.scrollState
+                                .animateScrollTo(0)
+                        }
+                    }
+                } else {
+                    tab = entry
+                }
             }
 
             when (val current = destination) {
@@ -375,7 +457,7 @@ private fun ZayiRoot() {
                                         Tab.entries.forEach { entry ->
                                             NavigationBarItem(
                                                 selected = tab == entry,
-                                                onClick = { tab = entry },
+                                                onClick = { onTabClick(entry) },
                                                 // Solid accent pill (black in
                                                 // e-ink), never lavender.
                                                 colors = NavigationBarItemDefaults.colors(
@@ -414,7 +496,7 @@ private fun ZayiRoot() {
                                         Tab.entries.forEach { entry ->
                                             NavigationRailItem(
                                                 selected = tab == entry,
-                                                onClick = { tab = entry },
+                                                onClick = { onTabClick(entry) },
                                                 colors = NavigationRailItemDefaults.colors(
                                                     selectedIconColor =
                                                         MaterialTheme.colorScheme.onPrimary,

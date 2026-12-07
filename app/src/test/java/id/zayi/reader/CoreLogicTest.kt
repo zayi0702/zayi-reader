@@ -1,6 +1,7 @@
 package id.zayi.reader
 
 import id.zayi.reader.data.BookCard
+import id.zayi.reader.ui.settings.noticeIsError
 import id.zayi.reader.data.DEFAULT_SERVER_URL
 import id.zayi.reader.data.advancedServerField
 import id.zayi.reader.data.bookmarksAtPlace
@@ -1201,5 +1202,28 @@ class CoreLogicTest {
             autoLoad = false, lastVisibleIndex = 95, itemCount = 100,
             page = 1, totalPages = 3, loading = false,
             loadingMore = false, searching = false))
+    }
+
+    @Test
+    fun noticeColourMatchesMeaning() {
+        assertTrue(noticeIsError("Could not check for updates. Try again."))
+        assertTrue(noticeIsError("Add your font first."))
+        assertFalse(noticeIsError("Connected. Settings saved."))
+        assertFalse(noticeIsError("This is the latest version."))
+    }
+
+    @Test
+    fun navigationSurvivesSaveAndRestore() {
+        assertEquals(Destination.Tabs,
+            decodeDestination(encodeDestination(Destination.Tabs)))
+        assertEquals(Destination.Detail(42),
+            decodeDestination(encodeDestination(Destination.Detail(42))))
+        assertEquals(Destination.Reader(7, true),
+            decodeDestination(
+                encodeDestination(Destination.Reader(7, true))))
+        assertEquals(Destination.Reader(7, false),
+            decodeDestination(
+                encodeDestination(Destination.Reader(7, false))))
+        assertEquals(Destination.Tabs, decodeDestination("junk"))
     }
 }

@@ -17,12 +17,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -95,7 +94,7 @@ class HomeState {
     var error by mutableStateOf<String?>(null)
     var authError by mutableStateOf(false)
     var loadedOnce by mutableStateOf(false)
-    val scrollState = ScrollState(0)
+    val listState = LazyListState()
     private val rowStates = mutableMapOf<String, LazyListState>()
     fun rowState(title: String): LazyListState =
         rowStates.getOrPut(title) { LazyListState() }
@@ -222,29 +221,40 @@ fun HomeScreen(
             }
         },
     ) {
-        Column(Modifier.fillMaxSize().verticalScroll(state.scrollState)) {
-            SearchEntry(onOpenSearch)
+        // LazyColumn: only rows near the screen compose, so
+        // ~120 covers no longer load up front on Home.
+        LazyColumn(Modifier.fillMaxSize(), state = state.listState) {
+            item(key = "search") { SearchEntry(onOpenSearch) }
             when {
-                loading -> {
-                    SectionTitle("Continue reading")
-                    SkeletonRow(showProgress = true)
-                    SectionTitle("Recommended by genre"); SkeletonRow()
+                loading -> item(key = "loading") {
+                    Column {
+                        SectionTitle("Continue reading")
+                        SkeletonRow(showProgress = true)
+                        SectionTitle("Recommended by genre"); SkeletonRow()
+                    }
                 }
-                error != null && rows.isEmpty -> ErrorState(
-                    error!!,
-                    onRetry = {
-                        scope.launch { loading = true; refresh(); loading = false }
-                    },
-                    onSignInAgain = if (authError) onSignInAgain else null,
-                )
-                rows.isEmpty -> EmptyState(
-                    "No books yet",
-                    "No books were found. Pull down to try again.",
-                    actionLabel = "Browse books",
-                    onAction = onBrowse,
-                )
+                error != null && rows.isEmpty -> item(key = "error") {
+                    ErrorState(
+                        error!!,
+                        onRetry = {
+                            scope.launch {
+                                loading = true; refresh(); loading = false
+                            }
+                        },
+                        onSignInAgain =
+                            if (authError) onSignInAgain else null,
+                    )
+                }
+                rows.isEmpty -> item(key = "empty") {
+                    EmptyState(
+                        "No books yet",
+                        "No books were found. Pull down to try again.",
+                        actionLabel = "Browse books",
+                        onAction = onBrowse,
+                    )
+                }
                 else -> {
-                    if (authError) {
+                    if (authError) item(key = "auth") {
                         Row(
                             Modifier.fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 8.dp),
@@ -264,60 +274,92 @@ fun HomeScreen(
                         }
                     }
                     if (rows.continueReading.isNotEmpty()) {
-                        SectionTitle("Continue reading")
-                        Text(
-                            "Tap a book to keep reading. " +
-                                "Use the info button for details.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        BookRow(
-                            rows.continueReading, showProgress = true,
-                            listState = state.rowState("continue"),
-                            showArrows = showArrows,
-                            onTap = onResumeBook, onInfo = onOpenBook,
-                        )
+                        item(key = "continue") {
+                            Column {
+                                SectionTitle("Continue reading")
+                                Text(
+                                    "Tap a book to keep reading. " +
+                                        "Use the info button for details.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme
+                                        .onSurfaceVariant,
+                                    modifier = Modifier
+                                        .padding(horizontal = 16.dp),
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                BookRow(
+                                    rows.continueReading,
+                                    showProgress = true,
+                                    listState = state.rowState("continue"),
+                                    showArrows = showArrows,
+                                    onTap = onResumeBook,
+                                    onInfo = onOpenBook,
+                                )
+                            }
+                        }
                     }
                     if (rows.recommended.isNotEmpty()) {
-                        SectionTitle("Recommended by genre")
-                        BookRow(rows.recommended, showProgress = false, onTap = onOpenBook,
-                            listState = state.rowState("recommended"),
-                            showArrows = showArrows)
+                        item(key = "recommended") {
+                            Column {
+                                SectionTitle("Recommended by genre")
+                                BookRow(
+                                    rows.recommended,
+                                    showProgress = false,
+                                    onTap = onOpenBook,
+                                    listState = state.rowState("recommended"),
+                                    showArrows = showArrows)
+                            }
+                        }
                     }
-                    RankingSection(
-                        kind = state.rankingKind,
-                        row = state.rankingByKind[state.rankingKind]
-                            ?: rows.ranking.takeIf {
-                                it.kind == state.rankingKind
-                            },
-                        listState = state.rowState(
-                            "ranking-" + state.rankingKind),
-                        showArrows = showArrows,
-                        onPick = { pickRanking(it) },
-                        onOpenBook = onOpenBook,
-                    )
+                    item(key = "ranking") {
+                        RankingSection(
+                            kind = state.rankingKind,
+                            row = state.rankingByKind[state.rankingKind]
+                                ?: rows.ranking.takeIf {
+                                    it.kind == state.rankingKind
+                                },
+                            listState = state.rowState(
+                                "ranking-" + state.rankingKind),
+                            showArrows = showArrows,
+                            onPick = { pickRanking(it) },
+                            onOpenBook = onOpenBook,
+                        )
+                    }
                     if (rows.recentlyUpdated.isNotEmpty()) {
-                        SectionTitle("Recently updated")
-                        BookRow(rows.recentlyUpdated, showProgress = false, onTap = onOpenBook,
-                            listState = state.rowState("recent"),
-                            showArrows = showArrows)
+                        item(key = "recent") {
+                            Column {
+                                SectionTitle("Recently updated")
+                                BookRow(
+                                    rows.recentlyUpdated,
+                                    showProgress = false,
+                                    onTap = onOpenBook,
+                                    listState = state.rowState("recent"),
+                                    showArrows = showArrows)
+                            }
+                        }
                     }
                     if (rows.random.isNotEmpty()) {
-                        SectionTitle("Random picks")
-                        BookRow(rows.random, showProgress = false, onTap = onOpenBook,
-                            listState = state.rowState("random"),
-                            showArrows = showArrows)
+                        item(key = "random") {
+                            Column {
+                                SectionTitle("Random picks")
+                                BookRow(
+                                    rows.random,
+                                    showProgress = false,
+                                    onTap = onOpenBook,
+                                    listState = state.rowState("random"),
+                                    showArrows = showArrows)
+                            }
+                        }
                     }
                 }
             }
-            // Clear of the floating continue button.
-            Box(Modifier.height(96.dp))
+            item(key = "bottom-clear") {
+                // Clear of the floating continue button.
+                Box(Modifier.height(96.dp))
+            }
         }
     }
 }
-
 
 /**
  * Ranking row: title and selector on one row, the server

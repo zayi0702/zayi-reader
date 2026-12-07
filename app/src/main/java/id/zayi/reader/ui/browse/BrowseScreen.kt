@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -59,6 +60,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -487,6 +489,7 @@ fun BrowseScreen(
         if (shouldLoadMore) loadMore()
     }
     val searchFocus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(state.focusRequest) {
         if (state.focusRequest > 0) {
             runCatching { searchFocus.requestFocus() }
@@ -527,6 +530,11 @@ fun BrowseScreen(
             },
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = {
+                searchJob?.cancel()
+                keyboard?.hide()
+                reload()
+            }),
             modifier = Modifier.fillMaxWidth()
                 .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 8.dp)
                 .height(52.dp).focusRequester(searchFocus)
@@ -573,7 +581,9 @@ fun BrowseScreen(
                         picked = selectedGenres.isEmpty(),
                         role = Role.RadioButton,
                     ) {
-                        selectedGenres = emptySet(); reload()
+                        // Picks wait for Done: one load for
+                        // the whole selection, not one a tap.
+                        selectedGenres = emptySet()
                     }
                     HorizontalDivider(
                         modifier = Modifier.padding(
@@ -588,7 +598,6 @@ fun BrowseScreen(
                             selectedGenres = if (genre in selectedGenres)
                                 selectedGenres - genre
                                 else selectedGenres + genre
-                            reload()
                         }
                     }
                     HorizontalDivider(
@@ -601,7 +610,7 @@ fun BrowseScreen(
                                 "Done",
                                 color = MaterialTheme.colorScheme.primary)
                         },
-                        onClick = { openMenu = null },
+                        onClick = { openMenu = null; reload() },
                         modifier = Modifier
                             .padding(horizontal = 8.dp, vertical = 4.dp)
                             .heightIn(min = 48.dp),
@@ -726,6 +735,12 @@ fun BrowseScreen(
                             keyboardOptions = KeyboardOptions(
                                 keyboardType = KeyboardType.Number,
                                 imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = {
+                                searchJob?.cancel()
+                                keyboard?.hide()
+                                openMenu = null
+                                reload()
+                            }),
                             modifier = Modifier.weight(1f).height(48.dp)
                                 .semantics {
                                     contentDescription =

@@ -5,6 +5,8 @@ import id.zayi.reader.ui.AppTheme
 import id.zayi.reader.ui.ReaderTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import android.os.Handler
+import android.os.Looper
 
 /** Paragraph alignment in the reader. */
 enum class ReaderAlignment { LEFT, JUSTIFY, CENTER, RIGHT }
@@ -130,6 +132,8 @@ data class AppSettings(
 )
 
 class SettingsStore(context: Context) {
+    private val writeHandler = Handler(Looper.getMainLooper())
+    private var pendingWrite: Runnable? = null
     private val prefs = context.getSharedPreferences("zayi_settings", Context.MODE_PRIVATE)
     private val _state = MutableStateFlow(load())
     val state: StateFlow<AppSettings> = _state
@@ -225,6 +229,22 @@ class SettingsStore(context: Context) {
     fun update(transform: (AppSettings) -> AppSettings) {
         val next = transform(_state.value)
         _state.value = next
+        // Sliders fire many times a second. State moves at
+        // once for live preview; the disk write coalesces.
+        pendingWrite?.let { writeHandler.removeCallbacks(it) }
+        val write = Runnable { writeNow(next) }
+        pendingWrite = write
+        writeHandler.postDelayed(write, SETTINGS_WRITE_DELAY_MS)
+    }
+
+    /** Write any coalesced change now (slider released, app pausing). */
+    fun flush() {
+        pendingWrite?.let { writeHandler.removeCallbacks(it) }
+        pendingWrite = null
+        writeNow(_state.value)
+    }
+
+    private fun writeNow(next: AppSettings) {
         prefs.edit()
             .putBoolean("eink", next.appTheme == AppTheme.EINK)
             .putString("app_theme", next.appTheme.name)
@@ -287,6 +307,9 @@ class SettingsStore(context: Context) {
             .apply()
     }
 }
+
+/** Disk-write delay that coalesces slider drags. */
+const val SETTINGS_WRITE_DELAY_MS = 400L
 
 /**
  * True when the day theme applies. Schedule wraps past midnight when the

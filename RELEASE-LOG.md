@@ -815,3 +815,20 @@ server, public URL 200. Server tests 72 pass, blue/green
 deploy green:8078. App unit tests pass incl EpubDeltaTest.
 APK 19,360,732 bytes, SHA-256
 8a02c2ea0150477003ac6f6b63c0861a1901aa983c949569ce37e33978c2f86c.
+
+## 1.14.0 — 2026-12-07
+
+Finish pass (Zen nonstop mandate): deferred list cleared.
+Home LazyColumn per row (~120 covers no longer compose up
+front); NotesSheet LazyColumn for quotes + paragraphs;
+SettingsStore writes coalesce 400 ms, flush on slider
+release and onPause; Browse genre picks load once on Done,
+search/chapter IME Done loads at once and hides keyboard;
+settings notices error colour only for trouble
+(noticeIsError, tested); navigation rememberSaveable with
+Tab/Destination/detail-stack savers (encode/decode tested),
+Back from tab goes Home, tab re-tap scrolls to top;
+destructive Room fallback removed so updates never wipe
+progress/downloads/quotes/sessions. Tests pass incl 2 new.
+APK 19,427,040 bytes, SHA-256
+6596093d346f432ded79e937a0df502e06e2df458c951f1089c57aeed7724463.

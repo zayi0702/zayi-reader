@@ -258,8 +258,7 @@ fun SettingsScreen(
             }
             if (accountNotice != null) {
                 Spacer(Modifier.height(12.dp))
-                Text(accountNotice!!, style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.primary)
+                NoticeText(accountNotice!!)
             }
         }
         // Clear gap in both states: Advanced open or closed,
@@ -293,8 +292,7 @@ fun SettingsScreen(
             else "App colours saved. Book colours now match."
         }
         if (themeNotice != null) {
-            Text(themeNotice!!, style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.primary)
+            NoticeText(themeNotice!!)
             Spacer(Modifier.height(8.dp))
         }
         Text(
@@ -318,8 +316,7 @@ fun SettingsScreen(
             }
         }
         if (autoNotice != null) {
-            Text(autoNotice!!, style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.primary)
+            NoticeText(autoNotice!!)
             Spacer(Modifier.height(8.dp))
         }
         if (settings.autoTheme == AutoTheme.SCHEDULE) {
@@ -436,8 +433,7 @@ fun SettingsScreen(
             ) { Text(if (fontBusy) "Adding" else "Add my font") }
         }
         if (readingNotice != null) {
-            Text(readingNotice!!, style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.primary)
+            NoticeText(readingNotice!!)
             Spacer(Modifier.height(8.dp))
         }
         SwitchRow("Slide on the page edge", settings.reader.edgeSlide) { value ->
@@ -655,8 +651,7 @@ fun SettingsScreen(
         }
         if (updateNotice != null) {
             Spacer(Modifier.height(12.dp))
-            Text(updateNotice!!, style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.primary)
+            NoticeText(updateNotice!!)
         }
         // Clear of the floating continue button at the end.
         Spacer(Modifier.height(96.dp))
@@ -937,4 +932,32 @@ private fun HourRow(label: String, hour: Int, onChange: (Int) -> Unit) {
             modifier = Modifier.heightIn(min = 48.dp),
         ) { Text("+ 1 h") }
     }
+}
+
+/**
+ * A settings notice in the right colour: plain good news in
+ * the house accent, trouble in the error colour. Colour is
+ * never the only signal; the words say what happened.
+ */
+@Composable
+private fun NoticeText(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyLarge,
+        color = if (noticeIsError(text)) {
+            MaterialTheme.colorScheme.error
+        } else {
+            MaterialTheme.colorScheme.primary
+        },
+    )
+}
+
+/** True when a notice reports trouble, not good news. */
+fun noticeIsError(text: String): Boolean {
+    val lower = text.lowercase()
+    return listOf(
+        "could not", "failed", "try again", "add your",
+        "wrong", "notifications are off", "not saved",
+        "check your connection",
+    ).any { lower.contains(it) }
 }

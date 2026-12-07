@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -2016,10 +2017,20 @@ private fun NotesSheet(
             "No browser was found on this device to open that page."
     }
 
-    Column(
-        Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+    val shown = annotations.filter {
+        query.isBlank() ||
+            it.text.contains(query.trim(), ignoreCase = true) ||
+            (it.note?.contains(query.trim(), ignoreCase = true) == true)
+    }
+    // Lazy: saved quotes and chapter paragraphs compose
+    // only near the screen, however many there are.
+    LazyColumn(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        contentPadding = androidx.compose.foundation.layout
+            .PaddingValues(vertical = 8.dp),
     ) {
+      item(key = "quotes-head") {
+        Column {
         Text("Quotes and notes", style = MaterialTheme.typography.titleLarge,
             color = textColor)
         Spacer(Modifier.height(8.dp))
@@ -2038,11 +2049,6 @@ private fun NotesSheet(
         )
         Spacer(Modifier.height(12.dp))
 
-        val shown = annotations.filter {
-            query.isBlank() ||
-                it.text.contains(query.trim(), ignoreCase = true) ||
-                (it.note?.contains(query.trim(), ignoreCase = true) == true)
-        }
         if (shown.isEmpty()) {
             Text(
                 if (annotations.isEmpty()) "No saved quotes or bookmarks yet."
@@ -2050,7 +2056,10 @@ private fun NotesSheet(
                 style = MaterialTheme.typography.bodyLarge, color = mutedColor,
             )
         }
-        shown.forEach { item ->
+        }
+      }
+      items(shown, key = { it.id }) { item ->
+        Column {
             Column(
                 Modifier.fillMaxWidth()
                     .border(1.dp, accentColor,
@@ -2155,7 +2164,9 @@ private fun NotesSheet(
             }
             Spacer(Modifier.height(8.dp))
         }
-
+      }
+      item(key = "lookup") {
+        Column {
         Spacer(Modifier.height(16.dp))
         Text("Look up a word or name",
             style = MaterialTheme.typography.titleMedium,
@@ -2268,7 +2279,11 @@ private fun NotesSheet(
             Text("Chapter text is still loading.",
                 style = MaterialTheme.typography.bodyMedium, color = mutedColor)
         }
-        paragraphs.forEachIndexed { index, paragraph ->
+        }
+      }
+      itemsIndexed(paragraphs, key = { index, _ -> "para-$index" }) {
+          index, paragraph ->
+        Column {
             val isSelected = selectedIndex == index
             Column(
                 Modifier.fillMaxWidth()
@@ -2430,7 +2445,8 @@ private fun NotesSheet(
             }
             Spacer(Modifier.height(4.dp))
         }
-        Spacer(Modifier.height(24.dp))
+      }
+      item(key = "quotes-bottom") { Spacer(Modifier.height(24.dp)) }
     }
 
     pendingDelete?.let { item ->
@@ -3098,8 +3114,14 @@ private fun SettingSlider(
         Text(valueText, style = MaterialTheme.typography.bodyMedium, color = mutedColor)
     }
     // Explicit colours. Default slider tracks were lavender in e-ink.
+    val sliderContext = LocalContext.current
     Slider(
         value = value, onValueChange = onValue, valueRange = range,
+        onValueChangeFinished = {
+            // Drag ended: write the coalesced setting now.
+            (sliderContext.applicationContext as? ZayiApp)
+                ?.settings?.flush()
+        },
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
         colors = SliderDefaults.colors(
             // One copper part: the active track. Thumb is text colour.

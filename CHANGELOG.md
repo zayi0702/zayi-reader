@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.14.0 — 2026-12-07
+
+Finish pass: faster, steadier, nothing lost.
+
+- Home loads only the rows near your screen, not every
+  cover at once. Quotes and notes do the same.
+- Slider changes save once when you let go, not many
+  times while you drag. Live preview stays instant.
+- Browse genre picks load once when you tap Done.
+  Search and chapter Done load at once and close the
+  keyboard.
+- Settings notices use the error colour only for
+  trouble. Good news stays in the house colour.
+- Your place survives rotation and the app being
+  closed by Android: tab, book page, and reader return.
+- Back from a tab goes Home first. Tapping the current
+  tab again returns to its top.
+- Updates can never wipe your progress, downloads,
+  quotes, or sessions to fix a database change.
+
 ## 1.13.20 — 2026-12-07
 
 Floating continue button, instant open, Browse offline.

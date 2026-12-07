@@ -28,7 +28,10 @@ class ZayiApp : Application() {
             .addMigrations(
                 ZayiDatabase.MIGRATION_1_2, ZayiDatabase.MIGRATION_2_3,
                 ZayiDatabase.MIGRATION_3_4)
-            .fallbackToDestructiveMigration(dropAllTables = true)
+            // No destructive fallback: progress, downloads,
+            // quotes, and sessions must survive every update.
+            // A missing migration fails loud in tests instead
+            // of wiping the reader's place.
             .build()
         repository = BookRepository(this, api, db, secrets, settings)
         updateChecker = UpdateChecker(this)
