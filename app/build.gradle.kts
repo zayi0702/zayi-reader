@@ -25,8 +25,8 @@ android {
         applicationId = "id.zayi.reader"
         minSdk = 26
         targetSdk = 35
-        versionCode = 22
-        versionName = "1.13.3"
+        versionCode = 23
+        versionName = "1.13.4"
         vectorDrawables { useSupportLibrary = true }
     }
 

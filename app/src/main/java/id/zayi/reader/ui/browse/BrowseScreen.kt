@@ -1,7 +1,15 @@
 package id.zayi.reader.ui.browse
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -22,12 +30,17 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -86,6 +99,11 @@ class BrowseState {
     var minCh by mutableStateOf("")
     var maxCh by mutableStateOf("")
     var sort by mutableStateOf("updated")
+    /** Filter panel open or closed. Closed is the default, so
+     *  Browse opens with search plus one filter bar row. The
+     *  choice is kept here, so Back from a book returns to the
+     *  panel as it was left. */
+    var filtersExpanded by mutableStateOf(false)
     var books by mutableStateOf<List<BookCard>>(emptyList())
     var page by mutableIntStateOf(1)
     var totalPages by mutableLongStateOf(1)
@@ -126,6 +144,7 @@ fun BrowseScreen(
     var minCh by state::minCh
     var maxCh by state::maxCh
     var sort by state::sort
+    var filtersExpanded by state::filtersExpanded
     var books by state::books
     var page by state::page
     var totalPages by state::totalPages
@@ -163,8 +182,8 @@ fun BrowseScreen(
 
     suspend fun runSearch(text: String) {
         try {
-            // Filters apply to search too. They stay on screen and
-            // they narrow the results, the same as in Browse.
+            // Filters apply to search too, panel open or closed.
+            // They narrow the results, the same as in Browse.
             books = filterSearchResults(
                 app.repository.search(text),
                 selectedGenres, status,
@@ -189,6 +208,17 @@ fun BrowseScreen(
 
     val filtersActive = query.isNotBlank() || selectedGenres.isNotEmpty() ||
         status != null || minCh.isNotBlank() || maxCh.isNotBlank() || sort != "updated"
+    val activeCount = activeFilterCount(
+        selectedGenres, status, minCh, maxCh, sort)
+
+    /** Clear the panel only. The search text stays, and the
+     *  search runs again with no filters on it. */
+    fun clearFilters() {
+        searchJob?.cancel()
+        selectedGenres = emptySet(); status = null
+        minCh = ""; maxCh = ""; sort = "updated"
+        reload()
+    }
 
     fun clearAll() {
         searchJob?.cancel()
@@ -220,11 +250,14 @@ fun BrowseScreen(
     }
 
     Column(Modifier.fillMaxSize()) {
-        // Compact persistent menu (Zen, 2026-12-07): search,
-        // genre, status, sort, and chapter range stay on screen
-        // and apply during search, but they take less height.
-        // Chip rows are 44dp tall, so every chip keeps a 44dp
-        // tap target. Search is 52dp. Chapter fields are 48dp.
+        // Collapsible filters (Zen, 2026-12-07): closed, the
+        // header is two rows. Search is row one. The filter bar
+        // is row two, with the active filter count on it. Tap
+        // the bar to open genre, status, sort, chapter range,
+        // and Clear filters. Filters apply during search,
+        // open or closed. This replaces the compact persistent
+        // menu. Chip rows are 44dp tall, so every chip keeps a
+        // 44dp tap target. Search is 52dp. Chapter fields 48dp.
         OutlinedTextField(
             value = query,
             onValueChange = { text ->
@@ -254,159 +287,174 @@ fun BrowseScreen(
                 .semantics { contentDescription = "Search title or author" },
         )
 
-        // Filters stay visible while searching, and they apply.
-        run {
-            if (genres.isNotEmpty()) {
+        // Row two when closed: the filter bar. The book count
+        // sits on the same row, so the header stays two rows.
+        Row(
+            Modifier.fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FilterBarToggle(
+                expanded = filtersExpanded,
+                activeCount = activeCount,
+            ) { filtersExpanded = !filtersExpanded }
+            Spacer(Modifier.width(12.dp))
+            if (!loading && error == null) {
+                Text(
+                    resultSummary(query, books, total),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
+        }
+
+        // The panel. E-ink opens at once, with no animation.
+        // The panel scrolls on a short screen, so the grid
+        // keeps some height in landscape.
+        AnimatedVisibility(
+            visible = filtersExpanded,
+            enter = if (LocalEink.current) EnterTransition.None
+                else expandVertically() + fadeIn(),
+            exit = if (LocalEink.current) ExitTransition.None
+                else shrinkVertically() + fadeOut(),
+        ) {
+            Column(
+                Modifier.fillMaxWidth()
+                    .heightIn(max = 320.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                if (genres.isNotEmpty()) {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.height(44.dp),
+                    ) {
+                        item { FilterHeading("Genre") }
+                        items(genres) { genre ->
+                            CompactFilterChip(
+                                label = genre,
+                                selected = genre in selectedGenres,
+                                role = Role.Checkbox,
+                            ) {
+                                selectedGenres = if (genre in selectedGenres)
+                                    selectedGenres - genre
+                                    else selectedGenres + genre
+                                reload()
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                }
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.height(44.dp),
                 ) {
-                    item { FilterHeading("Genre") }
-                    items(genres) { genre ->
-                        CompactFilterChip(
-                            label = genre,
-                            selected = genre in selectedGenres,
-                            role = Role.Checkbox,
-                        ) {
-                            selectedGenres = if (genre in selectedGenres)
-                                selectedGenres - genre else selectedGenres + genre
-                            reload()
+                    item { FilterHeading("Status") }
+                    item {
+                        CompactFilterChip("Any", status == null,
+                            Role.RadioButton) {
+                            status = null; reload()
+                        }
+                    }
+                    items(listOf("ongoing" to "Ongoing",
+                        "completed" to "Completed",
+                        "unknown" to "Not known")) { (value, label) ->
+                        CompactFilterChip(label, status == value,
+                            Role.RadioButton) {
+                            status = value; reload()
                         }
                     }
                 }
                 Spacer(Modifier.height(4.dp))
-            }
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.height(44.dp),
-            ) {
-                item { FilterHeading("Status") }
-                item {
-                    CompactFilterChip("Any", status == null, Role.RadioButton) {
-                        status = null; reload()
-                    }
-                }
-                items(listOf("ongoing" to "Ongoing", "completed" to "Completed",
-                    "unknown" to "Not known")) { (value, label) ->
-                    CompactFilterChip(label, status == value, Role.RadioButton) {
-                        status = value; reload()
-                    }
-                }
-            }
-            Spacer(Modifier.height(4.dp))
-            // Sort gets its own labelled row. It used to sit after the
-            // status chips in one scroll row, where nobody found it.
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.height(44.dp),
-            ) {
-                item { FilterHeading("Sort") }
-                items(listOf(
-                    "updated" to "Updated",
-                    "chapters" to "Most chapters",
-                    "title" to "Title A to Z",
-                )) { (value, label) ->
-                    CompactFilterChip(label, sort == value, Role.RadioButton) {
-                        sort = value; reload()
-                    }
-                }
-            }
-            Row(
-                Modifier.fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                FilterHeading("Chapters", widthDp = 68)
-                OutlinedTextField(
-                    value = minCh,
-                    onValueChange = {
-                        minCh = it.filter(Char::isDigit)
-                        // Same rule as the chips: it applies at
-                        // once, after a short pause in typing.
-                        searchJob?.cancel()
-                        searchJob = scope.launch {
-                            delay(600); reload()
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.height(44.dp),
+                ) {
+                    item { FilterHeading("Sort") }
+                    items(listOf(
+                        "updated" to "Updated",
+                        "chapters" to "Most chapters",
+                        "title" to "Title A to Z",
+                    )) { (value, label) ->
+                        CompactFilterChip(label, sort == value,
+                            Role.RadioButton) {
+                            sort = value; reload()
                         }
-                    },
-                    placeholder = { Text("Min") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Number,
-                        imeAction = ImeAction.Next),
-                    modifier = Modifier.weight(1f).height(48.dp)
-                        .semantics {
-                            contentDescription = "At least chapters"
+                    }
+                }
+                Row(
+                    Modifier.fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FilterHeading("Chapters", widthDp = 68)
+                    OutlinedTextField(
+                        value = minCh,
+                        onValueChange = {
+                            minCh = it.filter(Char::isDigit)
+                            // Same rule as the chips: it applies
+                            // at once, after a short pause.
+                            searchJob?.cancel()
+                            searchJob = scope.launch {
+                                delay(600); reload()
+                            }
                         },
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    "to", style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.width(8.dp))
-                OutlinedTextField(
-                    value = maxCh,
-                    onValueChange = {
-                        maxCh = it.filter(Char::isDigit)
-                        searchJob?.cancel()
-                        searchJob = scope.launch {
-                            delay(600); reload()
-                        }
-                    },
-                    placeholder = { Text("Max") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Number,
-                        imeAction = ImeAction.Done),
-                    modifier = Modifier.weight(1f).height(48.dp)
-                        .semantics {
-                            contentDescription = "At most chapters"
+                        placeholder = { Text("Min") }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Number,
+                            imeAction = ImeAction.Next),
+                        modifier = Modifier.weight(1f).height(48.dp)
+                            .semantics {
+                                contentDescription = "At least chapters"
+                            },
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "to", style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    OutlinedTextField(
+                        value = maxCh,
+                        onValueChange = {
+                            maxCh = it.filter(Char::isDigit)
+                            searchJob?.cancel()
+                            searchJob = scope.launch {
+                                delay(600); reload()
+                            }
                         },
-                )
-            }
-        }
-
-        if (!loading && error == null) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    when {
-                        // Fuzzy search can return unrelated books for
-                        // gibberish. Say so plainly.
-                        query.isNotBlank() && books.isNotEmpty() &&
-                            books.none { book ->
-                                query.trim().split(Regex("\\s+"))
-                                    .filter { it.length > 2 }
-                                    .any { word ->
-                                        book.title.contains(
-                                            word, ignoreCase = true) ||
-                                            (book.author?.contains(
-                                                word, ignoreCase = true)
-                                                == true)
-                                    }
-                            } ->
-                            "No exact matches. Closest books below."
-                        total <= 0L -> "No books"
-                        books.size.toLong() < total ->
-                            "Showing %,d of %,d books".format(books.size, total)
-                        total == 1L -> "1 book"
-                        else -> "%,d books".format(total)
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                )
-                if (filtersActive) {
+                        placeholder = { Text("Max") }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Number,
+                            imeAction = ImeAction.Done),
+                        modifier = Modifier.weight(1f).height(48.dp)
+                            .semantics {
+                                contentDescription = "At most chapters"
+                            },
+                    )
+                }
+                Row(
+                    Modifier.fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     TextButton(
-                        onClick = { clearAll() },
+                        onClick = { clearFilters() },
+                        enabled = activeCount > 0,
                         modifier = Modifier.heightIn(min = 44.dp),
-                    ) { Text("Clear all") }
+                    ) { Text("Clear filters") }
                 }
             }
         }
@@ -420,7 +468,8 @@ fun BrowseScreen(
                 )
                 books.isEmpty() -> EmptyState(
                     if (query.isBlank()) "No books match" else "No matches",
-                    if (query.isBlank()) "Change the filters, or clear them."
+                    if (query.isBlank())
+                        "Tap Filters to change them, or clear them."
                     else "Try fewer words. Spelling does not need to be exact.",
                     actionLabel = if (filtersActive) "Clear all" else null,
                     onAction = if (filtersActive) ({ clearAll() }) else null,
@@ -493,7 +542,78 @@ fun BrowseScreen(
 }
 
 
-/** Row heading in the compact filter menu. One width, so the
+/**
+ * The filter bar toggle: one 44dp target. It says Filters,
+ * shows the active count in a badge when filters are on, and
+ * points down when closed and up when open. The border turns
+ * accent while filters are on, so the state reads at a glance
+ * even before the badge number. A screen reader hears the
+ * count and whether the panel is open.
+ */
+@Composable
+private fun FilterBarToggle(
+    expanded: Boolean, activeCount: Int, onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(
+        if (LocalEink.current) 0.dp else House.Radius)
+    Row(
+        Modifier.height(44.dp).clip(shape)
+            .background(
+                if (expanded) MaterialTheme.colorScheme.surfaceVariant
+                else MaterialTheme.colorScheme.surface)
+            .border(
+                1.dp,
+                if (activeCount > 0) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.outline,
+                shape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics(mergeDescendants = true) {
+                contentDescription = filterBarLabel(activeCount, expanded)
+            }
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            Icons.Filled.Tune, contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.height(20.dp).width(20.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            "Filters", style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1, softWrap = false,
+        )
+        if (activeCount > 0) {
+            Spacer(Modifier.width(8.dp))
+            Box(
+                Modifier.clip(
+                    RoundedCornerShape(
+                        if (LocalEink.current) 0.dp else 6.dp))
+                    .background(MaterialTheme.colorScheme.primary)
+                    .padding(horizontal = 6.dp, vertical = 1.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    activeCount.toString(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    maxLines = 1, softWrap = false,
+                )
+            }
+        }
+        Spacer(Modifier.width(4.dp))
+        Icon(
+            if (expanded) Icons.Filled.KeyboardArrowUp
+            else Icons.Filled.KeyboardArrowDown,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.height(20.dp).width(20.dp),
+        )
+    }
+}
+
+/** Row heading in the filter panel. One width, so the
  *  chips in every row start at the same place. */
 @Composable
 private fun FilterHeading(text: String, widthDp: Int = 56) {
@@ -578,3 +698,57 @@ fun filterSearchResults(
         else -> filtered
     }
 }
+
+/**
+ * Active filter count for the closed filter bar. Each picked
+ * genre counts. Status counts unless it is Any. Sort counts
+ * unless it is Updated, the default. Each chapter limit
+ * counts. The search text does not count. It stays visible
+ * in its own row, so the badge never hides it.
+ */
+fun activeFilterCount(
+    selectedGenres: Set<String>,
+    status: String?,
+    minCh: String,
+    maxCh: String,
+    sort: String,
+): Int =
+    selectedGenres.size +
+        (if (status != null) 1 else 0) +
+        (if (sort != "updated") 1 else 0) +
+        (if (minCh.isNotBlank()) 1 else 0) +
+        (if (maxCh.isNotBlank()) 1 else 0)
+
+/** What a screen reader hears for the filter bar toggle. */
+fun filterBarLabel(activeCount: Int, expanded: Boolean): String {
+    val count = when (activeCount) {
+        0 -> ""
+        1 -> ", 1 active"
+        else -> ", $activeCount active"
+    }
+    return "Filters$count, " + if (expanded) "expanded" else "collapsed"
+}
+
+/**
+ * The book count line. It sits on the filter bar row, so the
+ * closed header stays two rows. Fuzzy search can return
+ * unrelated books for gibberish. Say so plainly.
+ */
+fun resultSummary(query: String, books: List<BookCard>, total: Long): String =
+    when {
+        query.isNotBlank() && books.isNotEmpty() &&
+            books.none { book ->
+                query.trim().split(Regex("\\s+"))
+                    .filter { it.length > 2 }
+                    .any { word ->
+                        book.title.contains(word, ignoreCase = true) ||
+                            (book.author?.contains(word, ignoreCase = true)
+                                == true)
+                    }
+            } -> "No exact matches. Closest books below."
+        total <= 0L -> "No books"
+        books.size.toLong() < total ->
+            "Showing %,d of %,d books".format(books.size, total)
+        total == 1L -> "1 book"
+        else -> "%,d books".format(total)
+    }

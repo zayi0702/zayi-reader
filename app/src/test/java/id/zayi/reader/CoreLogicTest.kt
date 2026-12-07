@@ -52,7 +52,10 @@ import id.zayi.reader.ui.common.formatSize
 import androidx.compose.ui.input.pointer.PointerType
 import id.zayi.reader.ui.browse.browseColumnCount
 import id.zayi.reader.ui.home.railArrowsForPointer
+import id.zayi.reader.ui.browse.activeFilterCount
+import id.zayi.reader.ui.browse.filterBarLabel
 import id.zayi.reader.ui.browse.filterSearchResults
+import id.zayi.reader.ui.browse.resultSummary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -637,6 +640,61 @@ class CoreLogicTest {
     }
 
     private object FakeContext : android.content.ContextWrapper(null)
+
+    @Test
+    fun filterBarCountIsAccurate() {
+        // Zen, 2026-12-07: filters fold into one bar. The
+        // badge must say how many filters are on. Defaults
+        // count as off: Any status, Updated sort, no limits.
+        assertEquals(0, activeFilterCount(
+            emptySet(), null, "", "", "updated"))
+        // Each picked genre counts.
+        assertEquals(2, activeFilterCount(
+            setOf("Fantasy", "Romance"), null, "", "", "updated"))
+        // Status, sort, and each chapter limit count.
+        assertEquals(1, activeFilterCount(
+            emptySet(), "completed", "", "", "updated"))
+        assertEquals(1, activeFilterCount(
+            emptySet(), null, "", "", "chapters"))
+        assertEquals(1, activeFilterCount(
+            emptySet(), null, "100", "", "updated"))
+        assertEquals(2, activeFilterCount(
+            emptySet(), null, "100", "500", "updated"))
+        // All on at once: 2 genres + status + sort + 2 limits.
+        assertEquals(6, activeFilterCount(
+            setOf("Fantasy", "Romance"), "ongoing",
+            "100", "500", "title"))
+        // The bar label says the count and the open state.
+        assertEquals("Filters, collapsed", filterBarLabel(0, false))
+        assertEquals("Filters, 1 active, expanded",
+            filterBarLabel(1, true))
+        assertEquals("Filters, 6 active, collapsed",
+            filterBarLabel(6, false))
+    }
+
+    @Test
+    fun resultSummarySitsOnFilterBar() {
+        // The count line moved onto the filter bar row. The
+        // words stay the same in every case.
+        fun card(id: Long, title: String) = BookCard(
+            id = id, title = title, author = null, status = "ongoing",
+            chapters = 10, sizeBytes = 0, coverUrl = null,
+            genres = emptyList(), updatedAt = null, isNew = false,
+            newChapters = 0, progressPercent = null, lastChapter = null,
+            finished = false, following = false, seriesTitle = null,
+        )
+        assertEquals("No books", resultSummary("", emptyList(), 0))
+        assertEquals("1 book",
+            resultSummary("", listOf(card(1, "Alpha")), 1))
+        assertEquals("Showing 1 of 234 books",
+            resultSummary("", listOf(card(1, "Alpha")), 234))
+        // Gibberish search: say the books are only closest.
+        assertEquals("No exact matches. Closest books below.",
+            resultSummary("zxqw", listOf(card(1, "Alpha")), 1))
+        // A real title word match keeps the plain count.
+        assertEquals("1 book",
+            resultSummary("alpha", listOf(card(1, "Alpha")), 1))
+    }
 
     @Test
     fun searchResultsKeepBrowseFilters() {

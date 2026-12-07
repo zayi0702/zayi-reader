@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.13.4 — 2026-12-07
+
+Browse filters fold away. More room for books.
+
+- Browse now opens with two rows at the top. Search is
+  row one. Filters is row two.
+- The Filters bar shows how many filters are on. For
+  example, a small 3 means three filters are on.
+- Tap Filters to open the panel. Genre, status, sort,
+  and chapter range are inside it. Clear filters is
+  inside it too.
+- Tap Filters again to close the panel.
+- The book count sits on the Filters row. It takes no
+  extra row.
+- Filters still apply while you search. They apply with
+  the panel open or closed.
+- Clear filters keeps your search words. It removes
+  only the filters.
+- Browse still shows 3 books per row on a phone. Every
+  button and chip is still easy to tap.
+
 ## 1.13.3 — 2026-12-07
 
 Text sits even. Top buttons clear the status bar.

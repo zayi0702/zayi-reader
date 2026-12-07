@@ -451,6 +451,44 @@ next patch, as Zen allowed.
 - Device proof and screenshots are a separate slice; no
   device install in this slice.
 
+## 1.13.4 — 2026-12-07
+
+Browse filters as a collapsible panel (Zen, 2026-12-07).
+Supersedes the 1.13.2 compact persistent filter menu.
+
+- Closed, the Browse header is two rows: search, then one
+  filter bar. The bar is a 44dp toggle with a tune icon,
+  the word Filters, an active-count badge when filters are
+  on, and a down or up chevron. The book count line sits
+  on the same row. It takes no extra row.
+- Tap the bar to expand genre, status, sort, chapter
+  range, and Clear filters. Tap again to close. The panel
+  scrolls on a short screen. E-ink opens at once, with no
+  animation. Open or closed is kept in BrowseState, so
+  Back from a book returns to the panel as it was left.
+- Active count: each picked genre counts, status counts
+  unless Any, sort counts unless Updated, each chapter
+  limit counts. The search text does not count. It stays
+  visible in its own row.
+- Filters apply during search, panel open or closed.
+  Clear filters keeps the search text and runs the search
+  again with no filters. The empty screen still has
+  Clear all, which also clears the search.
+- Kept: 3 books per row on a phone, 44dp chips and
+  toggle, 48dp chapter fields, 52dp search.
+- Tests: 37 pass, 0 failures (2 new: active count and
+  bar label; result summary words on the bar row).
+- Build on the PC: EXIT=0, BUILD SUCCESSFUL in 23 s,
+  versionCode 23, versionName 1.13.4. APK 19,303,163
+  bytes, SHA-256
+  34140c2fca972120fb69b80ce326a5748db217cd657c3c0905255a7338f99b43.
+  Same byte size as 1.13.3 by chance. The dex grew and
+  carries the new panel text and version. apksigner
+  verify passes, signer CN=Zayi Reader. Secret scan and
+  GitHub digest are checked by ship.py at ship time.
+- Device proof and screenshots are a separate slice; no
+  device install in this slice.
+
 ## Backlog disposition (2026-12-07, after 1.9.0)
 
 Done: audit ranked 1-9 (Continue one-tap, text preview, chapter
