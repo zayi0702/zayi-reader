@@ -1,5 +1,7 @@
 package id.zayi.reader.ui.library
 
+import android.os.SystemClock
+import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -45,6 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import id.zayi.reader.ZayiApp
 import id.zayi.reader.data.BookCard
+import id.zayi.reader.data.db.DownloadEntity
 import id.zayi.reader.data.ReadingStats
 import id.zayi.reader.data.formatMinutes
 import id.zayi.reader.data.summarizeSessions
@@ -68,6 +71,14 @@ class LibraryState {
     var query by mutableStateOf("")
     var sort by mutableStateOf("recent")
     val listState = LazyListState()
+    // Last shown downloads, cards, and stats. A return to
+    // Library shows these at once and refreshes behind
+    // them, instead of a loading screen and blank rows.
+    var downloads by mutableStateOf<List<DownloadEntity>?>(null)
+    var totalBytes by mutableStateOf<Long?>(null)
+    var cards by mutableStateOf<Map<Long, BookCard>>(emptyMap())
+    var stats by mutableStateOf<ReadingStats?>(null)
+    var pace by mutableStateOf(0.0)
 }
 
 /**
@@ -86,13 +97,17 @@ fun LibraryScreen(
     val scope = rememberCoroutineScope()
     // Null until Room answers, so the first frame never flashes
     // "No downloads yet" over a library that has books.
-    val downloads by app.repository.downloadsFlow.collectAsState(initial = null)
-    val totalBytes by app.repository.downloadBytesFlow.collectAsState(initial = null)
+    // Cached first: the last downloads show in the first
+    // frame. Room answers behind them and folds in.
+    val downloads by app.repository.downloadsFlow
+        .collectAsState(initial = state.downloads)
+    val totalBytes by app.repository.downloadBytesFlow
+        .collectAsState(initial = state.totalBytes)
     val downloadList = downloads
-    var cards by remember { mutableStateOf<Map<Long, BookCard>>(emptyMap()) }
+    var cards by state::cards
     var confirmDelete by remember { mutableStateOf<Long?>(null) }
-    var stats by remember { mutableStateOf<ReadingStats?>(null) }
-    var pace by remember { mutableStateOf(0.0) }
+    var stats by state::stats
+    var pace by state::pace
     var query by state::query
     var sort by state::sort
 
@@ -105,9 +120,24 @@ fun LibraryScreen(
     }
 
     LaunchedEffect(downloadList) {
-        cards = downloadList.orEmpty().mapNotNull { download ->
-            app.repository.cachedCard(download.bookId)?.let { download.bookId to it }
-        }.toMap()
+        if (downloadList != null) state.downloads = downloadList
+        // One batch for every card. The old path ran two
+        // queries per book and loaded all progress each
+        // time, so a big library opened slowly. Timing
+        // goes to the log, tag ZayiOpen.
+        val started = SystemClock.elapsedRealtime()
+        val ids = downloadList.orEmpty().map { it.bookId }
+        if (ids.isNotEmpty()) {
+            cards = app.repository.cachedCards(ids)
+            Log.i(
+                "ZayiOpen",
+                "library cards=${ids.size} ms=" +
+                    "${SystemClock.elapsedRealtime() - started}",
+            )
+        }
+    }
+    LaunchedEffect(totalBytes) {
+        if (totalBytes != null) state.totalBytes = totalBytes
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -239,7 +269,9 @@ fun LibraryScreen(
             // last row keep the same gap from the edges.
             LazyColumn(
                 Modifier.fillMaxSize(), state = state.listState,
-                contentPadding = PaddingValues(vertical = 4.dp),
+                // Bottom space clears the floating button.
+                contentPadding = PaddingValues(
+                    top = 4.dp, bottom = 96.dp),
             ) {
                 items(visible, key = { it.bookId }) { download ->
                     val card = cards[download.bookId]

@@ -53,6 +53,10 @@ fun plainErrorMessage(e: Throwable, bookContext: Boolean = false): String =
     if (e is ApiException) plainApiError(e.code, bookContext)
     else LOAD_FAILED_MESSAGE
 
+/** Books per Browse page. Small, so page one lands fast on a
+ *  slow connection. More pages load as the reader scrolls. */
+const val BROWSE_PAGE_SIZE = 24
+
 /** 409 progress_conflict. [canonical] is the server row to adopt. */
 class ProgressConflictException(val canonical: ProgressDto) :
     IOException(LOAD_FAILED_MESSAGE)
@@ -77,6 +81,12 @@ class ApiClient(private val secrets: SecretStore) {
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
+        .build()
+
+    // Browse and search give up sooner. A slow answer must
+    // fail in time for the retry, not hang for a minute.
+    private val browseHttp: OkHttpClient = http.newBuilder()
+        .callTimeout(12, TimeUnit.SECONDS)
         .build()
 
     fun baseUrl(): HttpUrl? = secrets.serverUrl.toHttpUrlOrNull()
@@ -107,8 +117,9 @@ class ApiClient(private val secrets: SecretStore) {
 
     private suspend inline fun <reified T> get(
         path: String, bookContext: Boolean = false,
+        client: OkHttpClient = http,
     ): T = withContext(Dispatchers.IO) {
-        http.newCall(request(path).get().build()).execute().use { resp ->
+        client.newCall(request(path).get().build()).execute().use { resp ->
             val body = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) throw ApiException(resp.code, plainApiError(resp.code, bookContext))
             json.decodeFromString<T>(body)
@@ -208,25 +219,36 @@ class ApiClient(private val secrets: SecretStore) {
             addQueryParameter("grouped", "1")
             addQueryParameter("sort", sort)
             addQueryParameter("page", page.toString())
-            addQueryParameter("per_page", "60")
+            addQueryParameter("per_page", BROWSE_PAGE_SIZE.toString())
         }.build()
-        val result: BrowseDto = get(url.encodedPath + "?" + (url.encodedQuery ?: ""))
-        // Genre list is a separate call on this server. Failure only
-        // empties the filter row; it must not fail the whole browse.
-        result.genres = runCatching { get<List<GenreDto>>("/api/genres").map { it.name } }
-            .getOrDefault(emptyList())
-        return result
+        // Books only. The genre list is a separate call and
+        // loads in the background, so it never delays page one
+        // on a slow connection.
+        return get(
+            url.encodedPath + "?" + (url.encodedQuery ?: ""),
+            client = browseHttp,
+        )
     }
+
+    /** Genre names for the Browse filter. Loaded in the background. */
+    suspend fun genres(): List<String> =
+        get<List<GenreDto>>("/api/genres", client = browseHttp)
+            .map { it.name }
 
     suspend fun search(query: String): SearchDto {
         val base = baseUrl() ?: throw ApiException(0, LOAD_FAILED_MESSAGE)
         val url = base.newBuilder().encodedPath("/api/search")
             .addQueryParameter("q", query).build()
-        return get(url.encodedPath + "?" + (url.encodedQuery ?: ""))
+        return get(
+            url.encodedPath + "?" + (url.encodedQuery ?: ""),
+            client = browseHttp,
+        )
     }
 
     suspend fun bookDetail(id: Long): BookDetailDto =
-        get("/api/books/$id", bookContext = true)
+        // Short call timeout: the delta check and the detail
+        // screen must fail in time to retry, not hang.
+        get("/api/books/$id", bookContext = true, client = browseHttp)
 
     /**
      * Book glossary up to the chapter being read (0-based), so nothing

@@ -3,6 +3,8 @@ package id.zayi.reader.data
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.os.SystemClock
+import android.util.Log
 import id.zayi.reader.data.api.ApiClient
 import id.zayi.reader.data.api.BookCardDto
 import id.zayi.reader.data.api.BookDetailDto
@@ -16,9 +18,14 @@ import id.zayi.reader.data.db.ProgressEntity
 import id.zayi.reader.data.db.AnnotationEntity
 import id.zayi.reader.data.db.ProgressQueueEntity
 import id.zayi.reader.data.db.SessionEntity
+import id.zayi.reader.data.db.LatestRead
 import id.zayi.reader.data.db.ZayiDatabase
 import id.zayi.reader.data.sync.SyncScheduler
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /** Domain card the UI renders. Built from DTOs or from the Room cache. */
@@ -376,6 +383,18 @@ class BookRepository(
     suspend fun cachedCard(id: Long): BookCard? =
         db.books().book(id)?.toCard()?.withLocalProgress()
 
+    /**
+     * Cards for many books in two queries, not two per book.
+     * Library opens with this. The old per-book path loaded
+     * every progress row again for each download.
+     */
+    suspend fun cachedCards(ids: List<Long>): Map<Long, BookCard> {
+        if (ids.isEmpty()) return emptyMap()
+        val cards = db.books().books(ids.distinct())
+            .map { it.toCard() }.withLocalProgress()
+        return cards.associateBy { it.id }
+    }
+
     suspend fun setFinished(id: Long, value: Boolean) {
         api.putFinished(id, value); db.books().setFinished(id, value)
     }
@@ -404,6 +423,46 @@ class BookRepository(
         return null
     }
 
+    /** The book read last. The floating button follows this. */
+    val latestReadFlow: Flow<LatestRead?> = db.progress().latestReadFlow()
+
+    private val browseCache = BrowseCacheStore(context)
+
+    /**
+     * Saved Browse result for one search or filter pick, with
+     * local reading folded in. Null when nothing is saved.
+     * This reads a small file only. No network.
+     */
+    suspend fun cachedBrowse(key: String): BrowseSnapshot? =
+        withContext(Dispatchers.IO) {
+            browseCache.load().firstOrNull { it.key == key }
+        }?.withLocalProgress()
+
+    /** The newest saved Browse result, whatever pick made it. */
+    suspend fun latestCachedBrowse(): BrowseSnapshot? =
+        withContext(Dispatchers.IO) {
+            browseCache.load().firstOrNull()
+        }?.withLocalProgress()
+
+    /** Keep a Browse result for the next slow connection. */
+    suspend fun saveBrowseCache(snapshot: BrowseSnapshot) {
+        withContext(Dispatchers.IO) { browseCache.save(snapshot) }
+    }
+
+    private suspend fun BrowseSnapshot.withLocalProgress(): BrowseSnapshot =
+        copy(books = books.map { it.toCard() }
+            .withLocalProgress().map { it.toCached() })
+
+    /** Genre names for the Browse filter. Background only. */
+    suspend fun genres(): List<String> = api.genres()
+
+    /**
+     * One book-file change at a time. Pre-warm, a background
+     * delta, and a tap to open can all reach the same book.
+     * They queue here instead of writing over each other.
+     */
+    private val bookFileMutex = Mutex()
+
     val downloadsFlow: Flow<List<DownloadEntity>> = db.downloads().allFlow()
     val downloadBytesFlow: Flow<Long> = db.downloads().totalBytesFlow()
 
@@ -415,7 +474,13 @@ class BookRepository(
     }
 
     /** Throws with a plain message when Wi-Fi-only blocks the download. */
-    suspend fun download(bookId: Long, onProgress: (Long, Long) -> Unit = { _, _ -> }): File {
+    suspend fun download(
+        bookId: Long, onProgress: (Long, Long) -> Unit = { _, _ -> },
+    ): File = bookFileMutex.withLock { downloadLocked(bookId, onProgress) }
+
+    private suspend fun downloadLocked(
+        bookId: Long, onProgress: (Long, Long) -> Unit = { _, _ -> },
+    ): File {
         downloadedFile(bookId)?.let { return it }
         if (settings.state.value.wifiOnlyDownloads && !onWifi()) {
             throw IllegalStateException(
@@ -438,6 +503,12 @@ class BookRepository(
      * copy already on the device.
      */
     suspend fun redownload(
+        bookId: Long, onProgress: (Long, Long) -> Unit = { _, _ -> },
+    ): File = bookFileMutex.withLock {
+        redownloadLocked(bookId, onProgress)
+    }
+
+    private suspend fun redownloadLocked(
         bookId: Long, onProgress: (Long, Long) -> Unit = { _, _ -> },
     ): File {
         if (settings.state.value.wifiOnlyDownloads && !onWifi()) {
@@ -482,7 +553,12 @@ class BookRepository(
      * matches the server's unchanged chapters re-downloads in
      * full instead of merging into a mixed book.
      */
-    suspend fun updateDownloadedBook(bookId: Long): String? {
+    suspend fun updateDownloadedBook(bookId: Long): String? =
+        bookFileMutex.withLock { updateDownloadedBookLocked(bookId) }
+
+    private suspend fun updateDownloadedBookLocked(
+        bookId: Long,
+    ): String? {
         val file = downloadedFile(bookId) ?: return null
         val localChapters = downloadedChapters(bookId)
         if (localChapters <= 0) return null
@@ -505,7 +581,8 @@ class BookRepository(
                 // Old chapters changed on the server. A clean full
                 // copy is the only safe answer. The old copy
                 // stays until the fresh one lands.
-                redownload(bookId)
+                redownloadLocked(bookId)
+                pendingDeltaFile(bookId).delete()
                 return "$label added."
             }
             check(mergedFile.renameTo(file) ||
@@ -515,6 +592,7 @@ class BookRepository(
             db.downloads().upsert(
                 DownloadEntity(bookId, file.absolutePath, file.length(),
                     System.currentTimeMillis(), meta.toChapters))
+            pendingDeltaFile(bookId).delete()
             return "$label added."
         } finally {
             deltaFile.delete()
@@ -523,9 +601,186 @@ class BookRepository(
     }
 
     suspend fun deleteDownload(bookId: Long) {
-        db.downloads().download(bookId)?.let { File(it.filePath).delete() }
-        bookFile(bookId).delete()
-        db.downloads().delete(bookId)
+        bookFileMutex.withLock {
+            db.downloads().download(bookId)
+                ?.let { File(it.filePath).delete() }
+            bookFile(bookId).delete()
+            pendingDeltaFile(bookId).delete()
+            db.downloads().delete(bookId)
+        }
+    }
+
+    /** Staged new chapters, downloaded but not merged yet. */
+    fun pendingDeltaFile(bookId: Long): File =
+        File(File(context.filesDir, "books"),
+            "$bookId.pending.delta.zip")
+
+    /**
+     * Background delta check. Downloads only the new
+     * chapters and stages them beside the book. The book
+     * file does not change, so reading never waits and a
+     * book open on screen is never swapped under the reader.
+     * The merge runs later, off the open path: on pre-warm
+     * or when the reader closes. Returns a plain notice
+     * when new chapters were staged, else null.
+     */
+    suspend fun stageDelta(bookId: Long): String? =
+        bookFileMutex.withLock { stageDeltaLocked(bookId) }
+
+    private suspend fun stageDeltaLocked(bookId: Long): String? {
+        val file = downloadedFile(bookId) ?: return null
+        val localChapters = downloadedChapters(bookId)
+        if (localChapters <= 0) return null
+        val pending = pendingDeltaFile(bookId)
+        val staged = if (pending.exists()) {
+            readDeltaMeta(pending)?.takeIf {
+                it.bookId == bookId &&
+                    it.fromChapters == localChapters
+            }
+        } else null
+        if (pending.exists() && staged == null) pending.delete()
+        val detail = runCatching { api.bookDetail(bookId) }
+            .getOrNull() ?: return null
+        if (detail.chapters <= localChapters) {
+            pending.delete()
+            return null
+        }
+        // Already staged up to the newest chapter. No repeat
+        // notice on every open.
+        if (staged != null && detail.chapters <= staged.toChapters) {
+            return null
+        }
+        val label = newChaptersLabel(detail.chapters - localChapters)
+        if (settings.state.value.wifiOnlyDownloads && !onWifi()) {
+            return "$label waiting for Wi-Fi."
+        }
+        val tmp = File(file.parentFile, "$bookId.delta.tmp.zip")
+        try {
+            val got = api.downloadDelta(bookId, localChapters, tmp)
+            if (!got) return null
+            val meta = readDeltaMeta(tmp)
+            if (meta == null || meta.bookId != bookId ||
+                meta.fromChapters != localChapters
+            ) {
+                return null
+            }
+            check(tmp.renameTo(pending) ||
+                (pending.delete() && tmp.renameTo(pending))) {
+                "The new chapters could not be saved."
+            }
+            return "$label ready."
+        } catch (e: Exception) {
+            return null
+        } finally {
+            tmp.delete()
+        }
+    }
+
+    /**
+     * Merge staged new chapters into the local book. Local
+     * work only, no network, unless the old chapters changed
+     * on the server and a clean copy must download. Runs on
+     * pre-warm and reader close, never while the book is
+     * open and never on the tap-to-open path.
+     */
+    suspend fun applyPendingDelta(bookId: Long): String? =
+        bookFileMutex.withLock { applyPendingDeltaLocked(bookId) }
+
+    private suspend fun applyPendingDeltaLocked(
+        bookId: Long,
+    ): String? {
+        val pending = pendingDeltaFile(bookId)
+        if (!pending.exists()) return null
+        val file = downloadedFile(bookId)
+        if (file == null) {
+            pending.delete()
+            return null
+        }
+        val meta = readDeltaMeta(pending)
+        val localChapters = downloadedChapters(bookId)
+        if (meta == null || meta.bookId != bookId ||
+            meta.fromChapters != localChapters
+        ) {
+            pending.delete()
+            return null
+        }
+        val label = newChaptersLabel(
+            (meta.toChapters - localChapters).coerceAtLeast(0))
+        val mergedFile = File(
+            file.parentFile, "$bookId.merged.epub")
+        try {
+            val merged = withContext(Dispatchers.IO) {
+                mergeEpubDelta(file, pending, mergedFile)
+            }
+            if (!merged) {
+                // Old chapters changed on the server. A clean
+                // full copy is the only safe answer.
+                pending.delete()
+                return try {
+                    redownloadLocked(bookId)
+                    "$label added."
+                } catch (e: Exception) {
+                    null
+                }
+            }
+            check(mergedFile.renameTo(file) ||
+                (file.delete() && mergedFile.renameTo(file))) {
+                "The new chapters could not be saved."
+            }
+            db.downloads().upsert(
+                DownloadEntity(bookId, file.absolutePath,
+                    file.length(), System.currentTimeMillis(),
+                    meta.toChapters))
+            pending.delete()
+            return "$label added."
+        } catch (e: Exception) {
+            return null
+        } finally {
+            mergedFile.delete()
+        }
+    }
+
+    /**
+     * Make one book open instantly later: merge staged
+     * chapters, download the book when it is not on the
+     * device, else stage new chapters in the background.
+     * The Wi-Fi-only setting still rules downloads. Every
+     * failure is quiet. The tap path never waits on this.
+     * Timing goes to the log, tag ZayiOpen.
+     */
+    suspend fun prewarmBook(bookId: Long) {
+        val started = SystemClock.elapsedRealtime()
+        var outcome = "ready"
+        try {
+            applyPendingDelta(bookId)
+            if (downloadedFile(bookId) == null) {
+                // Download once. If the reader later deletes
+                // the book, pre-warm must not bring it back.
+                val marker = File(
+                    context.filesDir, "prewarm-downloaded.txt")
+                val already = runCatching {
+                    marker.readText().trim().toLongOrNull()
+                }.getOrNull()
+                if (already == bookId) {
+                    outcome = "not downloaded"
+                } else {
+                    download(bookId)
+                    runCatching {
+                        marker.writeText(bookId.toString())
+                    }
+                    outcome = "downloaded"
+                }
+            } else {
+                stageDelta(bookId)?.let { outcome = it }
+            }
+        } catch (e: Exception) {
+            outcome = "skipped"
+        }
+        Log.i(
+            "ZayiOpen",
+            "prewarm book=$bookId ms=" +
+                "${SystemClock.elapsedRealtime() - started} $outcome",
+        )
     }
 
     // ---- Progress ----------------------------------------------------------

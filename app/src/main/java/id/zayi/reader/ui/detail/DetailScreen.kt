@@ -597,7 +597,8 @@ fun DetailScreen(
                         }
                     }
                 }
-                Spacer(Modifier.height(32.dp))
+                // Clear of the floating continue button.
+                Spacer(Modifier.height(96.dp))
             }
         }
     }

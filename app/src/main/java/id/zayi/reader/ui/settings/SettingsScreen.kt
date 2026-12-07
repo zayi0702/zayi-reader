@@ -360,6 +360,20 @@ fun SettingsScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         SwitchRow(
+            "Show floating continue button",
+            settings.showContinueButton,
+        ) { value ->
+            app.settings.update { it.copy(showContinueButton = value) }
+        }
+        Text(
+            "The round button stays at the bottom right. " +
+                "One tap opens the book you read last, at the " +
+                "place you left it. It hides while you read. " +
+                "It shows after you read a book.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        SwitchRow(
             "Load more books as I scroll",
             settings.autoLoadMore,
         ) { value ->
@@ -644,7 +658,8 @@ fun SettingsScreen(
             Text(updateNotice!!, style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.primary)
         }
-        Spacer(Modifier.height(32.dp))
+        // Clear of the floating continue button at the end.
+        Spacer(Modifier.height(96.dp))
     }
 
     if (confirmSignOut) {

@@ -70,6 +70,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import id.zayi.reader.ZayiApp
 import id.zayi.reader.data.BookCard
+import id.zayi.reader.data.BrowseSnapshot
+import id.zayi.reader.data.browseCacheKey
+import id.zayi.reader.data.toCached
+import id.zayi.reader.data.toCard
+import id.zayi.reader.data.api.ApiException
+import id.zayi.reader.data.api.BROWSE_PAGE_SIZE
 import id.zayi.reader.data.api.isAuthError
 import id.zayi.reader.data.api.plainErrorMessage
 import id.zayi.reader.ui.House
@@ -80,6 +86,7 @@ import id.zayi.reader.ui.common.ErrorState
 import id.zayi.reader.ui.common.LoadingState
 import id.zayi.reader.ui.common.houseButtonShape
 import id.zayi.reader.ui.common.HouseTextButton
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -102,7 +109,13 @@ class BrowseState {
     var totalPages by mutableLongStateOf(1)
     var total by mutableLongStateOf(0)
     var loading by mutableStateOf(true)
+    /** Saved books are on screen and fresh ones load behind them. */
+    var refreshing by mutableStateOf(false)
     var loadingMore by mutableStateOf(false)
+    /** Plain note over saved books when an update fails. */
+    var offlineNote by mutableStateOf<String?>(null)
+    /** The books on screen came from the saved results. */
+    var showingSaved by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
     var authError by mutableStateOf(false)
     var loadMoreError by mutableStateOf<String?>(null)
@@ -154,89 +167,227 @@ fun BrowseScreen(
     var totalPages by state::totalPages
     var total by state::total
     var loading by state::loading
+    var refreshing by state::refreshing
     var loadingMore by state::loadingMore
+    var offlineNote by state::offlineNote
+    var showingSaved by state::showingSaved
     var error by state::error
     var authError by state::authError
     var loadMoreError by state::loadMoreError
     var searchJob by remember { mutableStateOf<Job?>(null) }
+    var loadJob by remember { mutableStateOf<Job?>(null) }
     var openMenu by remember { mutableStateOf<String?>(null) }
 
-    suspend fun loadPage(targetPage: Int, append: Boolean, seq: Int) {
-        try {
-            val (result, meta) = app.repository.browse(
-                genres = selectedGenres.toList(), status = status,
-                minCh = minCh.toLongOrNull(), maxCh = maxCh.toLongOrNull(),
-                sort = sort, page = targetPage,
-            )
-            if (seq != state.loadSeq) return
-            books = if (append) (books + result).distinctBy { it.id } else result
-            totalPages = meta.totalPages
-            total = meta.total
-            if (meta.genres.isNotEmpty()) genres = meta.genres
-            page = targetPage
-            error = null
-            authError = false
-            loadMoreError = null
-        } catch (e: Exception) {
-            if (seq != state.loadSeq) return
-            // Plain words only, and a failed Load more says so
-            // instead of failing in silence.
-            authError = isAuthError(e)
-            if (append) loadMoreError = plainErrorMessage(e)
-            else error = plainErrorMessage(e)
+    fun currentKey(): String = browseCacheKey(
+        query, selectedGenres, status, minCh, maxCh, sort)
+
+    /** Put saved books on screen. Picks restore only on a cold start. */
+    fun applySnapshot(snapshot: BrowseSnapshot, restorePicks: Boolean) {
+        if (restorePicks) {
+            query = snapshot.query
+            selectedGenres = snapshot.selectedGenres.toSet()
+            status = snapshot.status
+            minCh = snapshot.minCh
+            maxCh = snapshot.maxCh
+            sort = snapshot.sort
         }
+        books = snapshot.books.map { it.toCard() }
+        page = snapshot.page
+        totalPages = snapshot.totalPages
+        total = snapshot.total
+        if (snapshot.genres.isNotEmpty()) genres = snapshot.genres
+        showingSaved = true
     }
 
-    suspend fun runSearch(text: String, seq: Int) {
-        try {
+    /** Keep what is on screen for the next slow connection. */
+    suspend fun saveCurrentCache() {
+        app.repository.saveBrowseCache(
+            BrowseSnapshot(
+                key = currentKey(),
+                query = query,
+                selectedGenres = selectedGenres.toList(),
+                status = status,
+                minCh = minCh,
+                maxCh = maxCh,
+                sort = sort,
+                books = books.map { it.toCached() },
+                page = page,
+                totalPages = totalPages,
+                total = total,
+                genres = genres,
+                savedAtMs = System.currentTimeMillis(),
+            ))
+    }
+
+    /**
+     * One network try. Books change only when this load is
+     * still the newest pick. Returns true when fresh books
+     * landed on screen.
+     */
+    suspend fun loadOnce(
+        targetPage: Int, append: Boolean, seq: Int,
+    ): Boolean {
+        if (query.isBlank()) {
+            val (result, meta) = app.repository.browse(
+                genres = selectedGenres.toList(), status = status,
+                minCh = minCh.toLongOrNull(),
+                maxCh = maxCh.toLongOrNull(),
+                sort = sort, page = targetPage,
+            )
+            if (seq != state.loadSeq) return false
+            books = if (append) {
+                (books + result).distinctBy { it.id }
+            } else result
+            totalPages = meta.totalPages
+            total = meta.total
+            page = targetPage
+        } else {
             // The dropdown picks apply to search too. They
             // narrow the results, the same as in Browse.
             val found = filterSearchResults(
-                app.repository.search(text),
+                app.repository.search(query.trim()),
                 selectedGenres, status,
                 minCh.toLongOrNull(), maxCh.toLongOrNull(), sort,
             )
-            if (seq != state.loadSeq) return
+            if (seq != state.loadSeq) return false
             books = found
             totalPages = 1; page = 1; total = books.size.toLong()
-            error = null; authError = false; loadMoreError = null
-        } catch (e: Exception) {
-            if (seq != state.loadSeq) return
-            authError = isAuthError(e)
-            error = plainErrorMessage(e)
+        }
+        return true
+    }
+
+    /**
+     * A failed update never blanks the screen when books are
+     * already on it, saved or not. The books stay and a plain
+     * note says why. Only a first load with nothing saved
+     * shows the full error.
+     */
+    fun handleLoadFailure(e: Exception, append: Boolean) {
+        authError = isAuthError(e)
+        when {
+            append -> loadMoreError = plainErrorMessage(e)
+            books.isNotEmpty() || showingSaved -> {
+                offlineNote = if (authError) {
+                    "Your sign-in has ended. " +
+                        "Showing the last books loaded."
+                } else {
+                    "Connection is slow or off. " +
+                        "Showing the last books loaded."
+                }
+                error = null
+            }
+            else -> error = plainErrorMessage(e)
         }
     }
 
-    fun reload() {
-        scope.launch {
+    /**
+     * Load with retry and backoff. A slow connection gets
+     * three tries: at once, after 1 second, after 3 more
+     * seconds. A refused sign-in does not retry. Saved books
+     * stay on screen the whole time.
+     */
+    suspend fun loadWithRetry(
+        targetPage: Int, append: Boolean, seq: Int,
+    ): Boolean {
+        var attempt = 0
+        while (true) {
+            try {
+                return loadOnce(targetPage, append, seq)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (seq != state.loadSeq) return false
+                if (!shouldRetryBrowse(e) ||
+                    attempt >= BROWSE_RETRY_DELAYS_MS.size
+                ) {
+                    handleLoadFailure(e, append)
+                    return false
+                }
+                delay(browseRetryDelayMs(attempt))
+                attempt++
+                if (seq != state.loadSeq) return false
+            }
+        }
+    }
+
+    fun onLoadSuccess() {
+        error = null
+        authError = false
+        loadMoreError = null
+        offlineNote = null
+        showingSaved = false
+    }
+
+    /**
+     * Saved results first, at once. Fresh books load behind
+     * them and fold in when they land. With nothing saved
+     * for this pick, the books already on screen stay up
+     * while the new pick loads, so a filter tap on a slow
+     * connection never blanks the grid.
+     */
+    fun reload(scrollToTop: Boolean = true) {
+        loadJob?.cancel()
+        loadJob = scope.launch {
             val seq = ++state.loadSeq
-            loading = true
             loadingMore = false
             loadMoreError = null
-            // A filter or search change starts again at the
-            // top with page one. The old scroll place belongs
-            // to the old list.
-            runCatching { state.gridState.scrollToItem(0) }
-            if (query.isBlank()) {
-                loadPage(1, append = false, seq)
-            } else {
-                runSearch(query.trim(), seq)
+            val cached = runCatching {
+                app.repository.cachedBrowse(currentKey())
+            }.getOrNull()
+            if (seq != state.loadSeq) return@launch
+            when {
+                cached != null -> {
+                    applySnapshot(cached, restorePicks = false)
+                    error = null
+                    authError = false
+                    offlineNote = null
+                    loading = false
+                    refreshing = true
+                }
+                books.isNotEmpty() || showingSaved -> {
+                    loading = false
+                    refreshing = true
+                }
+                else -> {
+                    loading = true
+                    refreshing = false
+                }
             }
-            if (seq == state.loadSeq) loading = false
+            if (scrollToTop) {
+                // A filter or search change starts again at
+                // the top with page one. The old scroll place
+                // belongs to the old list.
+                runCatching { state.gridState.scrollToItem(0) }
+            }
+            val landed = loadWithRetry(1, append = false, seq)
+            if (seq == state.loadSeq) {
+                if (landed) {
+                    onLoadSuccess()
+                    saveCurrentCache()
+                }
+                loading = false
+                refreshing = false
+            }
         }
     }
 
     /** Next page, once at a time. Auto-scroll calls this
      *  near the bottom; the footer button is the fallback. */
     fun loadMore() {
-        if (loading || loadingMore || query.isNotBlank() ||
-            page >= totalPages) return
+        if (loading || refreshing || loadingMore ||
+            query.isNotBlank() || page >= totalPages) return
         loadingMore = true
         loadMoreError = null
-        scope.launch {
+        loadJob = scope.launch {
             val seq = ++state.loadSeq
-            loadPage(page + 1, append = true, seq)
-            if (seq == state.loadSeq) loadingMore = false
+            val landed = loadWithRetry(page + 1, append = true, seq)
+            if (seq == state.loadSeq) {
+                if (landed) {
+                    onLoadSuccess()
+                    saveCurrentCache()
+                }
+                loadingMore = false
+            }
         }
     }
 
@@ -263,12 +414,44 @@ fun BrowseScreen(
         reload()
     }
 
-    // First visit loads. A return from Detail keeps query, results,
-    // picks, and scroll exactly as they were (defect 8).
+    // First visit: the last saved Browse result shows at
+    // once, picks and all, and fresh books load behind it.
+    // A return from Detail keeps query, results, picks, and
+    // scroll exactly as they were (defect 8). An author
+    // search set from a book page wins over the saved picks.
     LaunchedEffect(Unit) {
         if (!state.loadedOnce) {
             state.loadedOnce = true
-            reload()
+            val untouched = state.searchRequest == 0 &&
+                query.isBlank() && selectedGenres.isEmpty() &&
+                status == null && minCh.isBlank() &&
+                maxCh.isBlank() && sort == "updated"
+            if (untouched) {
+                val latest = runCatching {
+                    app.repository.latestCachedBrowse()
+                }.getOrNull()
+                if (latest != null) {
+                    applySnapshot(latest, restorePicks = true)
+                    loading = false
+                }
+            }
+            reload(scrollToTop = false)
+        }
+        // Genre names load in the background. They never
+        // delay the books. A failure only leaves the menu
+        // empty until the next visit.
+        if (genres.isEmpty()) {
+            val keyAtStart = currentKey()
+            val found = runCatching { app.repository.genres() }
+                .getOrNull()
+            if (!found.isNullOrEmpty()) {
+                genres = found
+                if ((books.isNotEmpty() || showingSaved) &&
+                    currentKey() == keyAtStart
+                ) {
+                    saveCurrentCache()
+                }
+            }
         }
     }
     // Author shelf: another screen set the query and asked for a run.
@@ -293,7 +476,7 @@ fun BrowseScreen(
                 itemCount = books.size,
                 page = page,
                 totalPages = totalPages,
-                loading = loading,
+                loading = loading || refreshing,
                 loadingMore = loadingMore,
                 searching = query.isNotBlank(),
                 hasError = loadMoreError != null,
@@ -324,15 +507,7 @@ fun BrowseScreen(
                 searchJob?.cancel()
                 searchJob = scope.launch {
                     delay(350) // Wait for typing to stop. Server does fuzzy match.
-                    val seq = ++state.loadSeq
-                    loading = true
-                    runCatching { state.gridState.scrollToItem(0) }
-                    if (text.isBlank()) {
-                        loadPage(1, append = false, seq)
-                    } else {
-                        runSearch(text.trim(), seq)
-                    }
-                    if (seq == state.loadSeq) loading = false
+                    reload()
                 }
             },
             placeholder = { Text("Search title or author") },
@@ -576,22 +751,50 @@ fun BrowseScreen(
             }
         }
 
+        // Plain offline note. Saved books stay under it.
+        // The full error screen only shows when nothing is
+        // saved and nothing is on screen.
+        if (offlineNote != null) {
+            val noteShape = RoundedCornerShape(
+                if (LocalEink.current) 0.dp else House.Radius)
+            Row(
+                Modifier.fillMaxWidth()
+                    .padding(start = 12.dp, end = 12.dp, top = 8.dp)
+                    .clip(noteShape)
+                    .background(
+                        MaterialTheme.colorScheme.surfaceVariant)
+                    .border(
+                        1.dp, MaterialTheme.colorScheme.outline,
+                        noteShape)
+                    .padding(start = 12.dp, end = 4.dp,
+                        top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    offlineNote!!,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                HouseTextButton(
+                    onClick = { reload(scrollToTop = false) },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text("Try again") }
+                if (authError) {
+                    HouseTextButton(
+                        onClick = onSignInAgain,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text("Sign in again") }
+                }
+            }
+        }
+
         Box(Modifier.weight(1f)) {
             when {
-                loading -> LoadingState("Loading books")
-                error != null -> ErrorState(
-                    error!!, onRetry = { reload() },
-                    onSignInAgain = if (authError) onSignInAgain else null,
-                )
-                books.isEmpty() -> EmptyState(
-                    if (query.isBlank()) "No books match" else "No matches",
-                    if (query.isBlank())
-                        "Change Genre, Status, or Sort above, or clear them."
-                    else "Try fewer words. Spelling does not need to be exact.",
-                    actionLabel = if (filtersActive) "Clear all" else null,
-                    onAction = if (filtersActive) ({ clearAll() }) else null,
-                )
-                else -> BoxWithConstraints(Modifier.fillMaxSize()) {
+                // Books on screen win over loading and error.
+                // A slow update never blanks the grid.
+                books.isNotEmpty() -> BoxWithConstraints(
+                    Modifier.fillMaxSize()) {
                     // 3 books per row on a phone (Zen, 2026-12-07).
                     // Wider screens get more columns at the same
                     // cover width. See browseColumnCount.
@@ -600,7 +803,9 @@ fun BrowseScreen(
                             browseColumnCount(maxWidth.value.toInt())),
                         contentPadding = PaddingValues(
                             start = 12.dp, end = 12.dp,
-                            top = 8.dp, bottom = 12.dp),
+                            // Bottom space clears the floating
+                            // continue button.
+                            top = 8.dp, bottom = 96.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         state = state.gridState,
@@ -690,7 +895,7 @@ fun BrowseScreen(
                                                 .colorScheme
                                                 .onSurfaceVariant,
                                         )
-                                        total > 60 -> Text(
+                                        total > BROWSE_PAGE_SIZE -> Text(
                                             "All %,d books shown"
                                                 .format(total),
                                             style = MaterialTheme
@@ -704,6 +909,55 @@ fun BrowseScreen(
                             }
                         }
                     }
+                }
+                loading && !showingSaved ->
+                    LoadingState("Loading books")
+                error != null && !showingSaved -> ErrorState(
+                    error!!, onRetry = { reload() },
+                    onSignInAgain = if (authError) onSignInAgain else null,
+                )
+                else -> EmptyState(
+                    if (query.isBlank()) "No books match" else "No matches",
+                    if (query.isBlank())
+                        "Change Genre, Status, or Sort above, or clear them."
+                    else "Try fewer words. Spelling does not need to be exact.",
+                    actionLabel = if (filtersActive) "Clear all" else null,
+                    onAction = if (filtersActive) ({ clearAll() }) else null,
+                )
+            }
+            // Saved books are up and fresh ones load behind
+            // them. A small pill says so. It floats over the
+            // grid, so the books never jump. No spinner on
+            // e-ink, only words.
+            if (refreshing && (books.isNotEmpty() || showingSaved)) {
+                val pillShape = RoundedCornerShape(
+                    if (LocalEink.current) 0.dp else House.Radius)
+                Row(
+                    Modifier.align(Alignment.TopEnd)
+                        .padding(12.dp)
+                        .clip(pillShape)
+                        .background(MaterialTheme.colorScheme.surface)
+                        .border(
+                            1.dp,
+                            MaterialTheme.colorScheme.outline,
+                            pillShape)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (!LocalEink.current) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(
+                        "Updating books",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme
+                            .colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }
@@ -852,6 +1106,26 @@ private fun ClearFiltersItem(onClick: () -> Unit) {
             .padding(horizontal = 8.dp, vertical = 4.dp)
             .heightIn(min = 48.dp),
     )
+}
+
+/** Waits between Browse retries. Three tries in all. */
+val BROWSE_RETRY_DELAYS_MS: List<Long> = listOf(1000L, 3000L)
+
+/** Wait before the next try. The last wait repeats. */
+fun browseRetryDelayMs(attempt: Int): Long =
+    BROWSE_RETRY_DELAYS_MS.getOrElse(attempt) {
+        BROWSE_RETRY_DELAYS_MS.last()
+    }
+
+/**
+ * Retry only what time can fix: a slow or dropped
+ * connection and a server error. A refused sign-in and
+ * other client errors fail at once, in plain words.
+ */
+fun shouldRetryBrowse(e: Throwable): Boolean = when (e) {
+    is ApiException -> e.code == 0 || e.code >= 500
+    is java.io.IOException -> true
+    else -> false
 }
 
 /**

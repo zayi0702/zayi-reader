@@ -108,6 +108,8 @@ data class AppSettings(
     val rowArrowsMode: RowArrowsMode = RowArrowsMode.AUTO,
     /** Browse loads the next page while scrolling. */
     val autoLoadMore: Boolean = true,
+    /** Floating button that reopens the book read last. */
+    val showContinueButton: Boolean = true,
     /** GitHub Releases repo for updates. Fixed in code, never shown. */
     val updatesRepo: String = UPDATE_REPO,
     val lastUpdateCheckMs: Long = 0L,
@@ -202,6 +204,7 @@ class SettingsStore(context: Context) {
             showCoverBadges = prefs.getBoolean("show_cover_badges", true),
             rowArrowsMode = enumOr("row_arrows_mode", RowArrowsMode.AUTO),
             autoLoadMore = prefs.getBoolean("auto_load_more", true),
+            showContinueButton = prefs.getBoolean("show_continue_button", true),
             updatesRepo = UPDATE_REPO,
             lastUpdateCheckMs = prefs.getLong("last_update_check", 0L),
             availableUpdateVersion =
@@ -271,6 +274,7 @@ class SettingsStore(context: Context) {
             .putBoolean("show_cover_badges", next.showCoverBadges)
             .putString("row_arrows_mode", next.rowArrowsMode.name)
             .putBoolean("auto_load_more", next.autoLoadMore)
+            .putBoolean("show_continue_button", next.showContinueButton)
             .putString("updates_repo", next.updatesRepo)
             .putLong("last_update_check", next.lastUpdateCheckMs)
             .putString("available_update_version", next.availableUpdateVersion)

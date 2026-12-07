@@ -80,6 +80,14 @@ import id.zayi.reader.ui.browse.statusDropdownLabel
 import id.zayi.reader.ui.browse.filterSearchResults
 import id.zayi.reader.ui.browse.resultSummary
 import id.zayi.reader.ui.browse.shouldLoadMore
+import id.zayi.reader.data.BrowseSnapshot
+import id.zayi.reader.data.CachedBookCard
+import id.zayi.reader.data.browseCacheKey
+import id.zayi.reader.data.trimBrowseSnapshots
+import id.zayi.reader.data.api.BROWSE_PAGE_SIZE
+import id.zayi.reader.ui.browse.browseRetryDelayMs
+import id.zayi.reader.ui.browse.shouldRetryBrowse
+import id.zayi.reader.ui.common.continueButtonVisible
 import id.zayi.reader.data.AppSettings
 import id.zayi.reader.data.ReaderSettings
 import id.zayi.reader.data.RowArrowsMode
@@ -1093,7 +1101,71 @@ class CoreLogicTest {
         assertTrue(settings.showCoverBadges)
         assertEquals(RowArrowsMode.AUTO, settings.rowArrowsMode)
         assertTrue(settings.autoLoadMore)
+        assertTrue(settings.showContinueButton)
         assertTrue(ReaderSettings().keepOneLine)
+    }
+
+    @Test
+    fun continueButtonShowsExceptInReader() {
+        assertTrue(continueButtonVisible(
+            enabled = true, loggedIn = true,
+            inReader = false, hasLatestBook = true))
+        // Hidden in the reader, signed out, switched off,
+        // and before any book was read.
+        assertFalse(continueButtonVisible(true, true, true, true))
+        assertFalse(continueButtonVisible(true, false, false, true))
+        assertFalse(continueButtonVisible(false, true, false, true))
+        assertFalse(continueButtonVisible(true, true, false, false))
+    }
+
+    @Test
+    fun browseCacheKeyIgnoresCaseAndGenreOrder() {
+        val a = browseCacheKey(
+            "  Alpha ", setOf("Fantasy", "Action"),
+            "ongoing", "10", "", "updated")
+        val b = browseCacheKey(
+            "alpha", setOf("Action", "Fantasy"),
+            "ongoing", "10", "", "updated")
+        assertEquals(a, b)
+        val c = browseCacheKey(
+            "alpha", setOf("Action"),
+            "ongoing", "10", "", "updated")
+        assertFalse(a == c)
+    }
+
+    @Test
+    fun browseCacheKeepsNewestFewPerPick() {
+        fun snap(key: String, books: Int = 1) = BrowseSnapshot(
+            key = key,
+            books = List(books) { CachedBookCard(it.toLong(), "T$it") },
+        )
+        val many = (1..12).map { snap("k$it") }
+        val trimmed = trimBrowseSnapshots(many)
+        assertEquals(8, trimmed.size)
+        assertEquals("k1", trimmed.first().key)
+        // One snapshot per pick, newest first wins.
+        val dup = trimBrowseSnapshots(
+            listOf(snap("a", 2), snap("b"), snap("a", 1)))
+        assertEquals(listOf("a", "b"), dup.map { it.key })
+        assertEquals(2, dup.first().books.size)
+        // Books per snapshot stay capped.
+        val big = trimBrowseSnapshots(listOf(snap("big", 500)))
+        assertEquals(120, big.first().books.size)
+    }
+
+    @Test
+    fun browseRetryBackoffAndRules() {
+        assertEquals(1000L, browseRetryDelayMs(0))
+        assertEquals(3000L, browseRetryDelayMs(1))
+        assertEquals(3000L, browseRetryDelayMs(9))
+        assertTrue(shouldRetryBrowse(
+            java.io.IOException("slow")))
+        assertTrue(shouldRetryBrowse(ApiException(503, "x")))
+        assertTrue(shouldRetryBrowse(ApiException(0, "x")))
+        assertFalse(shouldRetryBrowse(ApiException(401, "x")))
+        assertFalse(shouldRetryBrowse(ApiException(404, "x")))
+        // First page stays small for a slow connection.
+        assertTrue(BROWSE_PAGE_SIZE in 12..36)
     }
 
     @Test

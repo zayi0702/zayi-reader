@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.util.Log
 import android.view.PixelCopy
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -498,36 +500,29 @@ fun ReaderScreen(
     suspend fun openBook() {
         error = null
         authError = false
+        // Instant open, measured. The local copy opens at
+        // once at the saved place. No network wait: the
+        // delta check and the server progress merge run in
+        // the background after the book is on screen. They
+        // used to hold the open for up to 19 seconds on a
+        // slow connection. Timing goes to the log, tag
+        // ZayiOpen, so the proof can read it.
+        val openStarted = SystemClock.elapsedRealtime()
         try {
             status = "Preparing book"
             var file = app.repository.downloadedFile(bookId)
-            if (file != null) {
-                // Ongoing book: fetch only the new chapters and
-                // merge them in. A slow or missing connection
-                // never holds the book hostage.
-                status = "Checking for new chapters"
-                val updateNotice = runCatching {
-                    kotlinx.coroutines.withTimeoutOrNull(15000) {
-                        app.repository.updateDownloadedBook(bookId)
-                    }
-                }.getOrNull()
-                if (updateNotice != null) hudText = updateNotice
-                file = app.repository.downloadedFile(bookId) ?: file
-            }
+            val localFirst = file != null
             if (file == null) {
                 status = "Downloading book"
                 file = app.repository.download(bookId) { done, total ->
                     if (total > 0) downloadProgress = done.toFloat() / total.toFloat()
                 }
             }
+            val fileMs = SystemClock.elapsedRealtime() - openStarted
             status = "Opening book"
-            // Server progress merges first, so a second device resumes here.
-            // Server merge must not hold the book hostage on a slow network.
-            runCatching {
-                kotlinx.coroutines.withTimeoutOrNull(4000) {
-                    app.repository.mergeServerProgress()
-                }
-            }
+            // The saved place on this device. Server progress
+            // already merged on sign-in and pre-warm, so this
+            // is the exact place, locator first.
             val local = app.repository.localProgress(bookId)
             val fontFile = FontStore.fontFile(context, storedReader.customFontFile)
             val opened = try {
@@ -588,6 +583,34 @@ fun ReaderScreen(
                 }
             }
             fragment = nav
+            Log.i(
+                "ZayiOpen",
+                "open book=$bookId " +
+                    "source=${if (localFirst) "local" else "download"} " +
+                    "fileMs=$fileMs totalMs=" +
+                    "${SystemClock.elapsedRealtime() - openStarted}",
+            )
+            // Background, off the open path, detached so
+            // leaving the reader does not kill it: merge
+            // server progress for next time, and stage new
+            // chapters. The merge into the book file runs
+            // when the reader closes or on pre-warm, never
+            // under an open book.
+            kotlinx.coroutines.CoroutineScope(
+                kotlinx.coroutines.Dispatchers.IO).launch {
+                runCatching { app.repository.mergeServerProgress() }
+                val notice = runCatching {
+                    app.repository.stageDelta(bookId)
+                }.getOrNull()
+                if (notice != null) {
+                    withContext(kotlinx.coroutines.Dispatchers.Main) {
+                        hudText = if (notice.endsWith("ready.")) {
+                            notice + " They show next time " +
+                                "you open the book."
+                        } else notice
+                    }
+                }
+            }
             // The fragment transaction runs in the AndroidView factory below,
             // after the container view exists. Committing here can race the
             // first composition and fail with "No view found for id".
@@ -615,8 +638,12 @@ fun ReaderScreen(
     }
 
     LaunchedEffect(bookId) {
-        annotations = runCatching { app.repository.annotations(bookId) }
-            .getOrDefault(emptyList())
+        // Notes load beside the open, never before it.
+        scope.launch {
+            annotations = runCatching {
+                app.repository.annotations(bookId)
+            }.getOrDefault(emptyList())
+        }
         openBook()
     }
 
@@ -682,6 +709,16 @@ fun ReaderScreen(
 
     DisposableEffect(Unit) {
         onDispose {
+            // Staged new chapters merge now that the book is
+            // closed, so the next open has them and this
+            // open never waited. Detached: leaving must not
+            // kill the merge half way.
+            kotlinx.coroutines.CoroutineScope(
+                kotlinx.coroutines.Dispatchers.IO).launch {
+                runCatching {
+                    app.repository.applyPendingDelta(bookId)
+                }
+            }
             val pos = position
             if (pos != null) {
                 // Final save on exit. The queue flushes when online.

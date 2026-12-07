@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import coil.size.Precision
 import id.zayi.reader.ZayiApp
 import id.zayi.reader.data.BookCard
 import id.zayi.reader.ui.House
@@ -138,11 +139,25 @@ fun BookCover(book: BookCard, modifier: Modifier = Modifier) {
             // covers flicker while scrolling.
             val eink = LocalEink.current
             val auth = app?.api?.authHeader()
-            val request = remember(book.coverUrl, eink, auth) {
+            // Lazy covers: the grid only builds cards near the
+            // screen, and each cover decodes at card size, not
+            // full size. On a slow connection the title
+            // placeholder below shows first and the art folds
+            // in when it lands. Nothing waits on the cover.
+            val coverPx = 300 to 450
+            val request = remember(
+                book.coverUrl, eink, auth, coverPx,
+            ) {
                 ImageRequest.Builder(context)
                     .data(book.coverUrl)
                     .crossfade(!eink)
-                    .apply { auth?.let { (k, v) -> addHeader(k, v) } }
+                    .apply {
+                        auth?.let { (k, v) -> addHeader(k, v) }
+                        if (coverPx.first > 0 && coverPx.second > 0) {
+                            size(coverPx.first, coverPx.second)
+                            precision(Precision.INEXACT)
+                        }
+                    }
                     .build()
             }
             AsyncImage(

@@ -11,7 +11,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Home
@@ -39,7 +44,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -47,6 +54,7 @@ import androidx.core.view.WindowCompat
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import id.zayi.reader.data.AutoTheme
+import id.zayi.reader.data.FontStore
 import id.zayi.reader.data.isEinkDevice
 import id.zayi.reader.data.isDaytime
 import id.zayi.reader.data.sync.UPDATE_CHECK_INTERVAL_MS
@@ -63,11 +71,14 @@ import id.zayi.reader.ui.home.HomeState
 import id.zayi.reader.ui.library.LibraryScreen
 import id.zayi.reader.ui.library.LibraryState
 import id.zayi.reader.ui.login.LoginScreen
+import id.zayi.reader.reader.ReadiumGateway
 import id.zayi.reader.ui.reader.ReaderScreen
 import id.zayi.reader.ui.reader.VolumeKeyBus
 import id.zayi.reader.ui.settings.SettingsScreen
 import id.zayi.reader.ui.settings.SettingsState
+import id.zayi.reader.ui.common.ContinueFloatingButton
 import id.zayi.reader.ui.common.HouseTextButton
+import id.zayi.reader.ui.common.continueButtonVisible
 
 /**
  * One activity. Manual navigation state: four tabs, plus detail and reader
@@ -136,6 +147,10 @@ private fun ZayiRoot() {
     val libraryState = remember { LibraryState() }
     val settingsState = remember { SettingsState() }
     var destination by remember { mutableStateOf<Destination>(Destination.Tabs) }
+    // The book read last, for the floating continue button.
+    // Progress writes move this at once, on every page turn.
+    val latestRead by app.repository.latestReadFlow
+        .collectAsState(initial = null)
     // Detail page stack: a volume tap pushes, Back returns to the
     // first book page instead of losing it to the tabs.
     var detailStack by remember { mutableStateOf<List<Long>>(emptyList()) }
@@ -143,6 +158,44 @@ private fun ZayiRoot() {
     // Once this app is that version, the dot is gone.
     val availableUpdateVersion = updateBadgeVersion(
         settings.availableUpdateVersion, BuildConfig.VERSION_NAME)
+
+    // Server progress merges once on sign-in, so the
+    // floating button names the book read last on any
+    // device, not only this one. A slow network never
+    // holds the screen: the saved place on this device
+    // shows first and this folds in when it lands.
+    LaunchedEffect(loggedIn) {
+        if (!loggedIn) return@LaunchedEffect
+        runCatching {
+            kotlinx.coroutines.withTimeoutOrNull(4000) {
+                app.repository.mergeServerProgress()
+            }
+        }
+    }
+
+    // Pre-warm the book read last, in the background: merge
+    // staged chapters, download it once when it is not on
+    // the device, stage new chapters, and build the patched
+    // copy the reader opens. The floating button tap then
+    // opens the local copy at once, with no network wait.
+    // Never while that book is open in the reader.
+    val inReader = destination is Destination.Reader
+    LaunchedEffect(loggedIn, latestRead?.bookId, inReader) {
+        val latest = latestRead ?: return@LaunchedEffect
+        if (!loggedIn || inReader) return@LaunchedEffect
+        app.repository.prewarmBook(latest.bookId)
+        val file = app.repository.downloadedFile(latest.bookId)
+        if (file != null) {
+            val fontFile = FontStore.fontFile(
+                context, settings.reader.customFontFile)
+            kotlinx.coroutines.withContext(
+                kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    ReadiumGateway.ensureReadable(file, fontFile)
+                }
+            }
+        }
+    }
 
     // Quiet update check on launch when due, then every six
     // hours while the app stays open. No dialog and no nag:
@@ -234,7 +287,15 @@ private fun ZayiRoot() {
         }
     }
 
+    val showContinueButton = continueButtonVisible(
+        enabled = settings.showContinueButton,
+        loggedIn = loggedIn,
+        inReader = destination is Destination.Reader,
+        hasLatestBook = latestRead != null,
+    )
+
     ZayiTheme(effectiveAppTheme) {
+      BoxWithConstraints(Modifier.fillMaxSize()) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             if (!loggedIn) {
                 LoginScreen(onLoggedIn = { loggedIn = true })
@@ -435,6 +496,44 @@ private fun ZayiRoot() {
                 }
             }
         }
+
+        // Floating continue button. It sits over every
+        // screen and menu in the app, bottom right, and
+        // hides in the reader and on the sign-in screen.
+        // Above the bottom bar on a phone. Above the system
+        // bars and cutout on every screen. One tap reopens
+        // the book read last; the reader restores the exact
+        // saved place, locator first.
+        if (showContinueButton) {
+            val aboveBottomBar =
+                destination == Destination.Tabs && maxWidth < 600.dp
+            ContinueFloatingButton(
+                bookTitle = latestRead?.title,
+                onClick = {
+                    latestRead?.let { latest ->
+                        detailStack = emptyList()
+                        destination = Destination.Reader(
+                            latest.bookId, fromDetail = false)
+                    }
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .zIndex(10f)
+                    .windowInsetsPadding(
+                        WindowInsets.safeDrawing.only(
+                            WindowInsetsSides.End +
+                                WindowInsetsSides.Bottom))
+                    .padding(
+                        end = 16.dp,
+                        // 80dp is the bottom bar height. The
+                        // button floats 16dp above it. Detail
+                        // and tablet screens have no bottom
+                        // bar, so 16dp above the safe area.
+                        bottom = if (aboveBottomBar) 96.dp else 16.dp,
+                    ),
+            )
+        }
+      }
 
         // One-time prompt: an e-ink reader with saved dark colours
         // stays dark after the update, and large black areas ghost.

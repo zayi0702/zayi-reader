@@ -312,7 +312,8 @@ fun HomeScreen(
                     }
                 }
             }
-            Box(Modifier.height(32.dp))
+            // Clear of the floating continue button.
+            Box(Modifier.height(96.dp))
         }
     }
 }

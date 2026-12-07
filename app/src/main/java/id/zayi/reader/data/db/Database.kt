@@ -182,6 +182,9 @@ interface DownloadDao {
     fun totalBytesFlow(): Flow<Long>
 }
 
+/** The book read last, with its cached title when the book is known. */
+data class LatestRead(val bookId: Long, val title: String?)
+
 @Dao
 interface ProgressDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -192,6 +195,14 @@ interface ProgressDao {
 
     @Query("SELECT * FROM progress ORDER BY updatedAtMs DESC")
     suspend fun allProgress(): List<ProgressEntity>
+
+    // The floating continue button follows this. A page turn
+    // writes progress, so the button moves to that book at once.
+    @Query(
+        "SELECT progress.bookId AS bookId, books.title AS title " +
+            "FROM progress LEFT JOIN books ON books.id = progress.bookId " +
+            "ORDER BY progress.updatedAtMs DESC, progress.bookId DESC LIMIT 1")
+    fun latestReadFlow(): Flow<LatestRead?>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun enqueue(item: ProgressQueueEntity)

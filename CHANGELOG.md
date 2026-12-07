@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.13.20 — 2026-12-07
+
+Floating continue button, instant open, Browse offline.
+
+- A floating button bottom-right opens the book you read
+  last, at your exact place, from any screen. Toggle in
+  Look settings, on by default. Hidden in the reader.
+- Books open instantly from your device. New-chapter
+  checks run in the background, never blocking reading.
+- Browse shows your last loaded books at once on a slow
+  connection, refreshes behind them, retries quietly.
+  No blank error screen when saved books exist.
+
 ## 1.13.19 — 2026-12-07
 
 Pages fill the screen, boxes breathe, audit fixes.
