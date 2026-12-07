@@ -221,6 +221,7 @@ fun ReaderScreen(
     var status by remember { mutableStateOf("Preparing book") }
     var downloadProgress by remember { mutableFloatStateOf(0f) }
     var chrome by remember { mutableStateOf(true) }
+    var lastCentreTapMs by remember { mutableStateOf(0L) }
     var showTextSheet by remember { mutableStateOf(false) }
     var showNotesSheet by remember { mutableStateOf(false) }
     var annotations by remember(bookId) {
@@ -577,7 +578,28 @@ fun ReaderScreen(
                     when (action) {
                         TapAction.BACK -> turn(false)
                         TapAction.FORWARD -> turn(true)
-                        TapAction.BARS -> chrome = !chrome
+                        TapAction.BARS -> {
+                            // Centre bars need a double tap by
+                            // default (Zen 2026-12-07): one
+                            // accidental tap must not hide the
+                            // last row. Sides are unchanged.
+                            val centre = x >= w / 4f &&
+                                x <= w * 3f / 4f
+                            if (!centre ||
+                                !readerSettings.doubleTapCentreBars
+                            ) {
+                                chrome = !chrome
+                            } else {
+                                val now =
+                                    SystemClock.elapsedRealtime()
+                                if (now - lastCentreTapMs in 1..400) {
+                                    chrome = !chrome
+                                    lastCentreTapMs = 0L
+                                } else {
+                                    lastCentreTapMs = now
+                                }
+                            }
+                        }
                         TapAction.OFF -> Unit
                     }
                     true
@@ -2904,6 +2926,10 @@ private fun TextSettingsSheet(
             "Show last line of previous page", settings.keepOneLine,
             textColor, accentColor, panelColor, mutedColor, eink,
         ) { onChange(settings.copy(keepOneLine = it)) }
+        SwitchLine(
+            "Double-tap centre for reading mode", settings.doubleTapCentreBars,
+            textColor, accentColor, panelColor, mutedColor, eink,
+        ) { onChange(settings.copy(doubleTapCentreBars = it)) }
         SwitchLine(
             "Show time left in chapter and book", settings.showRemainingTime,
             textColor, accentColor, panelColor, mutedColor, eink,

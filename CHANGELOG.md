@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.14.2 — 2026-12-07
+
+Reading mode needs a double tap.
+
+- Double-tap the centre to show or hide the bars.
+  One accidental centre tap does nothing, so the
+  last row stays visible.
+- Side taps still turn pages. Top and bottom edge
+  taps still show or hide the bars.
+- Turn it off in Settings or Reading settings:
+  "Double-tap centre for reading mode".
+
 ## 1.14.1 — 2026-12-07
 
 Audit round two.

@@ -459,6 +459,14 @@ fun SettingsScreen(
             app.settings.update { it.copy(reader = it.reader.copy(keepOneLine = value)) }
         }
         SwitchRow(
+            "Double-tap centre for reading mode",
+            settings.reader.doubleTapCentreBars,
+        ) { value ->
+            app.settings.update {
+                it.copy(reader = it.reader.copy(doubleTapCentreBars = value))
+            }
+        }
+        SwitchRow(
             "Show time left in chapter and book",
             settings.reader.showRemainingTime,
         ) { value ->

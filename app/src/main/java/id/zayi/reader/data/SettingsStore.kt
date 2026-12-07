@@ -70,6 +70,8 @@ data class ReaderSettings(
     val tapLeft: TapAction = TapAction.BACK,
     val tapCentre: TapAction = TapAction.BARS,
     val tapRight: TapAction = TapAction.FORWARD,
+    /** Centre bars need a double tap, so one accidental tap does nothing. */
+    val doubleTapCentreBars: Boolean = true,
     /** Large forward zone for e-ink: right 60% turns forward. */
     val einkZones: Boolean = false,
     val background: PageBackground = PageBackground.THEME,
@@ -183,6 +185,7 @@ class SettingsStore(context: Context) {
                 tapLeft = enumOr("tap_left", TapAction.BACK),
                 tapCentre = enumOr("tap_centre", TapAction.BARS),
                 tapRight = enumOr("tap_right", TapAction.FORWARD),
+                doubleTapCentreBars = prefs.getBoolean("double_tap_centre_bars", true),
                 einkZones = prefs.getBoolean("eink_zones", false),
                 background = enumOr("page_background", PageBackground.THEME),
                 columns = enumOr("page_columns", PageColumns.AUTO),
@@ -270,6 +273,7 @@ class SettingsStore(context: Context) {
             .putString("tap_left", next.reader.tapLeft.name)
             .putString("tap_centre", next.reader.tapCentre.name)
             .putString("tap_right", next.reader.tapRight.name)
+            .putBoolean("double_tap_centre_bars", next.reader.doubleTapCentreBars)
             .putBoolean("eink_zones", next.reader.einkZones)
             .putString("page_background", next.reader.background.name)
             .putString("page_columns", next.reader.columns.name)
