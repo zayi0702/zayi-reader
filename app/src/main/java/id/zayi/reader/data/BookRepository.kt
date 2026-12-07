@@ -49,6 +49,35 @@ fun sortContinueReading(cards: List<BookCard>): List<BookCard> =
     cards.sortedByDescending { it.lastReadAtMs }
 
 /**
+ * Continue row with local reading folded in. A book read on
+ * this device moves to the front at once. It does not wait
+ * for the server write to land. A just-read book that the
+ * server row does not hold yet is put in the row. Local
+ * progress wins for the place and the read time. The row
+ * keeps at most the server row size, and never fewer
+ * than 20 places when local books fill it.
+ */
+fun mergeContinueReading(
+    current: List<BookCard>,
+    localCards: List<BookCard>,
+): List<BookCard> {
+    val byId = LinkedHashMap<Long, BookCard>()
+    for (card in current) byId[card.id] = card
+    for (card in localCards) {
+        val existing = byId[card.id]
+        byId[card.id] = if (existing == null) card else existing.copy(
+            progressPercent = card.progressPercent
+                ?: existing.progressPercent,
+            lastChapter = card.lastChapter ?: existing.lastChapter,
+            lastReadAtMs = maxOf(
+                existing.lastReadAtMs, card.lastReadAtMs),
+        )
+    }
+    val cap = maxOf(current.size, 20)
+    return sortContinueReading(byId.values.toList()).take(cap)
+}
+
+/**
  * Bookmarks saved at one place: same chapter and same locator.
  * The reader bookmark button toggles on this, so a second tap
  * removes the bookmark instead of making a copy.
@@ -179,19 +208,72 @@ class BookRepository(
     private suspend fun BookCard.withLocalProgress(): BookCard =
         listOf(this).withLocalProgress().first()
 
+    /**
+     * Home rows with local reading folded in. The Continue
+     * row is rebuilt from local progress, so the book read
+     * last is first. This runs on every return to Home. It
+     * needs no network. It does not wait for the server
+     * write. A finished book that is not in the row stays
+     * out. A book with no read time stays out.
+     */
+    suspend fun homeWithLocalProgress(rows: HomeRows): HomeRows {
+        val progress = db.progress().allProgress()
+        if (progress.isEmpty()) {
+            return rows.copy(
+                continueReading = sortContinueReading(
+                    rows.continueReading))
+        }
+        val currentIds = rows.continueReading.map { it.id }.toSet()
+        // A book outside the row joins only when it was
+        // read after every book in the row. That is the
+        // just-read book. Old seeded places do not flood
+        // the row or undo the server row choice.
+        val newestInRow = rows.continueReading
+            .maxOfOrNull { it.lastReadAtMs } ?: 0L
+        val eligible = progress.filter {
+            it.bookId in currentIds ||
+                (it.percent > 0 && it.updatedAtMs > newestInRow)
+        }
+        val cardsById = db.books()
+            .books(eligible.map { it.bookId }.distinct())
+            .associateBy { it.id }
+        val localCards = eligible.mapNotNull { place ->
+            val entity = cardsById[place.bookId]
+                ?: return@mapNotNull null
+            if (place.bookId !in currentIds && entity.finished) {
+                return@mapNotNull null
+            }
+            entity.toCard().copy(
+                progressPercent = place.percent,
+                lastChapter = place.chapterIndex,
+                lastReadAtMs = place.updatedAtMs,
+            )
+        }
+        return rows.copy(
+            continueReading = mergeContinueReading(
+                rows.continueReading, localCards),
+            recommended = rows.recommended.withLocalProgress(),
+            ranking = rows.ranking.copy(
+                books = rows.ranking.books.withLocalProgress()),
+            recentlyUpdated =
+                rows.recentlyUpdated.withLocalProgress(),
+            random = rows.random.withLocalProgress(),
+        )
+    }
+
     /** Cache-first: Home shows at once, then refresh() replaces it. */
     suspend fun cachedHome(): HomeRows {
         val rows = db.books().homeRows()
-        if (rows.isEmpty()) return HomeRows()
+        if (rows.isEmpty()) return homeWithLocalProgress(HomeRows())
         val byId = db.books().books(rows.map { it.bookId }.distinct()).associateBy { it.id }
         fun row(key: String) = rows.filter { it.rowKey == key }.sortedBy { it.position }
             .mapNotNull { byId[it.bookId]?.toCard() }
-        return HomeRows(
-            sortContinueReading(row("continue").withLocalProgress()),
-            row("recommended").withLocalProgress(),
-            RankingRow(books = row("ranking").withLocalProgress()),
-            row("updated").withLocalProgress(), row("random").withLocalProgress(),
-        )
+        return homeWithLocalProgress(HomeRows(
+            row("continue"),
+            row("recommended"),
+            RankingRow(books = row("ranking")),
+            row("updated"), row("random"),
+        ))
     }
 
     suspend fun refreshHome(): HomeRows {
@@ -222,19 +304,21 @@ class BookRepository(
         }
         // Merge server progress into local state with the anti-rewind guard.
         runCatching { mergeServerProgress() }
-        return HomeRows(
-            sortContinueReading(home.continueReading.map { it.toCard() }.withLocalProgress()),
-            home.recommended.map { it.toCard() }.withLocalProgress(),
+        // Local reading folds in last. A book read on this
+        // device stays first. It does not wait for its
+        // server write to land in the server row.
+        return homeWithLocalProgress(HomeRows(
+            home.continueReading.map { it.toCard() },
+            home.recommended.map { it.toCard() },
             RankingRow(
                 kind = home.ranking.kind,
                 label = home.ranking.label,
                 note = home.ranking.note,
-                books = home.rankingBooks.map { it.toCard() }
-                    .withLocalProgress(),
+                books = home.rankingBooks.map { it.toCard() },
             ),
-            home.recentlyUpdated.map { it.toCard() }.withLocalProgress(),
-            home.random.map { it.toCard() }.withLocalProgress(),
-        )
+            home.recentlyUpdated.map { it.toCard() },
+            home.random.map { it.toCard() },
+        ))
     }
 
     /** Ranking row for one selector kind, fresh from the server. */
@@ -346,6 +430,38 @@ class BookRepository(
         return target
     }
 
+    /**
+     * Download a fresh copy over an existing download. The new
+     * file lands beside the old one first and only replaces it
+     * once it is complete and checked, so a failed download
+     * (offline, Wi-Fi only, cut connection) never loses the
+     * copy already on the device.
+     */
+    suspend fun redownload(
+        bookId: Long, onProgress: (Long, Long) -> Unit = { _, _ -> },
+    ): File {
+        if (settings.state.value.wifiOnlyDownloads && !onWifi()) {
+            throw IllegalStateException(
+                "Wi-Fi only is on and this device is not on Wi-Fi. " +
+                    "Join Wi-Fi, or turn the setting off in Settings.")
+        }
+        val target = bookFile(bookId)
+        val fresh = File(target.parentFile, "$bookId.fresh.epub")
+        try {
+            val bytes = api.downloadBook(bookId, fresh, onProgress)
+            check(fresh.renameTo(target) ||
+                (target.delete() && fresh.renameTo(target))) {
+                "The book download did not finish. Try again."
+            }
+            db.downloads().upsert(
+                DownloadEntity(bookId, target.absolutePath, bytes,
+                    System.currentTimeMillis(), countEpubChapters(target)))
+            return target
+        } finally {
+            fresh.delete()
+        }
+    }
+
     /** Chapters held in the downloaded copy. 0 when not downloaded. */
     suspend fun downloadedChapters(bookId: Long): Long {
         val row = db.downloads().download(bookId) ?: return 0
@@ -387,9 +503,9 @@ class BookRepository(
                 mergeEpubDelta(file, deltaFile, mergedFile)
             if (!merged) {
                 // Old chapters changed on the server. A clean full
-                // copy is the only safe answer.
-                deleteDownload(bookId)
-                download(bookId)
+                // copy is the only safe answer. The old copy
+                // stays until the fresh one lands.
+                redownload(bookId)
                 return "$label added."
             }
             check(mergedFile.renameTo(file) ||
@@ -427,9 +543,21 @@ class BookRepository(
         val current = db.progress().progress(bookId)
         if (!explicit && current != null && chapterIndex < current.chapterIndex - 1 &&
             percent < current.percent - 0.02) {
-            return // Anti-rewind guard: stale automatic positions do not move back.
+            // Anti-rewind guard: the place does not move back.
             // A nearby percent still saves: TOC indexes replaced spine
             // indexes, so the same place can carry a lower chapter number.
+            // The book was still just read. Its read time moves
+            // to now, so Home puts it first. The saved place
+            // stays the stored place.
+            db.progress().upsertProgress(current.copy(updatedAtMs = now))
+            val pendingExplicit = db.progress().queue()
+                .firstOrNull { it.bookId == bookId }?.explicit == true
+            db.progress().enqueue(
+                ProgressQueueEntity(bookId, current.chapterIndex,
+                    current.positionInChapter, current.percent, now,
+                    pendingExplicit, current.locatorJson))
+            SyncScheduler.enqueueProgressSync(context)
+            return
         }
         db.progress().upsertProgress(
             ProgressEntity(bookId, chapterIndex, positionInChapter, percent, now, locatorJson))

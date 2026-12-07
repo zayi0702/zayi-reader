@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.13.19 — 2026-12-07
+
+Pages fill the screen, boxes breathe, audit fixes.
+
+- Reader pages now fill the page height. The large blank
+  space at the bottom is gone, except at a chapter end.
+- Button boxes no longer stick to each other. Consistent
+  gaps between boxed rows everywhere, drawer included.
+- A book that fails to open is never deleted before its
+  replacement download finishes.
+- Go to chapter with a wrong number explains the range
+  instead of jumping and losing your place.
+- Library search can always be cleared. Browse results
+  never go stale. Ranking retries after a failure.
+- Quote saving confirms visibly. Switch labels toggle.
+  Cover flicker fixed. Plain update error words.
+- Continue reading updates at once: the book you just
+  read moves first when you return Home.
+- Cards in a row are now equal height.
+
 ## 1.13.18 — 2026-12-07
 
 New chapters arrive without downloading the whole book again.

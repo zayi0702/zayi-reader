@@ -12,12 +12,17 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -149,6 +154,20 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/**
+ * Leftover height after fitting whole text lines into the page.
+ * The page area is snapped to an integer number of lines for
+ * the current font size and line spacing, and this remainder
+ * is split between the top and bottom margins. Without it the
+ * remainder piles up as blank space under the last line, on
+ * top of the reserved chrome bands (Zen screenshot,
+ * 2026-12-07: large free space at the bottom in read mode).
+ * Returns 0 when there is nothing sensible to snap.
+ */
+internal fun pageGridRemainderDp(availableDp: Float, lineDp: Float): Float =
+    if (availableDp <= 0f || lineDp <= 0f) 0f
+    else availableDp % lineDp
+
 /** How the chapter drawer closes. E-ink snaps; colour slides. */
 internal enum class DrawerCloseMode { SNAP, SLIDE }
 
@@ -258,15 +277,24 @@ fun ReaderScreen(
         .calculateTopPadding()
     val bottomInset = WindowInsets.navigationBars.asPaddingValues()
         .calculateBottomPadding()
-    // Bands stay reserved chrome or not, so pagination never
-    // shifts. They are as thin as the content allows: Zen
-    // found the old top and bottom empty space too large.
-    val topBand = 48.dp + topInset
+    // Chrome bar heights. The bars overlay the page; they do
+    // not reserve page height. Reserving them left a large
+    // blank band at the bottom (and top) in read mode with
+    // the bars hidden (Zen screenshot, 2026-12-07). Overlay
+    // keeps pagination fixed: the page area below never
+    // changes when the bars show or hide, and hiding the bars
+    // reveals the lines under them.
+    // 48dp row plus its 1dp divider, over the status bar.
+    val topBand = 49.dp + topInset
     val bottomBand = (if (readerSettings.showRemainingTime) 62.dp
         else 44.dp) + bottomInset
-    // Keep-one-line strip gets its own reserved band under the top bar,
-    // so it stays visible with chrome on and pagination never shifts
-    // when chrome opens or closes.
+    // The page itself reserves only the system bars plus a
+    // small breathing margin, so text fills the height.
+    val pageTopReserve = topInset + 8.dp
+    val pageBottomReserve = bottomInset + 8.dp
+    // Keep-one-line strip gets its own reserved band at the
+    // top of the page, sized from the current font and line
+    // spacing, so pagination never shifts when it appears.
     val stripBand = if (readerSettings.keepOneLine && !readerSettings.scroll) {
         (readerSettings.fontScale * 16 * readerSettings.lineHeight * 1.05).dp + 5.dp
     } else 0.dp
@@ -504,13 +532,18 @@ fun ReaderScreen(
             val fontFile = FontStore.fontFile(context, storedReader.customFontFile)
             val opened = try {
                 ReadiumGateway.open(context, file, fontFile)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                // The reader left. Never delete or download
+                // behind their back.
+                throw e
             } catch (e: Exception) {
-                // A cached copy that will not open is evicted and
-                // downloaded once more, so a bad file heals itself
-                // with no manual clear (2026-12-07).
+                // A copy that will not open is downloaded once
+                // more, so a bad file heals itself with no
+                // manual clear (2026-12-07). The old copy stays
+                // until the new one is safely on the device, so
+                // a failed download offline cannot lose the book.
                 status = "Downloading book again"
-                app.repository.deleteDownload(bookId)
-                val fresh = app.repository.download(bookId) { done, total ->
+                val fresh = app.repository.redownload(bookId) { done, total ->
                     if (total > 0) downloadProgress = done.toFloat() / total.toFloat()
                 }
                 status = "Opening book"
@@ -767,11 +800,21 @@ fun ReaderScreen(
                             val target = goToChapter.toLongOrNull()
                             if (target == null) {
                                 goToError = "Type a chapter number first."
+                            } else if (opened != null &&
+                                opened.chapters.isNotEmpty() &&
+                                target !in 1..opened.chapters.size.toLong()
+                            ) {
+                                // No silent clamp: a typo must not
+                                // jump to the first or last chapter
+                                // and overwrite the saved place.
+                                goToError = "This book has %,d chapters. "
+                                    .format(opened.chapters.size) +
+                                    "Type a number from 1 to %,d."
+                                        .format(opened.chapters.size)
                             } else if (opened != null && frag != null &&
                                 opened.chapters.isNotEmpty()
                             ) {
-                                val index = (target - 1)
-                                    .coerceIn(0, opened.chapters.lastIndex.toLong())
+                                val index = target - 1
                                 contextStrip = null
                                 ReadiumGateway.goToChapter(frag, opened, index)
                                 scope.launch {
@@ -796,6 +839,7 @@ fun ReaderScreen(
                             horizontal = 16.dp, vertical = 4.dp),
                     )
                 }
+                Spacer(Modifier.height(8.dp))
                 HouseTextButton(
                     onClick = {
                         val chapters = book?.chapters ?: return@HouseTextButton
@@ -811,13 +855,15 @@ fun ReaderScreen(
                 ) { Text("Go to the chapter I am reading", color = colors.accent) }
                 val chapterCount = book?.chapters?.size ?: 0
                 if (chapterCount > 0) {
+                    Spacer(Modifier.height(8.dp))
                     Text(
                         "%,d chapters".format(chapterCount),
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.muted,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(horizontal = 16.dp),
                     )
                 }
+                Spacer(Modifier.height(8.dp))
                 HouseTextButton(
                     onClick = {
                         // Recap opens on the page, not over the drawer.
@@ -877,12 +923,17 @@ fun ReaderScreen(
                     Text("Where was I? Names and story parts",
                         color = colors.accent)
                 }
-                LazyColumn(Modifier.fillMaxHeight(), state = chapterListState) {
+                Spacer(Modifier.height(8.dp))
+                LazyColumn(
+                    Modifier.fillMaxHeight(), state = chapterListState,
+                    contentPadding = PaddingValues(bottom = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     items(book?.chapters ?: emptyList(), key = { it.index }) { chapter ->
                         val current = position?.chapterIndex == chapter.index.toLong()
                         Row(
                             Modifier.fillMaxWidth()
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                                .padding(horizontal = 8.dp)
                                 .background(
                                     when {
                                         current && eink -> Color.Black
@@ -894,7 +945,7 @@ fun ReaderScreen(
                                     1.dp,
                                     if (current) colors.accent else colors.line,
                                     RoundedCornerShape(if (eink) 0.dp else 12.dp))
-                                .clickable {
+                                .clickable(role = Role.Button) {
                                     val frag = fragment
                                     val opened = book
                                     if (frag != null && opened != null) {
@@ -960,27 +1011,49 @@ fun ReaderScreen(
                             style = MaterialTheme.typography.bodyMedium)
                     }
                 }
-                else -> AndroidView(
-                    factory = { ctx ->
-                        FragmentContainerView(ctx).apply {
-                            id = containerId
-                            containerView = this
-                            post {
-                                val nav = fragment
-                                if (nav != null && !nav.isAdded) {
-                                    activity.supportFragmentManager.beginTransaction()
-                                        .replace(containerId, nav, "reader-$bookId")
-                                        .commitNowAllowingStateLoss()
+                else -> BoxWithConstraints(Modifier.fillMaxSize()) {
+                    // Fill the page height. The text area is the
+                    // full height minus the system bars, the
+                    // breathing margins, and the keep-one-line
+                    // strip, snapped down to a whole number of
+                    // lines for the current font size and line
+                    // spacing. The leftover is split between the
+                    // top and bottom margins, so no large blank
+                    // sits under the last line. Only a chapter
+                    // end may leave the page part empty. Scroll
+                    // mode has no pages to snap.
+                    val lineDp = (readerSettings.fontScale * 16 *
+                        readerSettings.lineHeight).toFloat()
+                    val availableDp = maxHeight.value -
+                        pageTopReserve.value - stripBand.value -
+                        pageBottomReserve.value
+                    val remainderDp = if (readerSettings.scroll) 0f
+                        else pageGridRemainderDp(availableDp, lineDp)
+                    AndroidView(
+                        factory = { ctx ->
+                            FragmentContainerView(ctx).apply {
+                                id = containerId
+                                containerView = this
+                                post {
+                                    val nav = fragment
+                                    if (nav != null && !nav.isAdded) {
+                                        activity.supportFragmentManager
+                                            .beginTransaction()
+                                            .replace(containerId, nav,
+                                                "reader-$bookId")
+                                            .commitNowAllowingStateLoss()
+                                    }
                                 }
                             }
-                        }
-                    },
-                    // Top and bottom bands are always reserved, chrome or
-                    // not. Pagination stays stable and the last line can
-                    // never hide under the footer bar (defect 3).
-                    modifier = Modifier.fillMaxSize()
-                        .padding(top = topBand + stripBand, bottom = bottomBand),
-                )
+                        },
+                        modifier = Modifier.fillMaxSize().padding(
+                            top = pageTopReserve + stripBand +
+                                (remainderDp / 2).dp,
+                            bottom = pageBottomReserve +
+                                (remainderDp / 2).dp,
+                        ),
+                    )
+                }
             }
 
             // Loading and error states keep an on-screen way back.
@@ -1010,7 +1083,7 @@ fun ReaderScreen(
             if (strip != null && book != null && stripBand > 0.dp) {
                 Column(
                     Modifier.align(Alignment.TopCenter)
-                        .padding(top = topBand)
+                        .padding(top = pageTopReserve)
                         .fillMaxWidth()
                         .background(colors.bg)
                         .padding(vertical = 4.dp),
@@ -1095,7 +1168,7 @@ fun ReaderScreen(
                 ) {
                 Spacer(Modifier.height(topInset))
                 Row(
-                    Modifier.fillMaxWidth().height(47.dp)
+                    Modifier.fillMaxWidth().height(48.dp)
                         .padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -1154,7 +1227,11 @@ fun ReaderScreen(
                                     showMoreMenu = false
                                     showListenSheet = true
                                 },
-                                modifier = Modifier.heightIn(min = 48.dp),
+                                // Menu rows are boxes too: inset
+                                // 8dp, 4dp above and below.
+                                modifier = Modifier
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    .heightIn(min = 48.dp),
                             )
                             DropdownMenuItem(
                                 text = {
@@ -1213,7 +1290,11 @@ fun ReaderScreen(
                                             app.repository.annotations(bookId)
                                     }
                                 },
-                                modifier = Modifier.heightIn(min = 48.dp),
+                                // Menu rows are boxes too: inset
+                                // 8dp, 4dp above and below.
+                                modifier = Modifier
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    .heightIn(min = 48.dp),
                             )
                             DropdownMenuItem(
                                 text = {
@@ -1244,7 +1325,11 @@ fun ReaderScreen(
                                         }
                                     }
                                 },
-                                modifier = Modifier.heightIn(min = 48.dp),
+                                // Menu rows are boxes too: inset
+                                // 8dp, 4dp above and below.
+                                modifier = Modifier
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    .heightIn(min = 48.dp),
                             )
                         }
                     }
@@ -1345,6 +1430,7 @@ fun ReaderScreen(
                             tint = colors.text,
                         )
                     }
+                    Spacer(Modifier.width(8.dp))
                     HouseTextButton(
                         onClick = {
                             ttsController?.stop()
@@ -1364,9 +1450,10 @@ fun ReaderScreen(
                     Modifier.fillMaxWidth().height(rulerHeight)
                         .align(Alignment.TopCenter)
                         .padding(
-                            top = (topBand + stripBand) +
-                                (containerSize.height.dp *
-                                    readerSettings.rulerPos) -
+                            top = (pageTopReserve + stripBand) +
+                                (with(density) {
+                                    containerSize.height.toDp()
+                                } * readerSettings.rulerPos) -
                                 rulerHeight / 2,
                         )
                         .background(colors.accent.copy(alpha = 0.12f))
@@ -1539,14 +1626,14 @@ fun ReaderScreen(
                     val here = currentIndex in arc.fromChapter..arc.toChapter
                     Row(
                         Modifier.fillMaxWidth()
-                            .padding(vertical = 3.dp)
+                            .padding(vertical = 4.dp)
                             .background(
                                 colors.panel,
                                 RoundedCornerShape(if (eink) 0.dp else 12.dp))
                             .border(
                                 1.dp, colors.line,
                                 RoundedCornerShape(if (eink) 0.dp else 12.dp))
-                            .clickable {
+                            .clickable(role = Role.Button) {
                                 val frag = fragment
                                 val opened = book
                                 if (frag != null && opened != null) {
@@ -1847,6 +1934,10 @@ private fun NotesSheet(
     var pendingDelete by remember {
         mutableStateOf<AnnotationEntity?>(null)
     }
+    // Shown beside the Save button. The reader-level note
+    // sits behind this sheet and is never seen here.
+    var savedMessage by remember { mutableStateOf<String?>(null) }
+    var savedIndex by remember { mutableStateOf<Int?>(null) }
     var lookupMessage by remember { mutableStateOf<String?>(null) }
 
     fun sendToBookmarks(
@@ -1950,7 +2041,15 @@ private fun NotesSheet(
                     ).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall, color = mutedColor,
                 )
-                FlowRow {
+                Spacer(Modifier.height(8.dp))
+                FlowRow(
+                    horizontalArrangement =
+                        androidx.compose.foundation.layout.Arrangement
+                            .spacedBy(8.dp),
+                    verticalArrangement =
+                        androidx.compose.foundation.layout.Arrangement
+                            .spacedBy(8.dp),
+                ) {
                     HouseTextButton(onClick = { onJump(item.chapterIndex) },
                         modifier = Modifier.heightIn(min = 48.dp)) {
                         Text("Go to this place", color = accentColor)
@@ -2010,6 +2109,7 @@ private fun NotesSheet(
                 }
                 if (sendMessageKey == "saved:${item.id}") {
                     sendMessage?.let {
+                        Spacer(Modifier.height(8.dp))
                         Text(it,
                             style = MaterialTheme.typography.bodyMedium,
                             color = textColor)
@@ -2045,6 +2145,7 @@ private fun NotesSheet(
                 },
                 modifier = Modifier.heightIn(min = 48.dp),
             ) { Text("Dictionary", color = accentColor) }
+            Spacer(Modifier.width(8.dp))
             HouseTextButton(
                 onClick = {
                     val w = word.trim()
@@ -2110,6 +2211,7 @@ private fun NotesSheet(
                 }
             }
         }
+        Spacer(Modifier.height(8.dp))
         Text(
             if (glossary.isEmpty()) {
                 "Dictionary and translate open in your browser."
@@ -2133,7 +2235,7 @@ private fun NotesSheet(
             val isSelected = selectedIndex == index
             Column(
                 Modifier.fillMaxWidth()
-                    .padding(vertical = 3.dp)
+                    .padding(vertical = 4.dp)
                     .background(
                         panelColor,
                         RoundedCornerShape(if (eink) 0.dp else 12.dp))
@@ -2142,7 +2244,11 @@ private fun NotesSheet(
                         if (isSelected) accentColor else mutedColor,
                         RoundedCornerShape(if (eink) 0.dp else 12.dp))
                     .combinedClickable(
-                        onClick = { selectedIndex = index },
+                        onClick = {
+                            selectedIndex = index
+                            savedMessage = null
+                            savedIndex = null
+                        },
                         onLongClick = {
                             // A known name or phrase from this
                             // paragraph first; else the first long
@@ -2159,7 +2265,16 @@ private fun NotesSheet(
                     style = MaterialTheme.typography.bodyLarge,
                     color = textColor)
             }
+            if (savedIndex == index && savedMessage != null) {
+                Text(
+                    savedMessage!!,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = accentColor,
+                    modifier = Modifier.padding(vertical = 4.dp),
+                )
+            }
             if (isSelected) {
+                Spacer(Modifier.height(8.dp))
                 // Colour swatches with names. In e-ink the name
                 // alone carries the meaning, so no swatch shows.
                 Row(
@@ -2183,7 +2298,7 @@ private fun NotesSheet(
                                     RoundedCornerShape(
                                         if (eink) 0.dp
                                         else 12.dp))
-                                .clickable { colour = name }
+                                .clickable(role = Role.RadioButton) { colour = name }
                                 .padding(vertical = 8.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
@@ -2215,18 +2330,27 @@ private fun NotesSheet(
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                 )
                 Spacer(Modifier.height(8.dp))
-                FlowRow {
+                FlowRow(
+                    horizontalArrangement =
+                        androidx.compose.foundation.layout.Arrangement
+                            .spacedBy(8.dp),
+                    verticalArrangement =
+                        androidx.compose.foundation.layout.Arrangement
+                            .spacedBy(8.dp),
+                ) {
                     Button(
                         onClick = {
                             onSaveQuote(paragraph, colour,
                                 note.takeIf { it.isNotBlank() },
                                 quoteLocator(chapterIndex, index))
                             selectedIndex = null; note = ""
+                            savedIndex = index
+                            savedMessage = "Quote saved. It is in " +
+                                "the list at the top of this sheet."
                         },
                         shape = houseButtonShape(),
                         modifier = Modifier.heightIn(min = 48.dp),
                     ) { Text("Save quote") }
-                    Spacer(Modifier.width(8.dp))
                     val key = "selected:$index"
                     Button(
                         onClick = {
@@ -2253,7 +2377,6 @@ private fun NotesSheet(
                             Text("Save to Bookmarks")
                         }
                     }
-                    Spacer(Modifier.width(8.dp))
                     HouseTextButton(
                         onClick = { share(paragraph) },
                         modifier = Modifier.heightIn(min = 48.dp),
@@ -2261,7 +2384,7 @@ private fun NotesSheet(
                 }
                 if (sendMessageKey == "selected:$index") {
                     sendMessage?.let {
-                        Spacer(Modifier.height(4.dp))
+                        Spacer(Modifier.height(8.dp))
                         Text(it,
                             style = MaterialTheme.typography.bodyMedium,
                             color = textColor)
@@ -2438,6 +2561,7 @@ private fun TextSettingsSheet(
         // One-tap presets. Custom values stay available below.
         SheetGroup("Text", textColor)
         Text("Ready-made styles", style = MaterialTheme.typography.bodyLarge, color = textColor)
+        Spacer(Modifier.height(8.dp))
         SegmentedChoice(
             labels = listOf("Novel", "Compact", "Comfort"),
             selectedIndex = listOf(1.19 to 1.5, 1.0 to 1.35, 1.35 to 1.7)
@@ -2469,6 +2593,7 @@ private fun TextSettingsSheet(
             selectedTextColor = bgColor, textColor = mutedColor,
             borderColor = trackColor,
         )
+        Spacer(Modifier.height(8.dp))
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -2498,6 +2623,7 @@ private fun TextSettingsSheet(
                     modifier = Modifier.weight(1f).padding(vertical = 12.dp),
                 )
             }
+            Spacer(Modifier.width(8.dp))
             HouseTextButton(
                 onClick = {
                     onChange(settings.copy(
@@ -2516,6 +2642,7 @@ private fun TextSettingsSheet(
         Spacer(Modifier.height(8.dp))
 
         Text("Book colours", style = MaterialTheme.typography.bodyLarge, color = textColor)
+        Spacer(Modifier.height(8.dp))
         SegmentedChoice(
             labels = listOf("Light", "Sepia", "Dark", "E-ink"),
             selectedIndex = listOf(
@@ -2640,6 +2767,7 @@ private fun TextSettingsSheet(
             selectedTextColor = bgColor, textColor = mutedColor,
             borderColor = trackColor,
         )
+        Spacer(Modifier.height(8.dp))
         Row(
             Modifier.fillMaxWidth().heightIn(min = 56.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -2651,6 +2779,7 @@ private fun TextSettingsSheet(
                 modifier = Modifier.weight(1f),
                 maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
+            Spacer(Modifier.width(8.dp))
             HouseTextButton(
                 onClick = {
                     fontPicker.launch(
@@ -2688,6 +2817,7 @@ private fun TextSettingsSheet(
                 style = MaterialTheme.typography.bodyMedium, color = mutedColor,
                 modifier = Modifier.weight(1f),
             )
+            Spacer(Modifier.width(8.dp))
             HouseTextButton(
                 onClick = { onChange(settings.copy(brightness = -1f)) },
                 modifier = Modifier.heightIn(min = 48.dp),
@@ -2738,6 +2868,7 @@ private fun TextSettingsSheet(
             "Tap a row to change what that part of the page does.",
             style = MaterialTheme.typography.bodyMedium, color = mutedColor,
         )
+        Spacer(Modifier.height(8.dp))
         fun nextAction(a: TapAction): TapAction = when (a) {
             TapAction.BACK -> TapAction.FORWARD
             TapAction.FORWARD -> TapAction.BARS
@@ -2760,7 +2891,7 @@ private fun TextSettingsSheet(
         ).forEach { (label, action, apply) ->
             Row(
                 Modifier.fillMaxWidth()
-                    .padding(vertical = 3.dp)
+                    .padding(vertical = 4.dp)
                     .background(
                         panelColor,
                         RoundedCornerShape(if (eink) 0.dp else 12.dp))
@@ -2768,7 +2899,7 @@ private fun TextSettingsSheet(
                         1.dp, trackColor,
                         RoundedCornerShape(if (eink) 0.dp else 12.dp))
                     .heightIn(min = 56.dp)
-                    .clickable { apply(nextAction(action)) }
+                    .clickable(role = Role.Button) { apply(nextAction(action)) }
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -2871,12 +3002,14 @@ private fun TextSettingsSheet(
                 ) {
                     Text("Warm from", style = MaterialTheme.typography.bodyLarge,
                         color = textColor, modifier = Modifier.weight(1f))
+                    Spacer(Modifier.width(8.dp))
                     HouseTextButton(
                         onClick = { onChange(settings.copy(
                             warmStartHour = (settings.warmStartHour + 23) % 24)) },
                         modifier = Modifier.heightIn(min = 48.dp),
                     ) { Text("− 1 h", color = accentColor) }
-                    Text("%02d:00".format(settings.warmStartHour), color = textColor)
+                    Text("%02d:00".format(settings.warmStartHour), color = textColor,
+                        modifier = Modifier.padding(horizontal = 8.dp))
                     HouseTextButton(
                         onClick = { onChange(settings.copy(
                             warmStartHour = (settings.warmStartHour + 1) % 24)) },
@@ -2889,12 +3022,14 @@ private fun TextSettingsSheet(
                 ) {
                     Text("Warm until", style = MaterialTheme.typography.bodyLarge,
                         color = textColor, modifier = Modifier.weight(1f))
+                    Spacer(Modifier.width(8.dp))
                     HouseTextButton(
                         onClick = { onChange(settings.copy(
                             warmEndHour = (settings.warmEndHour + 23) % 24)) },
                         modifier = Modifier.heightIn(min = 48.dp),
                     ) { Text("− 1 h", color = accentColor) }
-                    Text("%02d:00".format(settings.warmEndHour), color = textColor)
+                    Text("%02d:00".format(settings.warmEndHour), color = textColor,
+                        modifier = Modifier.padding(horizontal = 8.dp))
                     HouseTextButton(
                         onClick = { onChange(settings.copy(
                             warmEndHour = (settings.warmEndHour + 1) % 24)) },
@@ -2946,12 +3081,18 @@ private fun SwitchLine(
     panelColor: Color, mutedColor: Color, eink: Boolean = false,
     onChange: (Boolean) -> Unit,
 ) {
+    // The whole row toggles, not just the switch.
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp),
+        // E-ink rows are taller: the On/Off box is 52dp, so
+        // a 56dp row left only 4dp between stacked boxes.
+        Modifier.fillMaxWidth()
+            .heightIn(min = if (eink) 64.dp else 56.dp)
+            .toggleable(value = checked, role = Role.Switch) { onChange(it) },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, style = MaterialTheme.typography.bodyLarge, color = textColor,
             modifier = Modifier.weight(1f))
+        Spacer(Modifier.width(8.dp))
         if (eink) {
             // No switch animation on e-ink: a plain On / Off button.
             Box(
@@ -2960,7 +3101,6 @@ private fun SwitchLine(
                     .background(
                         if (checked) textColor else panelColor,
                         RoundedCornerShape(0.dp))
-                    .clickable { onChange(!checked) }
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -2972,7 +3112,8 @@ private fun SwitchLine(
             }
         } else {
             Switch(
-                checked = checked, onCheckedChange = onChange,
+                // The row handles the tap; the switch shows state.
+                checked = checked, onCheckedChange = null,
                 colors = SwitchDefaults.colors(
                     // One copper part: the thumb. Track stays neutral.
                     checkedThumbColor = accentColor,

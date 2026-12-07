@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -39,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import id.zayi.reader.ZayiApp
@@ -49,6 +51,7 @@ import id.zayi.reader.data.summarizeSessions
 import id.zayi.reader.ui.LocalEink
 import id.zayi.reader.ui.common.BookCover
 import id.zayi.reader.ui.common.EmptyState
+import id.zayi.reader.ui.common.LoadingState
 import id.zayi.reader.ui.common.formatChapterLabel
 import id.zayi.reader.ui.common.formatChapters
 import id.zayi.reader.ui.common.formatCoverBadge
@@ -81,8 +84,11 @@ fun LibraryScreen(
     val context = LocalContext.current
     val app = context.applicationContext as ZayiApp
     val scope = rememberCoroutineScope()
-    val downloads by app.repository.downloadsFlow.collectAsState(initial = emptyList())
-    val totalBytes by app.repository.downloadBytesFlow.collectAsState(initial = 0L)
+    // Null until Room answers, so the first frame never flashes
+    // "No downloads yet" over a library that has books.
+    val downloads by app.repository.downloadsFlow.collectAsState(initial = null)
+    val totalBytes by app.repository.downloadBytesFlow.collectAsState(initial = null)
+    val downloadList = downloads
     var cards by remember { mutableStateOf<Map<Long, BookCard>>(emptyMap()) }
     var confirmDelete by remember { mutableStateOf<Long?>(null) }
     var stats by remember { mutableStateOf<ReadingStats?>(null) }
@@ -98,8 +104,8 @@ fun LibraryScreen(
         pace = app.settings.state.value.paceWpm
     }
 
-    LaunchedEffect(downloads) {
-        cards = downloads.mapNotNull { download ->
+    LaunchedEffect(downloadList) {
+        cards = downloadList.orEmpty().mapNotNull { download ->
             app.repository.cachedCard(download.bookId)?.let { download.bookId to it }
         }.toMap()
     }
@@ -108,8 +114,14 @@ fun LibraryScreen(
         Text("Library", style = MaterialTheme.typography.headlineMedium,
             modifier = Modifier.padding(16.dp))
         Text(
-            if (downloads.isEmpty()) "Downloaded books stay on this device."
-            else "${downloads.size} downloaded · ${formatSize(totalBytes)} on this device",
+            if (downloadList.isNullOrEmpty()) {
+                "Downloaded books stay on this device."
+            } else if (totalBytes == null) {
+                "${downloadList?.size ?: 0} downloaded"
+            } else {
+                "${downloadList?.size ?: 0} downloaded · " +
+                    "${formatSize(totalBytes ?: 0L)} on this device"
+            },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp),
@@ -159,7 +171,11 @@ fun LibraryScreen(
                 }
             }
         }
-        if (downloads.size > 3) {
+        // Keep the search box while a search is on. Hiding it at
+        // three downloads left a filtered-out list with no way
+        // to clear the search.
+        if ((downloadList?.size ?: 0) > 3 || query.isNotBlank() ||
+            sort != "recent") {
             OutlinedTextField(
                 value = query, onValueChange = { query = it },
                 label = { Text("Search downloads") }, singleLine = true,
@@ -183,7 +199,9 @@ fun LibraryScreen(
             }
             Spacer(Modifier.height(8.dp))
         }
-        if (downloads.isEmpty()) {
+        if (downloadList == null) {
+            LoadingState("Loading downloads")
+        } else if (downloadList.isEmpty()) {
             EmptyState(
                 "No downloads yet",
                 "Open a book and tap Download for offline. " +
@@ -192,7 +210,7 @@ fun LibraryScreen(
                 onAction = onBrowse,
             )
         } else {
-            val visible = downloads
+            val visible = downloadList
                 .filter { download ->
                     query.isBlank() ||
                         cards[download.bookId]?.title
@@ -210,9 +228,19 @@ fun LibraryScreen(
                     }
                 }
             if (visible.isEmpty()) {
-                EmptyState("No downloads match", "Try a different search.")
+                EmptyState(
+                    "No downloads match", "Try a different search.",
+                    actionLabel = "Clear search",
+                    onAction = { query = "" },
+                )
             }
-            LazyColumn(Modifier.fillMaxSize(), state = state.listState) {
+            // Rows carry 4dp above and below (8dp between
+            // boxes). The list padding makes the first and
+            // last row keep the same gap from the edges.
+            LazyColumn(
+                Modifier.fillMaxSize(), state = state.listState,
+                contentPadding = PaddingValues(vertical = 4.dp),
+            ) {
                 items(visible, key = { it.bookId }) { download ->
                     val card = cards[download.bookId]
                     Row(
@@ -226,7 +254,7 @@ fun LibraryScreen(
                                 1.dp, MaterialTheme.colorScheme.outline,
                                 RoundedCornerShape(
                                     if (LocalEink.current) 0.dp else 12.dp))
-                            .clickable { onRead(download.bookId) }
+                            .clickable(role = Role.Button) { onRead(download.bookId) }
                             .heightIn(min = if (LocalEink.current) 56.dp else 48.dp)
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -261,12 +289,14 @@ fun LibraryScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                        Spacer(Modifier.width(8.dp))
                         HouseTextButton(
                             onClick = { onOpenBook(download.bookId) },
                             modifier = Modifier.heightIn(min = 48.dp),
                         ) {
                             Text("Details")
                         }
+                        Spacer(Modifier.width(8.dp))
                         IconButton(onClick = { confirmDelete = download.bookId }) {
                             Icon(Icons.Filled.Delete,
                                 contentDescription = "Delete download")

@@ -794,3 +794,24 @@ bytes, SHA-256
 0008c7cffb49a89b96bda14762bbc21f3628cb10348b3faccfd3fa41113219c5.
 Release https://github.com/zayi0702/zayi-reader/releases/tag/v1.13.17,
 mirror published.
+
+## 1.13.18 — 2026-12-07
+
+New chapters merge into downloaded books. Before: a valid
+downloaded EPUB was returned forever; new chapters never
+arrived until the download was deleted. Now the app records
+downloaded chapter count (DB v4), checks server count on
+book open and detail page, downloads only new chapter files
+plus contents/navigation/cover from library-server 0.17.3
+GET /api/books/{id}/delta?from_chapters=N, merges into the
+local EPUB, notice "12 new chapters added." Prefix hash of
+unchanged entries guards the merge; mismatch (old chapters
+edited/renumbered) falls back to clean full download.
+Progress/bookmarks are DB rows, untouched. Wi-Fi-only
+respected; offline open never waits (15 s cap).
+Proof: Glorious Evolution 648->660 chapters, delta 139,568
+bytes vs 3,086,656 full EPUB, merged entries identical to
+server, public URL 200. Server tests 72 pass, blue/green
+deploy green:8078. App unit tests pass incl EpubDeltaTest.
+APK 19,360,732 bytes, SHA-256
+8a02c2ea0150477003ac6f6b63c0861a1901aa983c949569ce37e33978c2f86c.

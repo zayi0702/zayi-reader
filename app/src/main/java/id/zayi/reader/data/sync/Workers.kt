@@ -33,8 +33,11 @@ object SyncScheduler {
             .setConstraints(
                 Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .build()
+        // Append, do not keep. A save that lands while a
+        // flush runs must get a flush after it. With KEEP
+        // that save waited for the next save or app start.
         WorkManager.getInstance(context).enqueueUniqueWork(
-            PROGRESS_WORK, ExistingWorkPolicy.KEEP, request)
+            PROGRESS_WORK, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
     }
 
     /** One check a day for followed books. One digest, never per-book alerts. */

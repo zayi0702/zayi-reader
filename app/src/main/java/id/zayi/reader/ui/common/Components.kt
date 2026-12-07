@@ -37,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -49,12 +50,15 @@ import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import id.zayi.reader.ZayiApp
@@ -129,11 +133,18 @@ fun BookCover(book: BookCard, modifier: Modifier = Modifier) {
                 .padding(if (narrowCover) 8.dp else 12.dp).size(20.dp),
         )
         if (!book.coverUrl.isNullOrBlank()) {
-            val request = ImageRequest.Builder(context)
-                .data(book.coverUrl)
-                .crossfade(!LocalEink.current)
-                .apply { app?.api?.authHeader()?.let { (k, v) -> addHeader(k, v) } }
-                .build()
+            // One request per cover address. A new request on
+            // every recomposition made Coil restart loads and
+            // covers flicker while scrolling.
+            val eink = LocalEink.current
+            val auth = app?.api?.authHeader()
+            val request = remember(book.coverUrl, eink, auth) {
+                ImageRequest.Builder(context)
+                    .data(book.coverUrl)
+                    .crossfade(!eink)
+                    .apply { auth?.let { (k, v) -> addHeader(k, v) } }
+                    .build()
+            }
             AsyncImage(
                 model = request,
                 contentDescription = "Cover of ${book.title}",
@@ -265,14 +276,40 @@ fun ThinProgressBar(
     }
 }
 
-/** One fact line on a narrow card. Never wraps, never clips a number. */
+/**
+ * Fixed text area height for card titles and fact lines.
+ * The height follows the font size setting. A one-line
+ * title and a two-line title take the same space. Cards
+ * in a row or a grid stay the same height (Zen,
+ * 2026-12-07).
+ */
+@Composable
+private fun textAreaHeight(style: TextStyle, lines: Int): Dp {
+    val density = LocalDensity.current
+    if (style.lineHeight == TextUnit.Unspecified) {
+        return (lines * 16).dp
+    }
+    return with(density) { (style.lineHeight * lines).toDp() }
+}
+
+/**
+ * One fact line on a narrow card. Never wraps. A blank
+ * fact still takes its line. Cards stay the same height
+ * when a status or a place is missing.
+ */
 @Composable
 private fun CardFact(text: String) {
-    if (text.isBlank()) return
+    val style = MaterialTheme.typography.bodySmall
+    val lineHeight = textAreaHeight(style, 1)
+    if (text.isBlank()) {
+        Spacer(Modifier.height(lineHeight))
+        return
+    }
     Text(
-        text, style = MaterialTheme.typography.bodySmall,
+        text, style = style,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.height(lineHeight),
     )
 }
 
@@ -299,6 +336,7 @@ fun BookRowCard(
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onInfoClick,
+                role = Role.Button,
             )
             .padding(6.dp),
     ) {
@@ -333,27 +371,39 @@ fun BookRowCard(
             }
         }
         Spacer(Modifier.height(8.dp))
+        // Fixed two-line title area. A short title does
+        // not make a short card.
         Text(
             book.title, style = MaterialTheme.typography.titleMedium,
             maxLines = 2, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.heightIn(min = 48.dp),
+            modifier = Modifier.height(
+                textAreaHeight(
+                    MaterialTheme.typography.titleMedium, 2)),
         )
         // Short facts only. The long forms clipped the chapter number
         // off the card edge (milestone 4, defect 6).
         // Ranking cards carry their rank fact instead of status.
+        // Each fact line is fixed. A missing fact keeps
+        // its line, so the meta area never changes size.
         if (book.rankLabel != null) {
             CardFact("#${book.rank} · ${book.rankLabel}")
         } else {
             CardFact(statusLabel(book.status))
         }
         CardFact("${formatChaptersShort(book.chapters)} · ${formatSize(book.sizeBytes)}")
-        if (showProgress && book.progressPercent != null) {
+        if (showProgress) {
+            // Fixed progress area. A card with no place
+            // yet keeps the same height as the rest of
+            // the Continue row.
             Spacer(Modifier.height(4.dp))
-            ThinProgressBar(book.progressPercent.toFloat())
+            ThinProgressBar(
+                (book.progressPercent ?: 0.0).toFloat())
             CardFact(
                 listOfNotNull(
-                    formatPercent(book.progressPercent),
-                    book.lastChapter?.takeIf { it >= 0 }?.let { formatChapterShort(it) },
+                    formatPercent(book.progressPercent)
+                        .takeIf { it.isNotBlank() },
+                    book.lastChapter?.takeIf { it >= 0 }
+                        ?.let { formatChapterShort(it) },
                 ).joinToString(" · "),
             )
         }
@@ -374,16 +424,21 @@ fun BookGridCard(book: BookCard, onClick: () -> Unit) {
         Modifier.clip(cardShape)
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .border(1.dp, MaterialTheme.colorScheme.outline, cardShape)
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 6.dp, vertical = 6.dp),
     ) {
         BookCover(book, Modifier.fillMaxWidth().aspectRatio(2f / 3f))
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(House.BoxGap))
+        // Fixed two-line title area, fixed fact lines
+        // below. Grid cards in a row stay the same
+        // height.
         Text(
             book.seriesTitle ?: book.title,
             style = MaterialTheme.typography.titleSmall,
             maxLines = 2, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.heightIn(min = 40.dp),
+            modifier = Modifier.height(
+                textAreaHeight(
+                    MaterialTheme.typography.titleSmall, 2)),
         )
         CardFact(
             when {
@@ -481,25 +536,48 @@ fun LoadingState(label: String = "Loading") {
     }
 }
 
-/** Skeleton row that matches the final card layout. No spinner-only screen. */
+/**
+ * Skeleton row that matches the final card layout. Same
+ * width, same fixed title and fact areas, so the row
+ * does not jump when the books land. No spinner-only
+ * screen. [showProgress] matches the Continue row.
+ */
 @Composable
-fun SkeletonRow() {
+fun SkeletonRow(showProgress: Boolean = false) {
+    val titleHeight = textAreaHeight(
+        MaterialTheme.typography.titleMedium, 2)
+    val factHeight = textAreaHeight(
+        MaterialTheme.typography.bodySmall, 1)
+    val barShape = RoundedCornerShape(
+        if (LocalEink.current) 0.dp else 6.dp)
     Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         repeat(4) {
-            Column(Modifier.width(132.dp)) {
+            Column(Modifier.width(132.dp).padding(6.dp)) {
                 Box(
                     Modifier.fillMaxWidth().aspectRatio(2f / 3f)
                         .clip(RoundedCornerShape(if (LocalEink.current) 0.dp else House.Radius))
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                 )
                 Spacer(Modifier.height(8.dp))
-                Box(Modifier.fillMaxWidth().height(16.dp)
-                    .clip(RoundedCornerShape(if (LocalEink.current) 0.dp else 6.dp))
+                Box(Modifier.fillMaxWidth().height(titleHeight)
+                    .clip(barShape)
                     .background(MaterialTheme.colorScheme.surfaceVariant))
-                Spacer(Modifier.height(4.dp))
-                Box(Modifier.width(80.dp).height(12.dp)
-                    .clip(RoundedCornerShape(if (LocalEink.current) 0.dp else 6.dp))
+                Box(Modifier.width(80.dp).height(factHeight)
+                    .clip(barShape)
                     .background(MaterialTheme.colorScheme.surfaceVariant))
+                Box(Modifier.width(96.dp).height(factHeight)
+                    .clip(barShape)
+                    .background(MaterialTheme.colorScheme.surfaceVariant))
+                if (showProgress) {
+                    Spacer(Modifier.height(4.dp))
+                    Box(Modifier.fillMaxWidth().height(3.dp)
+                        .background(
+                            MaterialTheme.colorScheme.surfaceVariant))
+                    Box(Modifier.width(80.dp).height(factHeight)
+                        .clip(barShape)
+                        .background(
+                            MaterialTheme.colorScheme.surfaceVariant))
+                }
             }
         }
     }

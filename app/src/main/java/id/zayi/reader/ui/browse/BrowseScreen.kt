@@ -107,6 +107,9 @@ class BrowseState {
     var authError by mutableStateOf(false)
     var loadMoreError by mutableStateOf<String?>(null)
     var loadedOnce by mutableStateOf(false)
+    /** Latest load wins. A slow earlier answer must never
+     *  overwrite a newer filter or search pick. */
+    var loadSeq by mutableIntStateOf(0)
     var searchRequest by mutableIntStateOf(0)
     /** Home search tap: focus the field and open the keyboard. */
     var focusRequest by mutableIntStateOf(0)
@@ -158,13 +161,14 @@ fun BrowseScreen(
     var searchJob by remember { mutableStateOf<Job?>(null) }
     var openMenu by remember { mutableStateOf<String?>(null) }
 
-    suspend fun loadPage(targetPage: Int, append: Boolean) {
+    suspend fun loadPage(targetPage: Int, append: Boolean, seq: Int) {
         try {
             val (result, meta) = app.repository.browse(
                 genres = selectedGenres.toList(), status = status,
                 minCh = minCh.toLongOrNull(), maxCh = maxCh.toLongOrNull(),
                 sort = sort, page = targetPage,
             )
+            if (seq != state.loadSeq) return
             books = if (append) (books + result).distinctBy { it.id } else result
             totalPages = meta.totalPages
             total = meta.total
@@ -174,6 +178,7 @@ fun BrowseScreen(
             authError = false
             loadMoreError = null
         } catch (e: Exception) {
+            if (seq != state.loadSeq) return
             // Plain words only, and a failed Load more says so
             // instead of failing in silence.
             authError = isAuthError(e)
@@ -182,18 +187,21 @@ fun BrowseScreen(
         }
     }
 
-    suspend fun runSearch(text: String) {
+    suspend fun runSearch(text: String, seq: Int) {
         try {
             // The dropdown picks apply to search too. They
             // narrow the results, the same as in Browse.
-            books = filterSearchResults(
+            val found = filterSearchResults(
                 app.repository.search(text),
                 selectedGenres, status,
                 minCh.toLongOrNull(), maxCh.toLongOrNull(), sort,
             )
+            if (seq != state.loadSeq) return
+            books = found
             totalPages = 1; page = 1; total = books.size.toLong()
             error = null; authError = false; loadMoreError = null
         } catch (e: Exception) {
+            if (seq != state.loadSeq) return
             authError = isAuthError(e)
             error = plainErrorMessage(e)
         }
@@ -201,14 +209,20 @@ fun BrowseScreen(
 
     fun reload() {
         scope.launch {
+            val seq = ++state.loadSeq
             loading = true
+            loadingMore = false
             loadMoreError = null
             // A filter or search change starts again at the
             // top with page one. The old scroll place belongs
             // to the old list.
             runCatching { state.gridState.scrollToItem(0) }
-            if (query.isBlank()) loadPage(1, append = false) else runSearch(query.trim())
-            loading = false
+            if (query.isBlank()) {
+                loadPage(1, append = false, seq)
+            } else {
+                runSearch(query.trim(), seq)
+            }
+            if (seq == state.loadSeq) loading = false
         }
     }
 
@@ -220,8 +234,9 @@ fun BrowseScreen(
         loadingMore = true
         loadMoreError = null
         scope.launch {
-            loadPage(page + 1, append = true)
-            loadingMore = false
+            val seq = ++state.loadSeq
+            loadPage(page + 1, append = true, seq)
+            if (seq == state.loadSeq) loadingMore = false
         }
     }
 
@@ -309,17 +324,28 @@ fun BrowseScreen(
                 searchJob?.cancel()
                 searchJob = scope.launch {
                     delay(350) // Wait for typing to stop. Server does fuzzy match.
+                    val seq = ++state.loadSeq
                     loading = true
                     runCatching { state.gridState.scrollToItem(0) }
-                    if (text.isBlank()) loadPage(1, append = false) else runSearch(text.trim())
-                    loading = false
+                    if (text.isBlank()) {
+                        loadPage(1, append = false, seq)
+                    } else {
+                        runSearch(text.trim(), seq)
+                    }
+                    if (seq == state.loadSeq) loading = false
                 }
             },
             placeholder = { Text("Search title or author") },
             leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
             trailingIcon = {
                 if (query.isNotEmpty()) {
-                    IconButton(onClick = { query = ""; reload() }) {
+                    IconButton(onClick = {
+                        // Cancel the waiting search first, or it
+                        // fires after the clear and puts the old
+                        // results back under an empty search box.
+                        searchJob?.cancel()
+                        query = ""; reload()
+                    }) {
                         Icon(Icons.Filled.Clear, contentDescription = "Clear search")
                     }
                 }
@@ -362,7 +388,9 @@ fun BrowseScreen(
                         text = { Text("No genres yet") },
                         onClick = {},
                         enabled = false,
-                        modifier = Modifier.heightIn(min = 48.dp),
+                        modifier = Modifier
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                            .heightIn(min = 48.dp),
                     )
                 } else {
                     MenuChoice(
@@ -373,6 +401,8 @@ fun BrowseScreen(
                         selectedGenres = emptySet(); reload()
                     }
                     HorizontalDivider(
+                        modifier = Modifier.padding(
+                            horizontal = 8.dp, vertical = 4.dp),
                         color = MaterialTheme.colorScheme.outline)
                     genres.forEach { genre ->
                         MenuChoice(
@@ -387,6 +417,8 @@ fun BrowseScreen(
                         }
                     }
                     HorizontalDivider(
+                        modifier = Modifier.padding(
+                            horizontal = 8.dp, vertical = 4.dp),
                         color = MaterialTheme.colorScheme.outline)
                     DropdownMenuItem(
                         text = {
@@ -395,7 +427,9 @@ fun BrowseScreen(
                                 color = MaterialTheme.colorScheme.primary)
                         },
                         onClick = { openMenu = null },
-                        modifier = Modifier.heightIn(min = 48.dp),
+                        modifier = Modifier
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                            .heightIn(min = 48.dp),
                     )
                 }
                 if (activeCount > 0) {
@@ -428,6 +462,8 @@ fun BrowseScreen(
                 }
                 if (activeCount > 0) {
                     HorizontalDivider(
+                        modifier = Modifier.padding(
+                            horizontal = 8.dp, vertical = 4.dp),
                         color = MaterialTheme.colorScheme.outline)
                     ClearFiltersItem { clearFilters() }
                 }
@@ -458,6 +494,8 @@ fun BrowseScreen(
                     }
                 }
                 HorizontalDivider(
+                    modifier = Modifier.padding(
+                        horizontal = 8.dp, vertical = 4.dp),
                     color = MaterialTheme.colorScheme.outline)
                 Column(
                     Modifier.width(248.dp)
@@ -530,6 +568,8 @@ fun BrowseScreen(
                 }
                 if (activeCount > 0) {
                     HorizontalDivider(
+                        modifier = Modifier.padding(
+                            horizontal = 8.dp, vertical = 4.dp),
                         color = MaterialTheme.colorScheme.outline)
                     ClearFiltersItem { clearFilters() }
                 }
@@ -620,6 +660,7 @@ fun BrowseScreen(
                                                         .heightIn(min = 48.dp),
                                                 ) { Text("Try again") }
                                                 if (authError) {
+                                                    Spacer(Modifier.width(8.dp))
                                                     HouseTextButton(
                                                         onClick =
                                                             onSignInAgain,
@@ -785,7 +826,11 @@ private fun MenuChoice(
         colors = MenuDefaults.itemColors(
             textColor = MaterialTheme.colorScheme.onSurface,
         ),
-        modifier = Modifier.heightIn(min = 48.dp)
+        // Menu rows are boxes too: inset 8dp, with 4dp
+        // above and below, so rows never touch.
+        modifier = Modifier
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .heightIn(min = 48.dp)
             .semantics {
                 this.role = role
                 selected = picked
@@ -803,7 +848,9 @@ private fun ClearFiltersItem(onClick: () -> Unit) {
         colors = MenuDefaults.itemColors(
             textColor = MaterialTheme.colorScheme.onSurface,
         ),
-        modifier = Modifier.heightIn(min = 48.dp),
+        modifier = Modifier
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .heightIn(min = 48.dp),
     )
 }
 

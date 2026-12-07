@@ -12,6 +12,7 @@ import id.zayi.reader.data.resolveServerUrl
 import id.zayi.reader.data.FontStore
 import id.zayi.reader.data.chaptersPerDay
 import id.zayi.reader.data.formatMinutes
+import id.zayi.reader.data.mergeContinueReading
 import id.zayi.reader.data.sortContinueReading
 import id.zayi.reader.data.streakDays
 import id.zayi.reader.data.formatRemaining
@@ -86,6 +87,7 @@ import id.zayi.reader.data.recapChapterPlan
 import id.zayi.reader.ui.home.rowArrowsVisible
 import id.zayi.reader.ui.reader.DrawerCloseMode
 import id.zayi.reader.ui.reader.drawerCloseMode
+import id.zayi.reader.ui.reader.pageGridRemainderDp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -271,6 +273,36 @@ class CoreLogicTest {
             listOf(card(1, 100), card(2, 300), card(3, 0), card(4, 300)))
         // Newest first; ties and unknown times keep server order.
         assertEquals(listOf(2L, 4L, 1L, 3L), sorted.map { it.id })
+    }
+
+    @Test
+    fun continueRowPutsJustReadBookFirst() {
+        fun card(id: Long, readAt: Long, percent: Double = 0.5) =
+            BookCard(
+                id = id, title = "Fake $id", author = null,
+                status = "ongoing", chapters = 10, sizeBytes = 0,
+                coverUrl = null, genres = emptyList(),
+                updatedAt = null, isNew = false, newChapters = 0,
+                progressPercent = percent, lastChapter = 5,
+                finished = false, following = false,
+                seriesTitle = null, lastReadAtMs = readAt,
+            )
+        // Zen, 2026-12-07: the book just read was not first
+        // on Home. Local reading must win over the row the
+        // server sent before the read.
+        val merged = mergeContinueReading(
+            current = listOf(card(1, 300), card(2, 100)),
+            localCards = listOf(card(2, 900, percent = 0.6)),
+        )
+        assertEquals(listOf(2L, 1L), merged.map { it.id })
+        assertEquals(0.6, merged[0].progressPercent!!, 0.001)
+        // A just-read book the server row does not hold yet
+        // goes in at the front. It does not wait for sync.
+        val inserted = mergeContinueReading(
+            current = listOf(card(1, 300), card(2, 100)),
+            localCards = listOf(card(3, 900)),
+        )
+        assertEquals(listOf(3L, 1L, 2L), inserted.map { it.id })
     }
 
     @Test
@@ -1070,6 +1102,21 @@ class CoreLogicTest {
         assertFalse(rowArrowsVisible(RowArrowsMode.AUTO, false))
         assertTrue(rowArrowsVisible(RowArrowsMode.ALWAYS, false))
         assertFalse(rowArrowsVisible(RowArrowsMode.NEVER, true))
+    }
+
+    @Test
+    fun pageGridSnapsToWholeLines() {
+        // 700dp page, 28.56dp lines (font 19, spacing 1.5):
+        // 24 whole lines, remainder under one line, split
+        // between the margins instead of blanking the bottom.
+        val line = 1.19f * 16 * 1.5f
+        val remainder = pageGridRemainderDp(700f, line)
+        assertTrue(remainder >= 0f && remainder < line)
+        assertEquals(700f, 24 * line + remainder, 0.01f)
+        // Exact fit and nonsense inputs leave no remainder.
+        assertEquals(0f, pageGridRemainderDp(280f, 28f), 0.001f)
+        assertEquals(0f, pageGridRemainderDp(0f, 28f), 0.001f)
+        assertEquals(0f, pageGridRemainderDp(700f, 0f), 0.001f)
     }
 
     @Test

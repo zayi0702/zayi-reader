@@ -8,7 +8,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -203,6 +204,7 @@ fun SettingsScreen(
             )
         }
         if (showAdvanced) {
+            Spacer(Modifier.height(12.dp))
             OutlinedTextField(
                 value = server, onValueChange = { server = it },
                 label = { Text("Server address") }, singleLine = true,
@@ -259,8 +261,10 @@ fun SettingsScreen(
                 Text(accountNotice!!, style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.primary)
             }
-            Spacer(Modifier.height(12.dp))
         }
+        // Clear gap in both states: Advanced open or closed,
+        // Sign out never sticks to the box above it.
+        Spacer(Modifier.height(12.dp))
         SecondaryAction("Sign out on this device") {
             confirmSignOut = true
         }
@@ -403,6 +407,7 @@ fun SettingsScreen(
                 style = MaterialTheme.typography.bodyLarge,
                 modifier = Modifier.weight(1f),
             )
+            Spacer(Modifier.width(8.dp))
             HouseTextButton(
                 enabled = !fontBusy,
                 onClick = {
@@ -843,11 +848,18 @@ private fun <T> ChoiceRow(
 
 @Composable
 private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    // The whole row toggles, not just the switch. The label
+    // is the biggest target on the row.
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp),
+        // E-ink rows are taller: the On/Off box is 52dp, so
+        // a 56dp row left only 4dp between stacked boxes.
+        Modifier.fillMaxWidth()
+            .heightIn(min = if (LocalEink.current) 64.dp else 56.dp)
+            .toggleable(value = checked, role = Role.Switch) { onChange(it) },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        Spacer(Modifier.width(8.dp))
         if (LocalEink.current) {
             // No switch animation on e-ink: a plain On / Off button.
             val shape = RoundedCornerShape(0.dp)
@@ -857,7 +869,6 @@ private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
                     .background(
                         if (checked) MaterialTheme.colorScheme.onSurface
                         else MaterialTheme.colorScheme.surface, shape)
-                    .clickable { onChange(!checked) }
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -871,7 +882,8 @@ private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
             }
         } else {
             Switch(
-                checked = checked, onCheckedChange = onChange,
+                // The row handles the tap; the switch shows state.
+                checked = checked, onCheckedChange = null,
                 colors = SwitchDefaults.colors(
                     // One copper part: the thumb. Track stays neutral.
                     checkedThumbColor = MaterialTheme.colorScheme.primary,
@@ -895,6 +907,7 @@ private fun HourRow(label: String, hour: Int, onChange: (Int) -> Unit) {
     ) {
         Text(label, style = MaterialTheme.typography.bodyLarge,
             modifier = Modifier.weight(1f))
+        Spacer(Modifier.width(8.dp))
         HouseTextButton(
             onClick = { onChange((hour + 23) % 24) },
             modifier = Modifier.heightIn(min = 48.dp),
@@ -902,6 +915,7 @@ private fun HourRow(label: String, hour: Int, onChange: (Int) -> Unit) {
         Text(
             "%02d:00".format(hour),
             style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.padding(horizontal = 8.dp),
         )
         HouseTextButton(
             onClick = { onChange((hour + 1) % 24) },

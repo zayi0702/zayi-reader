@@ -342,6 +342,7 @@ fun LoginScreen(onLoggedIn: () -> Unit) {
             )
         }
         if (showAdvanced) {
+            Spacer(Modifier.height(12.dp))
             OutlinedTextField(
                 value = server,
                 onValueChange = { server = it; error = null },
@@ -362,6 +363,7 @@ fun LoginScreen(onLoggedIn: () -> Unit) {
                 modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
                     .focusRequester(serverFocus),
             )
+            Spacer(Modifier.height(8.dp))
             HouseTextButton(
                 onClick = {
                     useToken = !useToken

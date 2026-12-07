@@ -158,17 +158,16 @@ fun updateCheckDue(
 class UpdateCheckException(message: String) : Exception(message)
 
 const val UPDATE_RATE_LIMITED_MESSAGE =
-    "Could not check for updates. GitHub is limiting checks " +
-        "from this connection right now. Wait a while, or try Wi-Fi."
+    "Could not check for updates. Too many checks from this " +
+        "connection right now. Wait a while, or try Wi-Fi."
 const val UPDATE_NO_CONNECTION_MESSAGE =
-    "Could not check for updates. No connection to GitHub. " +
-        "Check your connection and try again."
+    "Could not check for updates. Check your connection " +
+        "and try again."
 const val UPDATE_TIMEOUT_MESSAGE =
-    "Could not check for updates. GitHub took too long to answer. " +
+    "Could not check for updates. The answer took too long. " +
         "Try again in a moment."
 const val UPDATE_SERVER_MESSAGE =
-    "Could not check for updates. GitHub had a problem. " +
-        "Try again later."
+    "Could not check for updates. Try again later."
 
 /** Plain reason for an HTTP status from GitHub, or null when fine. */
 fun updateHttpErrorMessage(code: Int, rateRemaining: String?): String? = when {

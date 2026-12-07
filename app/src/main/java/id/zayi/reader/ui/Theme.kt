@@ -58,6 +58,12 @@ object House {
     val SepiaLine = Color(0xFFD8C49C)
 
     val Radius = 12.dp
+    // Boxed rows and buttons never touch (Zen screenshot,
+    // 2026-12-07: drawer button boxes stuck to each other).
+    // The gap between two boxes is 8-12dp, everywhere: drawer,
+    // settings, detail, sheets, menus, cards. One segmented
+    // control is one box, so its inner segments keep 4dp.
+    val BoxGap = 8.dp
     val MinTarget = 48.dp
     val EinkRow = 56.dp
     val EinkTarget = 52.dp

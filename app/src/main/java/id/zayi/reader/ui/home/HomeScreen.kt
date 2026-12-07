@@ -3,6 +3,7 @@ package id.zayi.reader.ui.home
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -162,7 +163,10 @@ fun HomeScreen(
 
     fun pickRanking(kind: String) {
         state.rankingKind = kind
-        if (kind in state.rankingByKind) return
+        // A row with books is kept. An empty row (a failed
+        // check, or a monthly note) retries on the next pick,
+        // so one bad moment does not stick for the session.
+        if (state.rankingByKind[kind]?.books?.isNotEmpty() == true) return
         scope.launch {
             runCatching { app.repository.ranking(kind) }
                 .onSuccess { row ->
@@ -187,6 +191,14 @@ fun HomeScreen(
             loading = rows.isEmpty
             refresh()
             loading = false
+        } else {
+            // Back on Home from the reader, a book page, or
+            // a tab. Fold local reading in at once, so the
+            // book read last is first in Continue. No
+            // network wait. The other rows do not jump.
+            rows = runCatching {
+                app.repository.homeWithLocalProgress(rows)
+            }.getOrDefault(rows)
         }
     }
 
@@ -214,7 +226,8 @@ fun HomeScreen(
             SearchEntry(onOpenSearch)
             when {
                 loading -> {
-                    SectionTitle("Continue reading"); SkeletonRow()
+                    SectionTitle("Continue reading")
+                    SkeletonRow(showProgress = true)
                     SectionTitle("Recommended by genre"); SkeletonRow()
                 }
                 error != null && rows.isEmpty -> ErrorState(
@@ -243,6 +256,7 @@ fun HomeScreen(
                                 color = MaterialTheme.colorScheme.error,
                                 modifier = Modifier.weight(1f),
                             )
+                            Spacer(Modifier.width(8.dp))
                             HouseTextButton(
                                 onClick = onSignInAgain,
                                 modifier = Modifier.heightIn(min = 48.dp),
@@ -425,7 +439,11 @@ private fun RankingSelector(kind: String, onPick: (String) -> Unit) {
                             Spacer(Modifier.size(20.dp))
                         }
                     },
-                    modifier = Modifier.heightIn(min = 48.dp)
+                    // Menu rows are boxes too: inset 8dp, with
+                    // 4dp above and below, so rows never touch.
+                    modifier = Modifier
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                        .heightIn(min = 48.dp)
                         .semantics {
                             role = Role.RadioButton
                             selected = value == kind
@@ -446,7 +464,7 @@ private fun SearchEntry(onOpenSearch: () -> Unit) {
             .clip(shape)
             .background(MaterialTheme.colorScheme.surface)
             .border(1.dp, MaterialTheme.colorScheme.outline, shape)
-            .clickable(onClick = onOpenSearch)
+            .clickable(role = Role.Button, onClick = onOpenSearch)
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -479,6 +497,9 @@ private fun BookRow(
         LazyRow(
             state = state,
             contentPadding = PaddingValues(horizontal = 12.dp),
+            // Cards are boxes. They must not stick to each
+            // other (Zen, 2026-12-07). Same 12dp as skeletons.
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxWidth(),
         ) {
             items(books, key = { it.id }) { book ->
@@ -525,7 +546,7 @@ private fun RowArrow(modifier: Modifier, forward: Boolean, onClick: () -> Unit) 
                     MaterialTheme.colorScheme.onSurface
                 } else MaterialTheme.colorScheme.outline,
                 CircleShape)
-            .clickable(onClick = onClick),
+            .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(

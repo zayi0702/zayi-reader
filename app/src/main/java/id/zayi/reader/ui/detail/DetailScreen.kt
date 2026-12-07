@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
@@ -36,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import id.zayi.reader.ZayiApp
 import id.zayi.reader.data.BookCard
@@ -190,6 +193,7 @@ fun DetailScreen(
                     Column(Modifier.weight(1f)) {
                         Text(title, style = MaterialTheme.typography.headlineMedium)
                         (d?.author ?: card.author)?.takeIf { it.isNotBlank() }?.let { author ->
+                            Spacer(Modifier.height(8.dp))
                             Text(
                                 author, style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.primary,
@@ -203,10 +207,11 @@ fun DetailScreen(
                                         MaterialTheme.colorScheme.outline,
                                         RoundedCornerShape(
                                             if (LocalEink.current) 0.dp else 12.dp))
-                                    .clickable { onSearchAuthor(author) }
+                                    .clickable(role = Role.Button) { onSearchAuthor(author) }
                                     .heightIn(min = 48.dp)
                                     .padding(horizontal = 12.dp, vertical = 12.dp),
                             )
+                            Spacer(Modifier.height(8.dp))
                         }
                         Text(
                             listOf(
@@ -262,6 +267,7 @@ fun DetailScreen(
                             },
                             style = MaterialTheme.typography.bodyMedium)
                         if (authError) {
+                            Spacer(Modifier.width(8.dp))
                             HouseTextButton(
                                 onClick = onSignInAgain,
                                 modifier = Modifier.heightIn(min = 48.dp),
@@ -369,7 +375,10 @@ fun DetailScreen(
                     // Download: two text buttons in one row.
                     val finished = d?.finished ?: card.finished
                     val following = d?.following ?: card.following
-                    Row(Modifier.fillMaxWidth()) {
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .height(IntrinsicSize.Min),
+                    ) {
                         HouseTextButton(
                             onClick = {
                                 scope.launch {
@@ -387,7 +396,8 @@ fun DetailScreen(
                                 }
                             },
                             enabled = !busy,
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                            modifier = Modifier.weight(1f).fillMaxHeight()
+                                .heightIn(min = 48.dp),
                         ) {
                             Text(
                                 if (finished) "Finished. Tap to undo"
@@ -395,6 +405,7 @@ fun DetailScreen(
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                         }
+                        Spacer(Modifier.width(12.dp))
                         HouseTextButton(
                             onClick = {
                                 scope.launch {
@@ -414,7 +425,8 @@ fun DetailScreen(
                                 }
                             },
                             enabled = !busy,
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                            modifier = Modifier.weight(1f).fillMaxHeight()
+                                .heightIn(min = 48.dp),
                         ) {
                             Text(
                                 if (following) "Following. Tap to stop"
@@ -476,6 +488,7 @@ fun DetailScreen(
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                            Spacer(Modifier.height(8.dp))
                             SegmentedChoice(
                                 labels = listOf(
                                     "7 days", "14 days", "30 days", "60 days"),
@@ -544,7 +557,7 @@ fun DetailScreen(
                                     1.dp, MaterialTheme.colorScheme.outline,
                                     RoundedCornerShape(
                                         if (LocalEink.current) 0.dp else 12.dp))
-                                .clickable(enabled = volume.id != bookId) { onOpenBook(volume.id) }
+                                .clickable(enabled = volume.id != bookId, role = Role.Button) { onOpenBook(volume.id) }
                                 .heightIn(min = if (LocalEink.current) 56.dp else 48.dp)
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
