@@ -347,6 +347,22 @@ class CoreLogicTest {
     }
 
     @Test
+    fun entitiesDecodeInRecapAndSynopsisText() {
+        // &#x27; showed raw in the Where-was-I recap (2026-12-07).
+        assertEquals(
+            listOf("Levi's blade — “ready”…"),
+            ReadiumGateway.extractParagraphs(
+                "<p>Levi&#x27;s blade &mdash; &ldquo;ready&rdquo;&hellip;</p>"))
+        assertEquals(
+            listOf("It's Levi's."),
+            cleanParagraphs("It&#39;s Levi&#x27;s."))
+        // No double-decode, unknown entities stay as written.
+        assertEquals(
+            listOf("Literal &#39; and &nosuch; stay."),
+            cleanParagraphs("Literal &amp;#39; and &nosuch; stay."))
+    }
+
+    @Test
     fun speechChunksStayShort() {
         val long = ("Sentence one is here. ".repeat(60)).trim()
         val chunks = id.zayi.reader.reader.TtsController.splitForSpeech(long)

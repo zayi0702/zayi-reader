@@ -388,10 +388,11 @@ object ReadiumGateway {
             .replace(Regex("(?is)<(script|style)[^>]*>.*?</\\1>"), " ")
         val parts = body.split(Regex("(?i)</p>|</div>|<br\\s*/?>"))
         return parts.map { part ->
-            part.replace(Regex("<[^>]+>"), " ")
-                .replace("&nbsp;", " ").replace("&amp;", "&")
-                .replace("&lt;", "<").replace("&gt;", ">")
-                .replace("&quot;", "\"").replace("&#39;", "'")
+            // Tags first, then entities: &lt;b&gt; is text the
+            // reader should see, not markup. Numeric hex
+            // (&#x27;) decodes too — it showed raw in the recap.
+            id.zayi.reader.ui.common.decodeHtmlEntities(
+                part.replace(Regex("<[^>]+>"), " "))
                 .replace(Regex("\\s+"), " ").trim()
         }.filter { it.length >= 2 }
     }

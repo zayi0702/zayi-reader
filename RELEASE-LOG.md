@@ -765,3 +765,21 @@ v1.13.15, download resumed 200 -> 206 x3, final
 19,343,920 bytes, SHA-256 match
 527bd91d1fd8b82da0decb16543e24c5b94b4e55332206e5a6df72a841ce8adf.
 Device screenshot proof pending (wireless debugging).
+
+## 1.13.16 — 2026-12-07
+
+Download update button + kept verified APK (Zen
+15:58/15:59 WIB). When update available text shows,
+main Settings button says "Download update X": one
+tap fetches info if needed, downloads, opens
+installer. Small "Check again" beside Changelog.
+Downloaded APK kept with .verified sidecar (size +
+SHA-256); re-hashed on later launch, damaged copy
+deleted. Button then says "Install update X" and
+installs from cache, no re-download. Cached copy
+removed once installed (<= current) or superseded
+by newer available version. download() also returns
+cache hit. Tests pass (new label cases), secret scan
+clean, GitHub digest + mirror verified. APK
+19,360,440 bytes, SHA-256
+624adbe26b4c7b5961b7bac5162ae78935e605a5fd58c35e0738423b288e0fef.

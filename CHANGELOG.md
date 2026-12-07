@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.13.17 — 2026-12-07
+
+Recap text reads clean.
+
+- Apostrophes and other marks in the Where was I
+  recap no longer show as raw codes like &#x27;.
+  They read as the real characters.
+- The same fix covers book synopses.
+
 ## 1.13.16 — 2026-12-07
 
 One tap to update, and no download twice.

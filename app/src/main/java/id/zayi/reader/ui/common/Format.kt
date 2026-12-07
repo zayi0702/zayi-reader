@@ -148,6 +148,74 @@ fun formatCoverBadge(
 }
 
 /**
+ * Decode HTML entities in plain text: numeric decimal (&#39;),
+ * numeric hex (&#x27; — shown raw in the recap on 2026-12-07),
+ * and the named entities chapter XHTML actually carries.
+ * Unknown entities are left as written, never dropped.
+ * `&amp;` decodes last in effect: the single pass reads the
+ * source left to right, so `&amp;#39;` stays the literal text
+ * `&#39;` instead of double-decoding to a quote.
+ */
+fun decodeHtmlEntities(raw: String): String {
+    if (!raw.contains('&')) return raw
+    val named = mapOf(
+        "amp" to "&", "lt" to "<", "gt" to ">", "quot" to "\"",
+        "apos" to "'", "nbsp" to " ", "mdash" to "—",
+        "ndash" to "–", "hellip" to "…", "lsquo" to "‘",
+        "rsquo" to "’", "ldquo" to "“", "rdquo" to "”",
+        "laquo" to "«", "raquo" to "»", "copy" to "©",
+        "reg" to "®", "trade" to "™", "deg" to "°",
+        "middot" to "·", "bull" to "•", "dagger" to "†",
+        "permil" to "‰", "prime" to "′", "Prime" to "″",
+        "minus" to "−", "times" to "×", "divide" to "÷",
+        "plusmn" to "±", "frac12" to "½", "frac14" to "¼",
+        "frac34" to "¾", "sup1" to "¹", "sup2" to "²",
+        "sup3" to "³", "micro" to "µ", "para" to "¶",
+        "sect" to "§", "euro" to "€", "pound" to "£",
+        "yen" to "¥", "cent" to "¢", "curren" to "¤",
+        "brvbar" to "¦", "uml" to "¨", "ordf" to "ª",
+        "ordm" to "º", "iexcl" to "¡", "iquest" to "¿",
+        "szlig" to "ß", "agrave" to "à", "aacute" to "á",
+        "acirc" to "â", "atilde" to "ã", "auml" to "ä",
+        "aring" to "å", "aelig" to "æ", "ccedil" to "ç",
+        "egrave" to "è", "eacute" to "é", "ecirc" to "ê",
+        "euml" to "ë", "igrave" to "ì", "iacute" to "í",
+        "icirc" to "î", "iuml" to "ï", "ntilde" to "ñ",
+        "ograve" to "ò", "oacute" to "ó", "ocirc" to "ô",
+        "otilde" to "õ", "ouml" to "ö", "oslash" to "ø",
+        "ugrave" to "ù", "uacute" to "ú", "ucirc" to "û",
+        "uuml" to "ü", "yacute" to "ý", "yuml" to "ÿ",
+        "Agrave" to "À", "Aacute" to "Á", "Acirc" to "Â",
+        "Atilde" to "Ã", "Auml" to "Ä", "Aring" to "Å",
+        "AElig" to "Æ", "Ccedil" to "Ç", "Egrave" to "È",
+        "Eacute" to "É", "Ecirc" to "Ê", "Euml" to "Ë",
+        "Igrave" to "Ì", "Iacute" to "Í", "Icirc" to "Î",
+        "Iuml" to "Ï", "Ntilde" to "Ñ", "Ograve" to "Ò",
+        "Oacute" to "Ó", "Ocirc" to "Ô", "Otilde" to "Õ",
+        "Ouml" to "Ö", "Oslash" to "Ø", "Ugrave" to "Ù",
+        "Uacute" to "Ú", "Ucirc" to "Û", "Uuml" to "Ü",
+        "Yacute" to "Ý",
+    )
+    return Regex("""&(#x[0-9a-fA-F]+|#\d+|[a-zA-Z][a-zA-Z0-9]+);""")
+        .replace(raw) { match ->
+            val body = match.groupValues[1]
+            when {
+                body.startsWith("#x") || body.startsWith("#X") ->
+                    body.drop(2).toIntOrNull(16)
+                        ?.takeIf { it in 1..0x10FFFF }
+                        ?.let { String(Character.toChars(it)) }
+                        ?: match.value
+                body.startsWith("#") ->
+                    body.drop(1).toIntOrNull()
+                        ?.takeIf { it in 1..0x10FFFF }
+                        ?.let { String(Character.toChars(it)) }
+                        ?: match.value
+                else -> named[body] ?: match.value
+            }
+        }
+}
+
+/**
  * Clean long text into paragraphs for display. Server synopses
  * and chapter text carry literal entities (&#10;), hard line
  * breaks, and uneven spaces. Shown raw, the lines look messy
