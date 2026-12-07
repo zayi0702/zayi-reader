@@ -250,14 +250,17 @@ fun ReaderScreen(
         .calculateTopPadding()
     val bottomInset = WindowInsets.navigationBars.asPaddingValues()
         .calculateBottomPadding()
-    val topBand = 56.dp + topInset
-    val bottomBand = (if (readerSettings.showRemainingTime) 76.dp
-        else 56.dp) + bottomInset
+    // Bands stay reserved chrome or not, so pagination never
+    // shifts. They are as thin as the content allows: Zen
+    // found the old top and bottom empty space too large.
+    val topBand = 48.dp + topInset
+    val bottomBand = (if (readerSettings.showRemainingTime) 62.dp
+        else 44.dp) + bottomInset
     // Keep-one-line strip gets its own reserved band under the top bar,
     // so it stays visible with chrome on and pagination never shifts
     // when chrome opens or closes.
     val stripBand = if (readerSettings.keepOneLine && !readerSettings.scroll) {
-        (readerSettings.fontScale * 16 * readerSettings.lineHeight * 1.15).dp + 9.dp
+        (readerSettings.fontScale * 16 * readerSettings.lineHeight * 1.05).dp + 5.dp
     } else 0.dp
 
     LaunchedEffect(hudText) {
@@ -969,7 +972,7 @@ fun ReaderScreen(
                         contentDescription = "Last line of the previous page",
                         modifier = Modifier.fillMaxWidth()
                             .height(with(density) {
-                                (lineHeightPx() * 1.15f).toInt().toDp()
+                                (lineHeightPx() * 1.05f).toInt().toDp()
                             }),
                         contentScale = ContentScale.FillBounds,
                         alpha = 0.75f,
@@ -1044,8 +1047,8 @@ fun ReaderScreen(
                 ) {
                 Spacer(Modifier.height(topInset))
                 Row(
-                    Modifier.fillMaxWidth().height(55.dp)
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    Modifier.fillMaxWidth().height(47.dp)
+                        .padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(onClick = onBack) {
@@ -1210,13 +1213,13 @@ fun ReaderScreen(
                 ) {
                     Box(Modifier.fillMaxWidth().height(1.dp)
                         .background(colors.line))
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
                     ThinProgressBar(
                         fraction = (position?.percent ?: 0.0).toFloat(),
                         color = colors.accent,
                         trackColor = if (eink) Color(0xFF8C8C8C) else colors.line,
                     )
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(4.dp))
                     Row(Modifier.fillMaxWidth()) {
                         Text(
                             position?.chapterTitle
@@ -2473,8 +2476,31 @@ private fun TextSettingsSheet(
             accentColor = accentColor, trackColor = trackColor,
         ) { onChange(settings.copy(lineHeight = it.toDouble())) }
 
+        // Page margin: one-tap presets plus an exact slider.
+        // The preview at the top follows both. It used to be
+        // called "Side space" and was easy to miss.
+        Text("Page margin", style = MaterialTheme.typography.bodyLarge, color = textColor)
+        Spacer(Modifier.height(8.dp))
+        SegmentedChoice(
+            labels = listOf("Narrow", "Normal", "Wide"),
+            selectedIndex = listOf(0.6, 1.0, 1.5).indexOfFirst {
+                kotlin.math.abs(settings.pageMargins - it) < 0.05
+            },
+            onSelect = { index ->
+                onChange(settings.copy(
+                    pageMargins = listOf(0.6, 1.0, 1.5)[index]))
+            },
+            containerColor = bgColor, selectedColor = accentColor,
+            selectedTextColor = bgColor, textColor = mutedColor,
+            borderColor = trackColor,
+        )
         SettingSlider(
-            label = "Side space", valueText = "%.1f".format(settings.pageMargins),
+            label = "Exact margin",
+            valueText = when {
+                settings.pageMargins < 0.8 -> "Narrow"
+                settings.pageMargins > 1.25 -> "Wide"
+                else -> "Normal"
+            },
             value = settings.pageMargins.toFloat(), range = 0.5f..2.0f,
             textColor = textColor, mutedColor = mutedColor,
             accentColor = accentColor, trackColor = trackColor,

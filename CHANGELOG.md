@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.13.10 — 2026-12-07
+
+Page margin is easy to find. The page uses more height.
+
+- Reading settings now calls it Page margin.
+  It was called Side space before.
+- Pick Narrow, Normal, or Wide in one tap.
+  The slider below still sets an exact margin.
+  The preview at the top follows as you change it.
+- The top and bottom bars are thinner.
+  More of the screen is book, less is empty space.
+  Page turns do not shift when bars show or hide.
+
 ## 1.13.9 — 2026-12-07
 
 See what changed, inside the app.
