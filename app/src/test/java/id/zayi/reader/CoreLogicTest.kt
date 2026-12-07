@@ -185,6 +185,16 @@ class CoreLogicTest {
     }
 
     @Test
+    fun speechChunksStayShort() {
+        val long = ("Sentence one is here. ".repeat(60)).trim()
+        val chunks = id.zayi.reader.reader.TtsController.splitForSpeech(long)
+        assertTrue(chunks.size > 1)
+        assertTrue(chunks.all { it.length <= 500 })
+        assertEquals(listOf("Short."), id.zayi.reader.reader.TtsController
+            .splitForSpeech("Short."))
+    }
+
+    @Test
     fun loginWireShapeIsSnakeCaseAndHidesPassword() {
         val req = LoginRequestDto("fake-id", "fake-pass", "Fake Phone")
         val wire = TestJson.encodeToString(req)

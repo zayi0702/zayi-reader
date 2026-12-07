@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.7.0 — 2026-12-07
+
+Read-aloud.
+
+- Listen button in the reader bars. The device voice reads the
+  chapter from near your place and moves to the next chapter on
+  its own.
+- Play, pause, and stop. Speed and pitch sliders. Sleep timer:
+  off, 15, 30, or 60 minutes.
+- Works offline with the voice already on the device. No account.
+
 ## 1.6.0 — 2026-12-07
 
 Bookmarks, quotes, and word look-up.

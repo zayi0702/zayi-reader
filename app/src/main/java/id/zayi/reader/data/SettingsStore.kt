@@ -79,6 +79,11 @@ data class ReaderSettings(
     val warmSchedule: Boolean = false,
     val warmStartHour: Int = 20,
     val warmEndHour: Int = 6,
+    /** Read-aloud speed and pitch, 0.5 to 2.0. */
+    val ttsRate: Float = 1.0f,
+    val ttsPitch: Float = 1.0f,
+    /** Read-aloud sleep timer in minutes. 0 is off. */
+    val ttsSleepMinutes: Int = 0,
 )
 
 data class AppSettings(
@@ -146,6 +151,9 @@ class SettingsStore(context: Context) {
                 warmSchedule = prefs.getBoolean("warm_schedule", false),
                 warmStartHour = prefs.getInt("warm_start_hour", 20).coerceIn(0, 23),
                 warmEndHour = prefs.getInt("warm_end_hour", 6).coerceIn(0, 23),
+                ttsRate = prefs.getFloat("tts_rate", 1.0f),
+                ttsPitch = prefs.getFloat("tts_pitch", 1.0f),
+                ttsSleepMinutes = prefs.getInt("tts_sleep_minutes", 0),
             ),
             wifiOnlyDownloads = prefs.getBoolean("wifi_only", true),
             dailyDigest = prefs.getBoolean("daily_digest", true),
@@ -200,6 +208,9 @@ class SettingsStore(context: Context) {
             .putBoolean("warm_schedule", next.reader.warmSchedule)
             .putInt("warm_start_hour", next.reader.warmStartHour)
             .putInt("warm_end_hour", next.reader.warmEndHour)
+            .putFloat("tts_rate", next.reader.ttsRate)
+            .putFloat("tts_pitch", next.reader.ttsPitch)
+            .putInt("tts_sleep_minutes", next.reader.ttsSleepMinutes)
             .putBoolean("wifi_only", next.wifiOnlyDownloads)
             .putBoolean("daily_digest", next.dailyDigest)
             .putString("updates_repo", next.updatesRepo)

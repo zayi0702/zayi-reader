@@ -51,3 +51,9 @@ share, jump, delete), dictionary/translate look-up. Local only;
 Bookmarks-site send needs its own login, share sheet covers it.
 Glossary API contract not found in workspace; sheet is ready for
 it. Tests pass. Device proof pending.
+
+## 1.7.0 — 2026-12-07
+
+Read-aloud: device TTS over chapter paragraphs, chapter
+auto-advance, speed/pitch, sleep timer. Tests pass. Device
+proof pending (voice quality needs the phone).

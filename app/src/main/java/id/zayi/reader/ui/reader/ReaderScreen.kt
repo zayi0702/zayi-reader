@@ -36,6 +36,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.FormatQuote
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -99,6 +100,7 @@ import id.zayi.reader.data.db.AnnotationEntity
 import id.zayi.reader.data.warmActive
 import id.zayi.reader.data.formatRemaining
 import id.zayi.reader.reader.OpenedBook
+import id.zayi.reader.reader.TtsController
 import id.zayi.reader.reader.ReaderPosition
 import id.zayi.reader.reader.ReadiumGateway
 import id.zayi.reader.ui.ReaderTheme
@@ -160,6 +162,11 @@ fun ReaderScreen(
         mutableStateOf<List<AnnotationEntity>>(emptyList())
     }
     var paragraphs by remember(bookId) { mutableStateOf<List<String>>(emptyList()) }
+    var showListenSheet by remember { mutableStateOf(false) }
+    var ttsPlaying by remember { mutableStateOf(false) }
+    var ttsParagraph by remember { mutableIntStateOf(0) }
+    var ttsChapter by remember(bookId) { mutableLongStateOf(-1L) }
+    var ttsAdvancePending by remember { mutableStateOf(false) }
     var position by remember(bookId) { mutableStateOf<ReaderPosition?>(null) }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
     var pageTurns by remember { mutableIntStateOf(0) }
@@ -290,6 +297,94 @@ fun ReaderScreen(
         }
     }
 
+
+    // Read-aloud. Chapter end advances to the next chapter and
+    // keeps speaking. Sleep timer stops it after the set minutes.
+    val advanceChapter by androidx.compose.runtime.rememberUpdatedState(
+        newValue = {
+            val opened = book
+            val next = (if (ttsChapter >= 0) ttsChapter
+                else position?.chapterIndex ?: 0) + 1
+            if (opened != null && next < opened.chapters.size) {
+                ttsChapter = next
+                fragment?.let { ReadiumGateway.goToChapter(it, opened, next) }
+                scope.launch {
+                    val list = withContext(Dispatchers.IO) {
+                        ReadiumGateway.chapterParagraphs(opened, next)
+                    }
+                    paragraphs = list
+                    ttsAdvancePending = true
+                    ttsPlaying = true
+                }
+            } else {
+                ttsPlaying = false
+                hudText = "End of book"
+            }
+            Unit
+        })
+    var ttsController by remember { mutableStateOf<TtsController?>(null) }
+    fun controller(): TtsController {
+        var existing = ttsController
+        if (existing == null) {
+            existing = TtsController(
+                context = context,
+                onParagraph = { index ->
+                    scope.launch { ttsParagraph = index }
+                },
+                onChapterDone = { scope.launch { advanceChapter() } },
+                onError = { message ->
+                    scope.launch {
+                        ttsPlaying = false
+                        hudText = message
+                    }
+                },
+            )
+            ttsController = existing
+        }
+        existing.setRate(readerSettings.ttsRate)
+        existing.setPitch(readerSettings.ttsPitch)
+        return existing
+    }
+    DisposableEffect(Unit) {
+        onDispose { ttsController?.shutdown() }
+    }
+    // Speak the loaded chapter when chapter advance set it playing.
+    LaunchedEffect(paragraphs, ttsChapter, ttsAdvancePending) {
+        if (ttsAdvancePending && ttsPlaying && paragraphs.isNotEmpty()) {
+            ttsAdvancePending = false
+            controller().speakFrom(paragraphs, 0)
+        }
+    }
+    LaunchedEffect(ttsPlaying, readerSettings.ttsSleepMinutes) {
+        val minutes = readerSettings.ttsSleepMinutes
+        if (ttsPlaying && minutes > 0) {
+            kotlinx.coroutines.delay(minutes * 60_000L)
+            ttsController?.stop()
+            ttsPlaying = false
+            hudText = "Sleep timer stopped read-aloud"
+        }
+    }
+    fun startListening() {
+        val opened = book ?: return
+        val chapter = position?.chapterIndex ?: 0
+        scope.launch {
+            val list = withContext(Dispatchers.IO) {
+                ReadiumGateway.chapterParagraphs(opened, chapter)
+            }
+            if (list.isEmpty()) {
+                hudText = "No chapter text to read aloud."
+                return@launch
+            }
+            paragraphs = list
+            ttsChapter = chapter
+            // Start near the current place in the chapter.
+            val from = ((position?.positionInChapter ?: 0.0) *
+                list.size).toInt().coerceIn(0, list.lastIndex)
+            ttsParagraph = from
+            ttsPlaying = true
+            controller().speakFrom(list, from)
+        }
+    }
 
     suspend fun openBook() {
         error = null
@@ -790,6 +885,11 @@ fun ReaderScreen(
                         Icon(Icons.AutoMirrored.Filled.List,
                             contentDescription = "Chapter list", tint = colors.text)
                     }
+                    IconButton(onClick = { showListenSheet = true }) {
+                        Icon(Icons.Filled.Headphones,
+                            contentDescription = "Listen to this book",
+                            tint = colors.text)
+                    }
                     IconButton(onClick = {
                         val pos = position
                         scope.launch {
@@ -950,6 +1050,117 @@ fun ReaderScreen(
                     }
                 },
             )
+        }
+    }
+
+    if (showListenSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showListenSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = colors.panel, contentColor = colors.text,
+            scrimColor = if (eink) Color.Transparent
+                else MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f),
+            shape = RoundedCornerShape(
+                topStart = if (eink) 0.dp else 12.dp,
+                topEnd = if (eink) 0.dp else 12.dp),
+        ) {
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp, vertical = 8.dp),
+            ) {
+                Text("Listen", style = MaterialTheme.typography.titleLarge,
+                    color = colors.text)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    if (ttsPlaying) {
+                        "Reading aloud. Paragraph ${ttsParagraph + 1}."
+                    } else {
+                        "Read this chapter aloud with the device voice. " +
+                            "It moves to the next chapter on its own."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.muted,
+                )
+                Spacer(Modifier.height(16.dp))
+                Row {
+                    Button(
+                        onClick = {
+                            if (ttsPlaying) {
+                                ttsController?.pause()
+                                ttsPlaying = false
+                            } else if (paragraphs.isNotEmpty() &&
+                                ttsChapter >= 0
+                            ) {
+                                ttsPlaying = true
+                                controller().resume()
+                            } else {
+                                startListening()
+                            }
+                        },
+                        modifier = Modifier.heightIn(min = 56.dp).weight(1f),
+                    ) { Text(if (ttsPlaying) "Pause" else "Play") }
+                    Spacer(Modifier.width(12.dp))
+                    TextButton(
+                        onClick = {
+                            ttsController?.stop()
+                            ttsPlaying = false
+                            ttsChapter = -1
+                        },
+                        modifier = Modifier.heightIn(min = 56.dp),
+                    ) { Text("Stop", color = colors.accent) }
+                }
+                Spacer(Modifier.height(16.dp))
+                SettingSlider(
+                    label = "Speed",
+                    valueText = "%.1fx".format(readerSettings.ttsRate),
+                    value = readerSettings.ttsRate, range = 0.5f..2.0f,
+                    textColor = colors.text, mutedColor = colors.muted,
+                    accentColor = colors.accent, trackColor = colors.line,
+                ) { value ->
+                    app.settings.update {
+                        it.copy(reader = it.reader.copy(ttsRate = value))
+                    }
+                    ttsController?.setRate(value)
+                }
+                SettingSlider(
+                    label = "Pitch",
+                    valueText = "%.1fx".format(readerSettings.ttsPitch),
+                    value = readerSettings.ttsPitch, range = 0.5f..2.0f,
+                    textColor = colors.text, mutedColor = colors.muted,
+                    accentColor = colors.accent, trackColor = colors.line,
+                ) { value ->
+                    app.settings.update {
+                        it.copy(reader = it.reader.copy(ttsPitch = value))
+                    }
+                    ttsController?.setPitch(value)
+                }
+                Text("Sleep timer", style = MaterialTheme.typography.bodyLarge,
+                    color = colors.text)
+                Row(Modifier.fillMaxWidth()) {
+                    listOf(0 to "Off", 15 to "15 min", 30 to "30 min",
+                        60 to "60 min").forEach { (minutes, label) ->
+                        TextButton(
+                            onClick = {
+                                app.settings.update {
+                                    it.copy(reader = it.reader.copy(
+                                        ttsSleepMinutes = minutes))
+                                }
+                            },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        ) {
+                            Text(
+                                if (readerSettings.ttsSleepMinutes == minutes) {
+                                    "● $label"
+                                } else label,
+                                color = if (
+                                    readerSettings.ttsSleepMinutes == minutes
+                                ) colors.accent else colors.muted,
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(24.dp))
+            }
         }
     }
 
