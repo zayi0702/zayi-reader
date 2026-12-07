@@ -1,8 +1,10 @@
 package id.zayi.reader.ui.common
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,12 +19,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -142,13 +147,46 @@ private fun CardFact(text: String) {
     )
 }
 
-/** Card for home rows: cover, title, status, chapters, size, progress. */
+/**
+ * Card for home rows: cover, title, status, chapters, size, progress.
+ * When [onInfoClick] is set (Continue row), a tap resumes reading at
+ * once, and book details stay one step away: the info button on the
+ * cover, or a long press on the card.
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun BookRowCard(book: BookCard, showProgress: Boolean, onClick: () -> Unit) {
+fun BookRowCard(
+    book: BookCard,
+    showProgress: Boolean,
+    onInfoClick: (() -> Unit)? = null,
+    onClick: () -> Unit,
+) {
     Column(
-        Modifier.width(132.dp).clickable(onClick = onClick).padding(4.dp),
+        Modifier.width(132.dp)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onInfoClick,
+            )
+            .padding(4.dp),
     ) {
-        BookCover(book, Modifier.fillMaxWidth().aspectRatio(2f / 3f))
+        Box(Modifier.fillMaxWidth()) {
+            BookCover(book, Modifier.fillMaxWidth().aspectRatio(2f / 3f))
+            if (onInfoClick != null) {
+                IconButton(
+                    onClick = onInfoClick,
+                    modifier = Modifier.align(Alignment.TopEnd)
+                        .padding(2.dp).size(House.MinTarget)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)),
+                ) {
+                    Icon(
+                        Icons.Filled.Info,
+                        contentDescription = "Details for ${book.title}",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+        }
         Spacer(Modifier.height(8.dp))
         Text(
             book.title, style = MaterialTheme.typography.titleMedium,

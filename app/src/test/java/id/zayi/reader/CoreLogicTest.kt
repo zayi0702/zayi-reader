@@ -1,6 +1,8 @@
 package id.zayi.reader
 
+import id.zayi.reader.data.BookCard
 import id.zayi.reader.data.FontStore
+import id.zayi.reader.data.sortContinueReading
 import id.zayi.reader.data.formatRemaining
 import id.zayi.reader.data.isDaytime
 import id.zayi.reader.data.api.HomeDto
@@ -89,6 +91,21 @@ class CoreLogicTest {
         assertEquals(0.5, card.progressPercent!!, 0.001)
         assertEquals(60L, card.lastChapter)
         assertEquals(1796498006000L, card.progress!!.updatedAtMs)
+    }
+
+    @Test
+    fun continueRowIsMostRecentFirst() {
+        fun card(id: Long, readAt: Long) = BookCard(
+            id = id, title = "Fake $id", author = null, status = "ongoing",
+            chapters = 10, sizeBytes = 0, coverUrl = null, genres = emptyList(),
+            updatedAt = null, isNew = false, newChapters = 0,
+            progressPercent = 0.5, lastChapter = 5, finished = false,
+            following = false, seriesTitle = null, lastReadAtMs = readAt,
+        )
+        val sorted = sortContinueReading(
+            listOf(card(1, 100), card(2, 300), card(3, 0), card(4, 300)))
+        // Newest first; ties and unknown times keep server order.
+        assertEquals(listOf(2L, 4L, 1L, 3L), sorted.map { it.id })
     }
 
     @Test

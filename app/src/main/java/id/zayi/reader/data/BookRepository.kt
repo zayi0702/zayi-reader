@@ -27,7 +27,20 @@ data class BookCard(
     val newChapters: Long, val progressPercent: Double?, val lastChapter: Long?,
     val finished: Boolean, val following: Boolean, val seriesTitle: String?,
     val seriesCount: Long = 0, val volumeLabel: String? = null,
+    /** When this book was last read, epoch ms. 0 when unknown. */
+    val lastReadAtMs: Long = 0,
 )
+
+/**
+ * Continue row order: most recently read first. The server row order is
+ * not most-recent first (UX audit 2026-12-07), so the app sorts by the
+ * progress time it already has. Ties keep the server order.
+ */
+fun sortContinueReading(cards: List<BookCard>): List<BookCard> =
+    cards.sortedByDescending { it.lastReadAtMs }
+
+/** Browse page facts for the result count line. */
+data class BrowseMeta(val totalPages: Long, val total: Long, val genres: List<String>)
 
 data class HomeRows(
     val continueReading: List<BookCard> = emptyList(),
@@ -48,6 +61,7 @@ class BookRepository(
         id, title, author, status, chapters, sizeBytes, api.coverUrl(id, coverUrl),
         genres, updatedAt, isNew, newChapters, progressPercent, lastChapter,
         finished, following, seriesTitle, seriesCount, volumeLabel,
+        lastReadAtMs = progress?.updatedAtMs ?: 0,
     )
 
     private fun BookCardDto.toEntity(now: Long) = BookEntity(
@@ -76,7 +90,10 @@ class BookRepository(
         if (local.isEmpty()) return this
         return map { card ->
             local[card.id]?.let {
-                card.copy(progressPercent = it.percent, lastChapter = it.chapterIndex)
+                card.copy(
+                    progressPercent = it.percent, lastChapter = it.chapterIndex,
+                    lastReadAtMs = maxOf(card.lastReadAtMs, it.updatedAtMs),
+                )
             } ?: card
         }
     }
@@ -92,7 +109,8 @@ class BookRepository(
         fun row(key: String) = rows.filter { it.rowKey == key }.sortedBy { it.position }
             .mapNotNull { byId[it.bookId]?.toCard() }
         return HomeRows(
-            row("continue").withLocalProgress(), row("updated").withLocalProgress(),
+            sortContinueReading(row("continue").withLocalProgress()),
+            row("updated").withLocalProgress(),
             row("recommended").withLocalProgress(), row("random").withLocalProgress(),
         )
     }
@@ -122,7 +140,7 @@ class BookRepository(
         // Merge server progress into local state with the anti-rewind guard.
         runCatching { mergeServerProgress() }
         return HomeRows(
-            home.continueReading.map { it.toCard() }.withLocalProgress(),
+            sortContinueReading(home.continueReading.map { it.toCard() }.withLocalProgress()),
             home.recentlyUpdated.map { it.toCard() }.withLocalProgress(),
             home.recommended.map { it.toCard() }.withLocalProgress(),
             home.random.map { it.toCard() }.withLocalProgress(),
@@ -132,11 +150,12 @@ class BookRepository(
     suspend fun browse(
         genres: List<String>, status: String?, minCh: Long?, maxCh: Long?,
         sort: String, page: Int,
-    ): Pair<List<BookCard>, Pair<Long, List<String>>> {
+    ): Pair<List<BookCard>, BrowseMeta> {
         val result = api.browse(genres, status, minCh, maxCh, sort, page)
         val now = System.currentTimeMillis()
         db.books().upsertBooks(result.books.map { it.toEntity(now) })
-        return result.books.map { it.toCard() }.withLocalProgress() to (result.totalPages to result.genres)
+        return result.books.map { it.toCard() }.withLocalProgress() to
+            BrowseMeta(result.totalPages, result.total, result.genres)
     }
 
     suspend fun search(query: String): List<BookCard> {

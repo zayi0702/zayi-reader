@@ -31,6 +31,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -71,6 +72,7 @@ class BrowseState {
     var books by mutableStateOf<List<BookCard>>(emptyList())
     var page by mutableIntStateOf(1)
     var totalPages by mutableLongStateOf(1)
+    var total by mutableLongStateOf(0)
     var loading by mutableStateOf(true)
     var loadingMore by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
@@ -102,6 +104,7 @@ fun BrowseScreen(state: BrowseState, onOpenBook: (Long) -> Unit) {
     var books by state::books
     var page by state::page
     var totalPages by state::totalPages
+    var total by state::total
     var loading by state::loading
     var loadingMore by state::loadingMore
     var error by state::error
@@ -115,8 +118,9 @@ fun BrowseScreen(state: BrowseState, onOpenBook: (Long) -> Unit) {
                 sort = sort, page = targetPage,
             )
             books = if (append) (books + result).distinctBy { it.id } else result
-            totalPages = meta.first
-            if (meta.second.isNotEmpty()) genres = meta.second
+            totalPages = meta.totalPages
+            total = meta.total
+            if (meta.genres.isNotEmpty()) genres = meta.genres
             page = targetPage
             error = null
         } catch (e: Exception) {
@@ -127,7 +131,7 @@ fun BrowseScreen(state: BrowseState, onOpenBook: (Long) -> Unit) {
     suspend fun runSearch(text: String) {
         try {
             books = app.repository.search(text)
-            totalPages = 1; page = 1; error = null
+            totalPages = 1; page = 1; total = books.size.toLong(); error = null
         } catch (e: Exception) {
             error = e.message ?: "Search failed."
         }
@@ -139,6 +143,16 @@ fun BrowseScreen(state: BrowseState, onOpenBook: (Long) -> Unit) {
             if (query.isBlank()) loadPage(1, append = false) else runSearch(query.trim())
             loading = false
         }
+    }
+
+    val filtersActive = query.isNotBlank() || selectedGenres.isNotEmpty() ||
+        status != null || minCh.isNotBlank() || maxCh.isNotBlank() || sort != "updated"
+
+    fun clearAll() {
+        searchJob?.cancel()
+        query = ""; selectedGenres = emptySet(); status = null
+        minCh = ""; maxCh = ""; sort = "updated"
+        reload()
     }
 
     // First visit loads. A return from Detail keeps query, results,
@@ -213,9 +227,26 @@ fun BrowseScreen(state: BrowseState, onOpenBook: (Long) -> Unit) {
                         { Text(label) }, Modifier.heightIn(min = House.MinTarget),
                         colors = chipColors())
                 }
-                item { Spacer(Modifier.width(16.dp)) }
-                items(listOf("updated" to "Sort: updated", "chapters" to "Sort: chapters",
-                    "title" to "Sort: title")) { (value, label) ->
+            }
+            Spacer(Modifier.height(8.dp))
+            // Sort gets its own labelled row. It used to sit after the
+            // status chips in one scroll row, where nobody found it.
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                item {
+                    Text(
+                        "Sort by", style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                items(listOf(
+                    "updated" to "Recently updated",
+                    "chapters" to "Most chapters",
+                    "title" to "Title A to Z",
+                )) { (value, label) ->
                     FilterChip(sort == value, { sort = value; reload() },
                         { Text(label) }, Modifier.heightIn(min = House.MinTarget),
                         colors = chipColors())
@@ -243,6 +274,32 @@ fun BrowseScreen(state: BrowseState, onOpenBook: (Long) -> Unit) {
             }
         }
 
+        if (!loading && error == null) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    when {
+                        total <= 0L -> "No books"
+                        books.size.toLong() < total ->
+                            "Showing %,d of %,d books".format(books.size, total)
+                        total == 1L -> "1 book"
+                        else -> "%,d books".format(total)
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                if (filtersActive) {
+                    TextButton(
+                        onClick = { clearAll() },
+                        modifier = Modifier.heightIn(min = House.MinTarget),
+                    ) { Text("Clear all") }
+                }
+            }
+        }
+
         Box(Modifier.weight(1f)) {
             when {
                 loading -> LoadingState("Loading books")
@@ -251,6 +308,8 @@ fun BrowseScreen(state: BrowseState, onOpenBook: (Long) -> Unit) {
                     if (query.isBlank()) "No books match" else "No matches",
                     if (query.isBlank()) "Change the filters, or clear them."
                     else "Try fewer words. Spelling does not need to be exact.",
+                    actionLabel = if (filtersActive) "Clear all" else null,
+                    onAction = if (filtersActive) ({ clearAll() }) else null,
                 )
                 else -> LazyVerticalGrid(
                     columns = GridCells.Adaptive(minSize = 132.dp),

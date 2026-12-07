@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.2.1 — 2026-12-07
+
+Ranked fixes from the end-user UX audit.
+
+- Continue reading: tap a book to resume at once, straight into the
+  reader. Book details are the info button on the cover, or a long
+  press. Back from the reader returns to Home.
+- Continue row is most recently read first.
+- Search entry at the top of Home. One tap opens search.
+- Browse: sort has its own labelled row (Recently updated, Most
+  chapters, Title A to Z), a result count line, and Clear all when
+  any filter or search is on. The empty state offers Clear all too.
+- Book details: space for the rating is reserved, so the buttons
+  no longer shift when the rating loads.
+
 ## 1.2.0 — 2026-12-07
 
 Sign in with an ID and password.

@@ -87,7 +87,8 @@ private enum class Tab(val label: String, val icon: ImageVector) {
 private sealed interface Destination {
     data object Tabs : Destination
     data class Detail(val bookId: Long) : Destination
-    data class Reader(val bookId: Long) : Destination
+    /** [fromDetail] true: Back returns to details. False: Back to the tabs. */
+    data class Reader(val bookId: Long, val fromDetail: Boolean = true) : Destination
 }
 
 @Composable
@@ -160,7 +161,9 @@ private fun ZayiRoot() {
 
             BackHandler(enabled = destination != Destination.Tabs) {
                 destination = when (val current = destination) {
-                    is Destination.Reader -> Destination.Detail(current.bookId)
+                    is Destination.Reader ->
+                        if (current.fromDetail) Destination.Detail(current.bookId)
+                        else Destination.Tabs
                     else -> Destination.Tabs
                 }
             }
@@ -169,7 +172,11 @@ private fun ZayiRoot() {
                 is Destination.Reader -> ReaderScreen(
                     bookId = current.bookId,
                     autoReaderTheme = autoReaderTheme,
-                    onBack = { destination = Destination.Detail(current.bookId) },
+                    onBack = {
+                        destination =
+                            if (current.fromDetail) Destination.Detail(current.bookId)
+                            else Destination.Tabs
+                    },
                 )
                 is Destination.Detail -> DetailScreen(
                     bookId = current.bookId,
@@ -262,7 +269,12 @@ private fun ZayiRoot() {
                                             Tab.HOME -> HomeScreen(
                                                 onOpenBook = {
                                                     destination = Destination.Detail(it)
-                                                })
+                                                },
+                                                onResumeBook = {
+                                                    destination = Destination.Reader(
+                                                        it, fromDetail = false)
+                                                },
+                                                onOpenSearch = { tab = Tab.BROWSE })
                                             Tab.BROWSE -> BrowseScreen(
                                                 state = browseState,
                                                 onOpenBook = {
@@ -273,7 +285,8 @@ private fun ZayiRoot() {
                                                     destination = Destination.Detail(it)
                                                 },
                                                 onRead = {
-                                                    destination = Destination.Reader(it)
+                                                    destination = Destination.Reader(
+                                                        it, fromDetail = false)
                                                 })
                                             Tab.SETTINGS -> SettingsScreen(
                                                 onLoggedOut = {

@@ -1,6 +1,7 @@
 package id.zayi.reader.ui.detail
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -170,10 +171,16 @@ fun DetailScreen(bookId: Long, onBack: () -> Unit, onRead: (Long) -> Unit, onOpe
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodyMedium)
                 }
-                d?.signalLines?.forEach { signal ->
-                    Text(signal, Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // Reserve the rating space before it loads, so the
+                // buttons below do not shift down when it arrives.
+                Box(Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Column {
+                        d?.signalLines?.forEach { signal ->
+                            Text(signal, Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                 }
 
                 Column(Modifier.padding(16.dp)) {

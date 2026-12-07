@@ -1,0 +1,24 @@
+# Zayi Reader release log
+
+Running log from 2026-12-07. Each release: signed with the same
+keystore, unit tests pass, secret scan clean, source pushed to
+zayi0702/zayi-reader, GitHub Release asset digest verified.
+Device proof needs the Realme wireless debugging on. It was off
+on 2026-12-07, so device proof is pending until Zen turns it on.
+
+## 1.2.1 — 2026-12-07
+
+Ranked UX audit fixes.
+
+- Continue card resumes in one tap. Details: info button or long
+  press. Back from reader returns to Home.
+- Continue row most recently read first (app sorts by progress
+  time; no server change needed).
+- Search entry at the top of Home.
+- Browse: labelled sort row, result count, Clear all.
+- Detail: rating space reserved, buttons no longer shift.
+- Keep-line strip with chrome on: deferred to the reader release.
+  It needs a layout change, not a flag flip.
+- Tests pass. APK SHA-256
+  ccdf17aafe595ca884d3fbfcea48a0b7df3d841c1ebf4dfef7335048ab96e8c7.
+- Device proof: pending. ADB to the Realme refused.
