@@ -183,6 +183,12 @@ private fun ZayiRoot() {
                     onBack = { destination = Destination.Tabs },
                     onRead = { destination = Destination.Reader(it) },
                     onOpenBook = { destination = Destination.Detail(it) },
+                    onSearchAuthor = { author ->
+                        browseState.query = author
+                        browseState.searchRequest++
+                        tab = Tab.BROWSE
+                        destination = Destination.Tabs
+                    },
                 )
                 Destination.Tabs -> {
                     BoxWithConstraints(Modifier.fillMaxSize()) {

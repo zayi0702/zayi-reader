@@ -18,7 +18,10 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -36,6 +39,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import id.zayi.reader.ZayiApp
 import id.zayi.reader.data.BookCard
+import id.zayi.reader.data.ReadingStats
+import id.zayi.reader.data.formatMinutes
+import id.zayi.reader.data.summarizeSessions
 import id.zayi.reader.ui.LocalEink
 import id.zayi.reader.ui.common.BookCover
 import id.zayi.reader.ui.common.EmptyState
@@ -49,6 +55,7 @@ import kotlinx.coroutines.launch
  * Downloaded books. Works fully offline: this screen reads Room only.
  * Shows each size, the storage total, and a delete action per book.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryScreen(onOpenBook: (Long) -> Unit, onRead: (Long) -> Unit) {
     val context = LocalContext.current
@@ -58,6 +65,18 @@ fun LibraryScreen(onOpenBook: (Long) -> Unit, onRead: (Long) -> Unit) {
     val totalBytes by app.repository.downloadBytesFlow.collectAsState(initial = 0L)
     var cards by remember { mutableStateOf<Map<Long, BookCard>>(emptyMap()) }
     var confirmDelete by remember { mutableStateOf<Long?>(null) }
+    var stats by remember { mutableStateOf<ReadingStats?>(null) }
+    var pace by remember { mutableStateOf(0.0) }
+    var query by remember { mutableStateOf("") }
+    var sort by remember { mutableStateOf("recent") }
+
+    LaunchedEffect(Unit) {
+        stats = runCatching {
+            summarizeSessions(
+                app.repository.sessions(), java.time.LocalDate.now())
+        }.getOrNull()
+        pace = app.settings.state.value.paceWpm
+    }
 
     LaunchedEffect(downloads) {
         cards = downloads.mapNotNull { download ->
@@ -76,6 +95,74 @@ fun LibraryScreen(onOpenBook: (Long) -> Unit, onRead: (Long) -> Unit) {
             modifier = Modifier.padding(horizontal = 16.dp),
         )
         Spacer(Modifier.height(8.dp))
+        stats?.let { st ->
+            if (st.totalMinutes >= 1.0) {
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                ) {
+                    Text("Your reading", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Today ${formatMinutes(st.todayMinutes)} · " +
+                            "Last 7 days ${formatMinutes(st.weekMinutes)} · " +
+                            "All time ${formatMinutes(st.totalMinutes)}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        when {
+                            st.streakDays >= 2 && st.readToday ->
+                                "${st.streakDays} days in a row. Keep it gentle."
+                            st.streakDays >= 2 ->
+                                "${st.streakDays} days in a row. " +
+                                    "A few pages today keeps it going."
+                            st.readToday -> "You read today. That counts."
+                            else -> "No streak yet. A few pages today counts."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (pace > 0) {
+                        Text(
+                            "Your pace is about ${pace.toInt()} words a minute.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    st.genrePace.forEach { (genre, genrePace) ->
+                        Text(
+                            "$genre: about ${genrePace.toInt()} words a minute.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+        if (downloads.size > 3) {
+            OutlinedTextField(
+                value = query, onValueChange = { query = it },
+                label = { Text("Search downloads") }, singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .heightIn(min = 56.dp),
+            )
+            Row(Modifier.padding(horizontal = 16.dp)) {
+                listOf(
+                    "recent" to "Recent", "title" to "Title",
+                    "progress" to "Progress",
+                ).forEach { (value, label) ->
+                    FilterChip(
+                        selected = sort == value,
+                        onClick = { sort = value },
+                        label = { Text(label) },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                            .padding(end = 8.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
         if (downloads.isEmpty()) {
             EmptyState(
                 "No downloads yet",
@@ -83,8 +170,28 @@ fun LibraryScreen(onOpenBook: (Long) -> Unit, onRead: (Long) -> Unit) {
                     "Downloaded books open with no network.",
             )
         } else {
+            val visible = downloads
+                .filter { download ->
+                    query.isBlank() ||
+                        cards[download.bookId]?.title
+                            ?.contains(query.trim(), ignoreCase = true) == true
+                }
+                .let { list ->
+                    when (sort) {
+                        "title" -> list.sortedBy {
+                            cards[it.bookId]?.title?.lowercase() ?: ""
+                        }
+                        "progress" -> list.sortedByDescending {
+                            cards[it.bookId]?.progressPercent ?: 0.0
+                        }
+                        else -> list
+                    }
+                }
+            if (visible.isEmpty()) {
+                EmptyState("No downloads match", "Try a different search.")
+            }
             LazyColumn(Modifier.fillMaxSize()) {
-                items(downloads, key = { it.bookId }) { download ->
+                items(visible, key = { it.bookId }) { download ->
                     val card = cards[download.bookId]
                     Row(
                         Modifier.fillMaxWidth()

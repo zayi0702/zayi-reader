@@ -29,3 +29,10 @@ Reader comfort: text-sheet live preview, Novel/Compact/Comfort
 presets, chapter go-to + jump-to-current + count, keep-line strip
 visible with chrome on (own reserved band), bigger opening
 indicator. Tests pass. Device proof pending (ADB refused).
+
+## 1.4.0 — 2026-12-07
+
+Statistics, gentle streak, pace by genre (session log, DB v2 with
+proper migration), download search/sort, where-you-left-off,
+catch-up + finish planner, author shelf, series map numbering.
+Tests pass. Device proof pending.

@@ -33,6 +33,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import id.zayi.reader.ZayiApp
 import id.zayi.reader.data.BookCard
+import id.zayi.reader.data.chaptersPerDay
 import id.zayi.reader.data.api.BookDetailDto
 import id.zayi.reader.ui.LocalEink
 import id.zayi.reader.ui.common.BookCover
@@ -54,7 +55,13 @@ import kotlinx.coroutines.launch
  * Series volumes list below when the book is part of a series.
  */
 @Composable
-fun DetailScreen(bookId: Long, onBack: () -> Unit, onRead: (Long) -> Unit, onOpenBook: (Long) -> Unit) {
+fun DetailScreen(
+    bookId: Long,
+    onBack: () -> Unit,
+    onRead: (Long) -> Unit,
+    onOpenBook: (Long) -> Unit,
+    onSearchAuthor: (String) -> Unit = {},
+) {
     val context = LocalContext.current
     val app = context.applicationContext as ZayiApp
     val scope = rememberCoroutineScope()
@@ -62,6 +69,8 @@ fun DetailScreen(bookId: Long, onBack: () -> Unit, onRead: (Long) -> Unit, onOpe
     var cached by remember(bookId) { mutableStateOf<BookCard?>(null) }
     var localPercent by remember(bookId) { mutableStateOf<Double?>(null) }
     var localChapter by remember(bookId) { mutableStateOf<Long?>(null) }
+    var localUpdatedMs by remember(bookId) { mutableStateOf(0L) }
+    var planDays by remember(bookId) { mutableStateOf(30) }
     var downloaded by remember(bookId) { mutableStateOf(false) }
     var downloadProgress by remember(bookId) { mutableStateOf<Float?>(null) }
     var error by remember(bookId) { mutableStateOf<String?>(null) }
@@ -88,6 +97,7 @@ fun DetailScreen(bookId: Long, onBack: () -> Unit, onRead: (Long) -> Unit, onOpe
         app.repository.localProgress(bookId)?.let {
             localPercent = it.percent
             localChapter = it.chapterIndex
+            localUpdatedMs = it.updatedAtMs
         }
     }
 
@@ -123,10 +133,21 @@ fun DetailScreen(bookId: Long, onBack: () -> Unit, onRead: (Long) -> Unit, onOpe
                     Spacer(Modifier.width(16.dp))
                     Column(Modifier.weight(1f)) {
                         Text(title, style = MaterialTheme.typography.headlineMedium)
-                        (d?.author ?: card.author)?.takeIf { it.isNotBlank() }?.let {
+                        (d?.author ?: card.author)?.takeIf { it.isNotBlank() }?.let { author ->
                             Spacer(Modifier.height(4.dp))
-                            Text(it, style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                author, style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .clickable { onSearchAuthor(author) }
+                                    .heightIn(min = 48.dp)
+                                    .padding(vertical = 12.dp),
+                            )
+                            Text(
+                                "Tap the author name for more by this author.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                         Spacer(Modifier.height(8.dp))
                         Text(
@@ -266,6 +287,92 @@ fun DetailScreen(bookId: Long, onBack: () -> Unit, onRead: (Long) -> Unit, onOpe
                     }
                 }
 
+                // Where you left off, catch-up, and finish planner.
+                val totalChapters = d?.chapters ?: card.chapters
+                val currentChapter = localChapter ?: d?.progress?.chapterIndex
+                    ?: card.lastChapter
+                if (totalChapters > 0 && currentChapter != null &&
+                    currentChapter >= 0
+                ) {
+                    val chaptersLeft = (totalChapters - currentChapter - 1)
+                        .coerceAtLeast(0)
+                    Column(Modifier.padding(horizontal = 16.dp)) {
+                        Text(
+                            "Where you left off",
+                            style = MaterialTheme.typography.titleLarge,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            buildString {
+                                append(formatChapterLabel(currentChapter))
+                                val pct = localPercent
+                                    ?: d?.progress?.normalizedPercent
+                                    ?: card.progressPercent
+                                if (pct != null && pct > 0) {
+                                    append(" · " + formatPercent(pct))
+                                }
+                                if (localUpdatedMs > 0) {
+                                    val days = (System.currentTimeMillis() -
+                                        localUpdatedMs) / 86_400_000
+                                    append(when {
+                                        days <= 0L -> " · read today"
+                                        days == 1L -> " · read yesterday"
+                                        days < 30 -> " · read $days days ago"
+                                        else -> " · read over a month ago"
+                                    })
+                                }
+                            },
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (chaptersLeft > 0) {
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                "Catch up: %,d chapters to the latest."
+                                    .format(chaptersLeft),
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                "Finish in:",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Row {
+                                listOf(7, 14, 30, 60).forEach { days ->
+                                    androidx.compose.material3.TextButton(
+                                        onClick = { planDays = days },
+                                        modifier = Modifier.heightIn(min = 48.dp),
+                                    ) {
+                                        Text(
+                                            if (planDays == days) "● $days days"
+                                            else "$days days",
+                                            color = if (planDays == days)
+                                                MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme
+                                                .onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                            Text(
+                                "About %,d chapters a day for %d days."
+                                    .format(
+                                        chaptersPerDay(chaptersLeft, planDays),
+                                        planDays),
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                        } else {
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                "You are at the latest chapter.",
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                        }
+                        Spacer(Modifier.height(16.dp))
+                    }
+                }
+
                 d?.synopsis?.takeIf { it.isNotBlank() }?.let { synopsis ->
                     Text("About this book", style = MaterialTheme.typography.titleLarge,
                         modifier = Modifier.padding(horizontal = 16.dp))
@@ -285,7 +392,7 @@ fun DetailScreen(bookId: Long, onBack: () -> Unit, onRead: (Long) -> Unit, onOpe
                         modifier = Modifier.padding(horizontal = 16.dp),
                     )
                     Spacer(Modifier.height(8.dp))
-                    volumes.forEach { volume ->
+                    volumes.forEachIndexed { index, volume ->
                         Row(
                             Modifier.fillMaxWidth()
                                 .clickable(enabled = volume.id != bookId) { onOpenBook(volume.id) }
@@ -295,20 +402,29 @@ fun DetailScreen(bookId: Long, onBack: () -> Unit, onRead: (Long) -> Unit, onOpe
                         ) {
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    volume.volumeLabel ?: volume.title,
+                                    "${index + 1}. " +
+                                        (volume.volumeLabel ?: volume.title),
                                     style = MaterialTheme.typography.bodyLarge,
                                     color = if (volume.id == bookId)
                                         MaterialTheme.colorScheme.primary
                                     else MaterialTheme.colorScheme.onSurface,
                                 )
                                 Text(
-                                    "${formatChapters(volume.chapters)} · ${formatSize(volume.sizeBytes)}",
+                                    listOfNotNull(
+                                        formatChapters(volume.chapters),
+                                        formatSize(volume.sizeBytes),
+                                        volume.progressPercent
+                                            ?.takeIf { it > 0 }
+                                            ?.let { formatPercent(it) },
+                                        if (volume.finished) "Finished" else null,
+                                    ).joinToString(" · "),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                             if (volume.id == bookId) {
-                                Text("This book", style = MaterialTheme.typography.labelMedium,
+                                Text("You are here",
+                                    style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.primary)
                             }
                         }

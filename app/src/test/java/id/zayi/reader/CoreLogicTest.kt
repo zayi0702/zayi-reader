@@ -2,7 +2,10 @@ package id.zayi.reader
 
 import id.zayi.reader.data.BookCard
 import id.zayi.reader.data.FontStore
+import id.zayi.reader.data.chaptersPerDay
+import id.zayi.reader.data.formatMinutes
 import id.zayi.reader.data.sortContinueReading
+import id.zayi.reader.data.streakDays
 import id.zayi.reader.data.formatRemaining
 import id.zayi.reader.data.isDaytime
 import id.zayi.reader.data.api.HomeDto
@@ -106,6 +109,28 @@ class CoreLogicTest {
             listOf(card(1, 100), card(2, 300), card(3, 0), card(4, 300)))
         // Newest first; ties and unknown times keep server order.
         assertEquals(listOf(2L, 4L, 1L, 3L), sorted.map { it.id })
+    }
+
+    @Test
+    fun streakIsGentle() {
+        val today = java.time.LocalDate.of(2026, 12, 7)
+        assertEquals(3, streakDays(
+            setOf(today, today.minusDays(1), today.minusDays(2)), today))
+        // Not read today yet: streak still counts from yesterday.
+        assertEquals(2, streakDays(
+            setOf(today.minusDays(1), today.minusDays(2)), today))
+        assertEquals(0, streakDays(setOf(today.minusDays(3)), today))
+        assertEquals(0, streakDays(emptySet(), today))
+    }
+
+    @Test
+    fun finishPlannerMath() {
+        assertEquals(10L, chaptersPerDay(300, 30))
+        assertEquals(1L, chaptersPerDay(5, 30))
+        assertEquals(0L, chaptersPerDay(0, 30))
+        assertEquals("25 min", formatMinutes(25.0))
+        assertEquals("1 h 5 min", formatMinutes(65.0))
+        assertEquals("12 hours", formatMinutes(720.0))
     }
 
     @Test

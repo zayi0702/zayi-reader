@@ -13,7 +13,9 @@ import id.zayi.reader.data.db.BookEntity
 import id.zayi.reader.data.db.DownloadEntity
 import id.zayi.reader.data.db.HomeRowEntity
 import id.zayi.reader.data.db.ProgressEntity
+import id.zayi.reader.data.db.AnnotationEntity
 import id.zayi.reader.data.db.ProgressQueueEntity
+import id.zayi.reader.data.db.SessionEntity
 import id.zayi.reader.data.db.ZayiDatabase
 import id.zayi.reader.data.sync.SyncScheduler
 import kotlinx.coroutines.flow.Flow
@@ -267,6 +269,30 @@ class BookRepository(
 
     suspend fun localProgress(bookId: Long): ProgressEntity? =
         db.progress().progress(bookId)
+
+    // ---- Sessions and annotations ---------------------------------------
+
+    suspend fun recordSession(
+        bookId: Long, genre: String?, startedAtMs: Long,
+        minutes: Double, words: Long,
+    ) {
+        if (minutes < 1.0) return
+        db.sessions().insert(
+            SessionEntity(bookId = bookId, genre = genre,
+                startedAtMs = startedAtMs, minutes = minutes, words = words))
+    }
+
+    suspend fun sessions(): List<SessionEntity> = db.sessions().all()
+
+    suspend fun addAnnotation(annotation: AnnotationEntity): Long =
+        db.annotations().insert(annotation)
+
+    suspend fun annotations(bookId: Long): List<AnnotationEntity> =
+        db.annotations().forBook(bookId)
+
+    suspend fun allAnnotations(): List<AnnotationEntity> = db.annotations().all()
+
+    suspend fun deleteAnnotation(id: Long) = db.annotations().delete(id)
 
     /** Latest timestamp wins; a big rewind needs to be newer by a clear margin. */
     private suspend fun mergeProgress(

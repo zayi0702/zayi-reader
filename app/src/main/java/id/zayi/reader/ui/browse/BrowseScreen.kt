@@ -77,6 +77,7 @@ class BrowseState {
     var loadingMore by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
     var loadedOnce by mutableStateOf(false)
+    var searchRequest by mutableIntStateOf(0)
     val gridState = LazyGridState()
 }
 
@@ -159,6 +160,13 @@ fun BrowseScreen(state: BrowseState, onOpenBook: (Long) -> Unit) {
     // filters, and scroll exactly as they were (defect 8).
     LaunchedEffect(Unit) {
         if (!state.loadedOnce) {
+            state.loadedOnce = true
+            reload()
+        }
+    }
+    // Author shelf: another screen set the query and asked for a run.
+    LaunchedEffect(state.searchRequest) {
+        if (state.searchRequest > 0) {
             state.loadedOnce = true
             reload()
         }

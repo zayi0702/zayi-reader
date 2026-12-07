@@ -8,6 +8,8 @@ import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 /** Cached card, so Home and Library open at once and work offline. */
@@ -70,6 +72,61 @@ data class ProgressQueueEntity(
     val locatorJson: String?,
     val attempts: Int = 0,
 )
+
+/** One reading session, for statistics, streaks, and pace by genre. */
+@Entity(tableName = "sessions")
+data class SessionEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val bookId: Long,
+    val genre: String?,
+    val startedAtMs: Long,
+    val minutes: Double,
+    val words: Long,
+)
+
+/**
+ * One bookmark, highlight, or quote. Local first; quote capture can
+ * also send to the Bookmarks site. Colour is a plain name.
+ */
+@Entity(tableName = "annotations")
+data class AnnotationEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val bookId: Long,
+    val chapterIndex: Long,
+    val chapterTitle: String?,
+    val text: String,
+    val note: String?,
+    val colour: String,
+    val locatorJson: String?,
+    val createdAtMs: Long,
+)
+
+@Dao
+interface SessionDao {
+    @Insert
+    suspend fun insert(session: SessionEntity)
+
+    @Query("SELECT * FROM sessions ORDER BY startedAtMs DESC")
+    suspend fun all(): List<SessionEntity>
+
+    @Query("DELETE FROM sessions")
+    suspend fun clear()
+}
+
+@Dao
+interface AnnotationDao {
+    @Insert
+    suspend fun insert(annotation: AnnotationEntity): Long
+
+    @Query("SELECT * FROM annotations WHERE bookId = :bookId ORDER BY createdAtMs DESC")
+    suspend fun forBook(bookId: Long): List<AnnotationEntity>
+
+    @Query("SELECT * FROM annotations ORDER BY createdAtMs DESC")
+    suspend fun all(): List<AnnotationEntity>
+
+    @Query("DELETE FROM annotations WHERE id = :id")
+    suspend fun delete(id: Long)
+}
 
 @Dao
 interface BookDao {
@@ -150,12 +207,37 @@ interface ProgressDao {
     entities = [
         BookEntity::class, HomeRowEntity::class, DownloadEntity::class,
         ProgressEntity::class, ProgressQueueEntity::class,
+        SessionEntity::class, AnnotationEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 abstract class ZayiDatabase : RoomDatabase() {
     abstract fun books(): BookDao
     abstract fun downloads(): DownloadDao
     abstract fun progress(): ProgressDao
+    abstract fun sessions(): SessionDao
+    abstract fun annotations(): AnnotationDao
+
+    companion object {
+        /** v2 adds sessions and annotations. Nothing existing is touched. */
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `sessions` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`bookId` INTEGER NOT NULL, `genre` TEXT, " +
+                        "`startedAtMs` INTEGER NOT NULL, " +
+                        "`minutes` REAL NOT NULL, `words` INTEGER NOT NULL)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `annotations` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`bookId` INTEGER NOT NULL, " +
+                        "`chapterIndex` INTEGER NOT NULL, " +
+                        "`chapterTitle` TEXT, `text` TEXT NOT NULL, " +
+                        "`note` TEXT, `colour` TEXT NOT NULL, " +
+                        "`locatorJson` TEXT, `createdAtMs` INTEGER NOT NULL)")
+            }
+        }
+    }
 }

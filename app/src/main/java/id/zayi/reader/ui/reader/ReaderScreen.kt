@@ -380,17 +380,30 @@ fun ReaderScreen(
             val counts = wordCounts
             val startPercent = sessionStartPercent
             val minutes = (System.currentTimeMillis() - sessionStartMs) / 60000.0
-            if (counts != null && pos != null && startPercent != null &&
-                minutes > 2.0 && pos.percent > startPercent
+            val wordsRead = if (counts != null && pos != null &&
+                startPercent != null && pos.percent > startPercent
             ) {
-                val totalWords = counts.sum().toDouble()
-                val words = (pos.percent - startPercent) * totalWords
-                val measured = words / minutes
+                ((pos.percent - startPercent) * counts.sum()).toLong()
+            } else 0L
+            if (minutes > 2.0 && wordsRead > 0) {
+                val measured = wordsRead / minutes
                 if (measured in 60.0..1200.0) {
                     val old = app.settings.state.value.paceWpm
                     app.settings.update {
                         it.copy(paceWpm = old * 0.7 + measured * 0.3)
                     }
+                }
+            }
+            // Session log for statistics and streaks. Genre comes
+            // from the cached card; pace by genre builds from this.
+            if (minutes >= 1.0) {
+                kotlinx.coroutines.CoroutineScope(
+                    kotlinx.coroutines.Dispatchers.IO).launch {
+                    val genre = runCatching {
+                        app.repository.cachedCard(bookId)?.genres?.firstOrNull()
+                    }.getOrNull()
+                    app.repository.recordSession(
+                        bookId, genre, sessionStartMs, minutes, wordsRead)
                 }
             }
             fragment?.let { frag ->

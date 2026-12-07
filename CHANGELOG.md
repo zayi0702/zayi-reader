@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.4.0 — 2026-12-07
+
+Reading statistics and planning.
+
+- Library shows your reading: today, last 7 days, all time, a
+  gentle streak, your measured pace, and pace by genre when there
+  is enough data. Sessions are recorded on this device.
+- Downloads can be searched and sorted when you have more than
+  three.
+- Book details: where you left off, chapters to catch up, and a
+  finish planner. Pick 7, 14, 30, or 60 days and see chapters
+  per day.
+- Tap an author name for more books by that author.
+- Series volumes are numbered in reading order, with progress
+  and a "You are here" mark.
+
 ## 1.3.0 — 2026-12-07
 
 Reader comfort.

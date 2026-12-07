@@ -25,6 +25,7 @@ class ZayiApp : Application() {
         settings = SettingsStore(this)
         api = ApiClient(secrets)
         db = Room.databaseBuilder(this, ZayiDatabase::class.java, "zayi.db")
+            .addMigrations(ZayiDatabase.MIGRATION_1_2)
             .fallbackToDestructiveMigration(dropAllTables = true)
             .build()
         repository = BookRepository(this, api, db, secrets, settings)
