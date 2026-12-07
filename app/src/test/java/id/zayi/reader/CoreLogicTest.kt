@@ -70,6 +70,13 @@ import id.zayi.reader.ui.browse.statusDropdownLabel
 import id.zayi.reader.ui.browse.filterSearchResults
 import id.zayi.reader.ui.browse.resultSummary
 import id.zayi.reader.ui.browse.shouldLoadMore
+import id.zayi.reader.data.AppSettings
+import id.zayi.reader.data.ReaderSettings
+import id.zayi.reader.data.RowArrowsMode
+import id.zayi.reader.data.recapChapterPlan
+import id.zayi.reader.ui.home.rowArrowsVisible
+import id.zayi.reader.ui.reader.DrawerCloseMode
+import id.zayi.reader.ui.reader.drawerCloseMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -815,8 +822,11 @@ class CoreLogicTest {
             pages: Long = 41, loading: Boolean = false,
             more: Boolean = false, searching: Boolean = false,
             error: Boolean = false,
-        ) = shouldLoadMore(last, count, page, pages,
-            loading, more, searching, error)
+        ) = shouldLoadMore(
+            autoLoad = true, lastVisibleIndex = last,
+            itemCount = count, page = page, totalPages = pages,
+            loading = loading, loadingMore = more,
+            searching = searching, hasError = error)
         assertFalse(check(last = 20))
         assertFalse(check(last = 50))
         assertTrue(check(last = 51))
@@ -910,5 +920,65 @@ class CoreLogicTest {
         assertEquals("1.13.8", releases[1].version)
         // Limit keeps only the newest releases.
         assertEquals(1, parseChangelog(md, limit = 1).size)
+    }
+
+    @Test
+    fun recapPlanNeverReadsAtOrAfterCurrentChapter() {
+        // Chapter 1 of a long book: nothing before it.
+        val first = recapChapterPlan(0L, 4851)
+        assertNull(first.previousIndex)
+        assertEquals(emptyList<Long>(), first.nameIndexes)
+        // Chapter 2 reads chapter 1 only.
+        val second = recapChapterPlan(1L, 4851)
+        assertEquals(0L, second.previousIndex)
+        assertEquals(listOf(0L), second.nameIndexes)
+        // Names cover at most the last 30 chapters before here.
+        val later = recapChapterPlan(100L, 4851)
+        assertEquals(99L, later.previousIndex)
+        assertEquals((70L..99L).toList(), later.nameIndexes)
+        // Empty book and stale place past the end stay safe.
+        val empty = recapChapterPlan(0L, 0)
+        assertNull(empty.previousIndex)
+        assertEquals(emptyList<Long>(), empty.nameIndexes)
+        val stale = recapChapterPlan(9999L, 4851)
+        assertEquals(4850L, stale.previousIndex)
+        assertEquals((4821L..4850L).toList(), stale.nameIndexes)
+    }
+
+    @Test
+    fun drawerCloseModeNeverRecurses() {
+        // Regression: colour mode called closeDrawer() again and
+        // force-closed the app from the recap button.
+        assertEquals(DrawerCloseMode.SNAP, drawerCloseMode(eink = true))
+        assertEquals(DrawerCloseMode.SLIDE, drawerCloseMode(eink = false))
+    }
+
+    @Test
+    fun visualToggleDefaultsKeepCurrentLook() {
+        val settings = AppSettings()
+        assertTrue(settings.showCoverBadges)
+        assertEquals(RowArrowsMode.AUTO, settings.rowArrowsMode)
+        assertTrue(settings.autoLoadMore)
+        assertTrue(ReaderSettings().keepOneLine)
+    }
+
+    @Test
+    fun rowArrowsModeControlsArrows() {
+        assertTrue(rowArrowsVisible(RowArrowsMode.AUTO, true))
+        assertFalse(rowArrowsVisible(RowArrowsMode.AUTO, false))
+        assertTrue(rowArrowsVisible(RowArrowsMode.ALWAYS, false))
+        assertFalse(rowArrowsVisible(RowArrowsMode.NEVER, true))
+    }
+
+    @Test
+    fun browseAutoLoadCanBeTurnedOff() {
+        assertTrue(shouldLoadMore(
+            autoLoad = true, lastVisibleIndex = 95, itemCount = 100,
+            page = 1, totalPages = 3, loading = false,
+            loadingMore = false, searching = false))
+        assertFalse(shouldLoadMore(
+            autoLoad = false, lastVisibleIndex = 95, itemCount = 100,
+            page = 1, totalPages = 3, loading = false,
+            loadingMore = false, searching = false))
     }
 }

@@ -29,7 +29,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -50,6 +49,7 @@ import id.zayi.reader.data.AutoTheme
 import id.zayi.reader.data.FontChoice
 import id.zayi.reader.data.FontStore
 import id.zayi.reader.data.ReleaseNotes
+import id.zayi.reader.data.RowArrowsMode
 import id.zayi.reader.data.parseChangelog
 import id.zayi.reader.data.advancedServerField
 import id.zayi.reader.data.cleanServerInput
@@ -66,6 +66,7 @@ import id.zayi.reader.ui.common.cleanParagraphs
 import id.zayi.reader.ui.common.SegmentedChoice
 import id.zayi.reader.ui.common.ThinProgressBar
 import id.zayi.reader.ui.common.SecondaryAction
+import id.zayi.reader.ui.common.HouseTextButton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -180,7 +181,7 @@ fun SettingsScreen(
             style = MaterialTheme.typography.bodyLarge,
         )
         Spacer(Modifier.height(8.dp))
-        TextButton(
+        HouseTextButton(
             onClick = { showAdvanced = !showAdvanced },
             modifier = Modifier.heightIn(min = 48.dp),
         ) {
@@ -323,6 +324,39 @@ fun SettingsScreen(
             )
         }
 
+        Section("Look")
+        SwitchRow(
+            "Show rating and New badges on covers",
+            settings.showCoverBadges,
+        ) { value ->
+            app.settings.update { it.copy(showCoverBadges = value) }
+        }
+        ChoiceRow("Row arrows", listOf(
+            RowArrowsMode.AUTO to "Auto",
+            RowArrowsMode.ALWAYS to "Always",
+            RowArrowsMode.NEVER to "Never",
+        ), settings.rowArrowsMode) { chosen ->
+            app.settings.update { it.copy(rowArrowsMode = chosen) }
+        }
+        Text(
+            "Auto shows row arrows for a mouse or stylus. " +
+                "Touch hides them, so they do not cover books.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        SwitchRow(
+            "Load more books as I scroll",
+            settings.autoLoadMore,
+        ) { value ->
+            app.settings.update { it.copy(autoLoadMore = value) }
+        }
+        Text(
+            "Off keeps the Load more button in Browse. " +
+                "Nothing loads until you tap it.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
         Section("Reading")
         ChoiceRow("Book colours", listOf(
             ReaderTheme.DARK to "Dark", ReaderTheme.LIGHT to "Light",
@@ -358,7 +392,7 @@ fun SettingsScreen(
                 style = MaterialTheme.typography.bodyLarge,
                 modifier = Modifier.weight(1f),
             )
-            TextButton(
+            HouseTextButton(
                 enabled = !fontBusy,
                 onClick = {
                     fontPicker.launch(
@@ -395,7 +429,7 @@ fun SettingsScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        SwitchRow("Keep last line after page turn", settings.reader.keepOneLine) { value ->
+        SwitchRow("Show last line of previous page", settings.reader.keepOneLine) { value ->
             app.settings.update { it.copy(reader = it.reader.copy(keepOneLine = value)) }
         }
         SwitchRow(
@@ -498,7 +532,7 @@ fun SettingsScreen(
         // Small text button under the main action, not an
         // equal-size button beside it.
         Box(Modifier.fillMaxWidth()) {
-            TextButton(
+            HouseTextButton(
                 onClick = { showChangelog = true },
                 modifier = Modifier.align(Alignment.CenterEnd),
             ) {
@@ -524,7 +558,7 @@ fun SettingsScreen(
                     "You will need your ID and password to sign in again.")
             },
             confirmButton = {
-                TextButton(onClick = {
+                HouseTextButton(onClick = {
                     confirmSignOut = false
                     // Downloads, progress, and the saved server
                     // address stay. Only the sign-in goes.
@@ -534,7 +568,7 @@ fun SettingsScreen(
                 }) { Text("Sign out") }
             },
             dismissButton = {
-                TextButton(onClick = { confirmSignOut = false }) {
+                HouseTextButton(onClick = { confirmSignOut = false }) {
                     Text("Stay signed in")
                 }
             },
@@ -569,7 +603,7 @@ fun SettingsScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
+                HouseTextButton(onClick = {
                     val toInstall = info
                     update = null
                     scope.launch {
@@ -601,7 +635,7 @@ fun SettingsScreen(
                 }) { Text("Update now") }
             },
             dismissButton = {
-                TextButton(onClick = { update = null }) {
+                HouseTextButton(onClick = { update = null }) {
                     Text("Later",
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -639,7 +673,7 @@ fun SettingsScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showChangelog = false }) {
+                HouseTextButton(onClick = { showChangelog = false }) {
                     Text("Close")
                 }
             },
@@ -767,7 +801,7 @@ private fun HourRow(label: String, hour: Int, onChange: (Int) -> Unit) {
     ) {
         Text(label, style = MaterialTheme.typography.bodyLarge,
             modifier = Modifier.weight(1f))
-        TextButton(
+        HouseTextButton(
             onClick = { onChange((hour + 23) % 24) },
             modifier = Modifier.heightIn(min = 48.dp),
         ) { Text("− 1 h") }
@@ -775,7 +809,7 @@ private fun HourRow(label: String, hour: Int, onChange: (Int) -> Unit) {
             "%02d:00".format(hour),
             style = MaterialTheme.typography.bodyLarge,
         )
-        TextButton(
+        HouseTextButton(
             onClick = { onChange((hour + 1) % 24) },
             modifier = Modifier.heightIn(min = 48.dp),
         ) { Text("+ 1 h") }

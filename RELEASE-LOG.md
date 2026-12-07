@@ -663,6 +663,38 @@ Update red dot (Zen, 2026-12-07 15:20 WIB).
 - Device screenshot proof pending: Realme and Bigme
   wireless debugging were unreachable in prior checks.
 
+## 1.13.12 — 2026-12-07
+
+Recap crash fix, visual toggles, tappable buttons
+(Zen, 2026-12-07 15:22-15:25 WIB).
+
+- Root cause: closeDrawer() called itself in colour
+  mode, so "Where was I? Names and story parts"
+  force closed the app. Colour mode now slides the
+  drawer shut; e-ink snaps it shut. Recap reads only
+  chapters before the current one, at most 30 for
+  names, and shows a plain empty state when no recap
+  data is ready. Regression tests cover the drawer
+  mode and the recap chapter plan.
+- "Show last line of previous page" is on by default.
+  The toggle is in the reader text menu and Settings.
+  A saved off choice stays off.
+- New Look settings keep choices instead of removing
+  features: cover badges on by default, row arrows
+  Auto by default with Always and Never, Browse
+  auto-load on by default with the Load more button
+  as the manual path when off.
+- Tappable-text audit: every pure-text action now
+  uses a bordered button with a back and a 48dp
+  target. Author name, chapter rows, story-part rows,
+  volume rows, download rows, tap-area rows, quote
+  paragraphs, and book cards also look tappable.
+- Tests pass on the PC: 49 unit tests. Build EXIT=0,
+  versionCode 31, APK 19,343,528 bytes, SHA-256
+  56007e257b981e3d5a261eb680ee961ef69d6c328e3ad063ec172fae6479400d.
+- Device screenshot proof pending: Realme and Bigme
+  wireless debugging were unreachable in prior checks.
+
 ## Backlog disposition (2026-12-07, after 1.9.0)
 
 Done: audit ranked 1-9 (Continue one-tap, text preview, chapter

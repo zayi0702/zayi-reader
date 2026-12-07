@@ -1,5 +1,7 @@
 package id.zayi.reader.ui.detail
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,15 +16,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.draw.clip
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -57,6 +60,7 @@ import id.zayi.reader.ui.common.formatPercent
 import id.zayi.reader.ui.common.formatSize
 import id.zayi.reader.ui.common.formatUpdated
 import id.zayi.reader.ui.common.statusLabel
+import id.zayi.reader.ui.common.HouseTextButton
 import kotlinx.coroutines.launch
 
 /**
@@ -182,9 +186,18 @@ fun DetailScreen(
                                 author, style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier
+                                    .clip(RoundedCornerShape(
+                                        if (LocalEink.current) 0.dp else 12.dp))
+                                    .background(
+                                        MaterialTheme.colorScheme.surfaceVariant)
+                                    .border(
+                                        1.dp,
+                                        MaterialTheme.colorScheme.outline,
+                                        RoundedCornerShape(
+                                            if (LocalEink.current) 0.dp else 12.dp))
                                     .clickable { onSearchAuthor(author) }
                                     .heightIn(min = 48.dp)
-                                    .padding(vertical = 12.dp),
+                                    .padding(horizontal = 12.dp, vertical = 12.dp),
                             )
                         }
                         Text(
@@ -241,7 +254,7 @@ fun DetailScreen(
                             },
                             style = MaterialTheme.typography.bodyMedium)
                         if (authError) {
-                            TextButton(
+                            HouseTextButton(
                                 onClick = onSignInAgain,
                                 modifier = Modifier.heightIn(min = 48.dp),
                             ) { Text("Sign in again") }
@@ -326,7 +339,7 @@ fun DetailScreen(
                     val finished = d?.finished ?: card.finished
                     val following = d?.following ?: card.following
                     Row(Modifier.fillMaxWidth()) {
-                        TextButton(
+                        HouseTextButton(
                             onClick = {
                                 scope.launch {
                                     busy = true; notice = null
@@ -351,7 +364,7 @@ fun DetailScreen(
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                         }
-                        TextButton(
+                        HouseTextButton(
                             onClick = {
                                 scope.launch {
                                     busy = true; notice = null
@@ -491,9 +504,18 @@ fun DetailScreen(
                     volumes.forEachIndexed { index, volume ->
                         Row(
                             Modifier.fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                                .clip(RoundedCornerShape(
+                                    if (LocalEink.current) 0.dp else 12.dp))
+                                .background(
+                                    MaterialTheme.colorScheme.surfaceVariant)
+                                .border(
+                                    1.dp, MaterialTheme.colorScheme.outline,
+                                    RoundedCornerShape(
+                                        if (LocalEink.current) 0.dp else 12.dp))
                                 .clickable(enabled = volume.id != bookId) { onOpenBook(volume.id) }
                                 .heightIn(min = if (LocalEink.current) 56.dp else 48.dp)
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(Modifier.weight(1f)) {
@@ -546,7 +568,7 @@ fun DetailScreen(
                     "You can download it again.")
             },
             confirmButton = {
-                TextButton(onClick = {
+                HouseTextButton(onClick = {
                     confirmDeleteDownload = false
                     scope.launch {
                         busy = true; notice = null
@@ -558,7 +580,7 @@ fun DetailScreen(
                 }) { Text("Delete download") }
             },
             dismissButton = {
-                TextButton(onClick = { confirmDeleteDownload = false }) {
+                HouseTextButton(onClick = { confirmDeleteDownload = false }) {
                     Text("Keep it")
                 }
             },

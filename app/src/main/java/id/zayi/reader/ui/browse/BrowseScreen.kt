@@ -42,8 +42,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -79,6 +79,7 @@ import id.zayi.reader.ui.common.EmptyState
 import id.zayi.reader.ui.common.ErrorState
 import id.zayi.reader.ui.common.LoadingState
 import id.zayi.reader.ui.common.houseButtonShape
+import id.zayi.reader.ui.common.HouseTextButton
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -132,6 +133,7 @@ fun BrowseScreen(
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as ZayiApp
+    val appSettings by app.settings.state.collectAsState()
     val scope = rememberCoroutineScope()
 
     // All durable state is in [state]. The open dropdown and the
@@ -267,9 +269,10 @@ fun BrowseScreen(
     // a button. The footer keeps a button as a fallback
     // and shows the loading state in a fixed-height row,
     // so the grid does not jump when a page lands.
-    val shouldLoadMore by remember {
+    val shouldLoadMore by remember(appSettings.autoLoadMore) {
         derivedStateOf {
             shouldLoadMore(
+                autoLoad = appSettings.autoLoadMore,
                 lastVisibleIndex = state.gridState.layoutInfo
                     .visibleItemsInfo.lastOrNull()?.index ?: -1,
                 itemCount = books.size,
@@ -611,13 +614,13 @@ fun BrowseScreen(
                                                     .colorScheme.error,
                                             )
                                             Row {
-                                                TextButton(
+                                                HouseTextButton(
                                                     onClick = { loadMore() },
                                                     modifier = Modifier
                                                         .heightIn(min = 48.dp),
                                                 ) { Text("Try again") }
                                                 if (authError) {
-                                                    TextButton(
+                                                    HouseTextButton(
                                                         onClick =
                                                             onSignInAgain,
                                                         modifier = Modifier
@@ -812,6 +815,7 @@ private fun ClearFiltersItem(onClick: () -> Unit) {
  * does not retry on its own; the footer button retries.
  */
 fun shouldLoadMore(
+    autoLoad: Boolean = true,
     lastVisibleIndex: Int,
     itemCount: Int,
     page: Int,
@@ -821,7 +825,7 @@ fun shouldLoadMore(
     searching: Boolean,
     hasError: Boolean = false,
 ): Boolean =
-    !searching && !loading && !loadingMore && !hasError &&
+    autoLoad && !searching && !loading && !loadingMore && !hasError &&
         itemCount > 0 && page < totalPages &&
         lastVisibleIndex >= itemCount - 9
 

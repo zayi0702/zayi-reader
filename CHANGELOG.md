@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.13.12 — 2026-12-07
+
+Recap is fixed. Choices stay in Settings.
+
+- "Where was I? Names and story parts" no longer
+  force closes the app. If a book has no recap yet,
+  it says so in plain words.
+- "Show last line of previous page" is on by default.
+  Turn it off in the reader text menu or in
+  Settings, under Reading.
+- Settings has a new Look part. Choose cover badges,
+  row arrows, and loading more books as you scroll.
+  The old look stays the default.
+- Anything you can tap now looks like a button,
+  with a back and a border. No pure text links.
+
 ## 1.13.11 — 2026-12-07
 
 A red dot shows when an update is ready.

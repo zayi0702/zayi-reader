@@ -11,7 +11,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,6 +37,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,6 +71,8 @@ import id.zayi.reader.ui.LocalEink
 fun BookCover(book: BookCard, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val app = context.applicationContext as? ZayiApp
+    val appSettings = app?.settings?.state?.collectAsState()?.value
+    val showBadges = appSettings?.showCoverBadges ?: true
     BoxWithConstraints(modifier = modifier) {
         // Radius scales with cover size. 12dp on a 48dp cover is a
         // squircle, not a book. E-ink stays square. The 3-per-row
@@ -151,7 +157,7 @@ fun BookCover(book: BookCard, modifier: Modifier = Modifier) {
         val badgeTextShadow = if (LocalEink.current) null else Shadow(
             color = Color.Black.copy(alpha = 0.85f),
             offset = Offset(0f, 1f), blurRadius = 2f)
-        if (coverWidth >= 80.dp &&
+        if (showBadges && coverWidth >= 80.dp &&
             (book.isNew || book.newChapters > 0 || isRecent(book.updatedAt))) {
             val hasCount = book.newChapters > 0
             Box(
@@ -215,7 +221,7 @@ fun BookCover(book: BookCard, modifier: Modifier = Modifier) {
         val badge = formatCoverBadge(
             book.rating, book.ratingVotes, book.readCount,
             compact = narrowCover)
-        if (badge != null && coverWidth >= 80.dp) {
+        if (showBadges && badge != null && coverWidth >= 80.dp) {
             Box(
                 Modifier.align(Alignment.BottomStart).fillMaxWidth()
                     .background(
@@ -284,13 +290,17 @@ fun BookRowCard(
     onInfoClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
+    val cardShape = RoundedCornerShape(if (LocalEink.current) 0.dp else House.Radius)
     Column(
         Modifier.width(132.dp)
+            .clip(cardShape)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .border(1.dp, MaterialTheme.colorScheme.outline, cardShape)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onInfoClick,
             )
-            .padding(4.dp),
+            .padding(6.dp),
     ) {
         Box(Modifier.fillMaxWidth()) {
             BookCover(book, Modifier.fillMaxWidth().aspectRatio(2f / 3f))
@@ -359,9 +369,13 @@ fun BookRowCard(
  */
 @Composable
 fun BookGridCard(book: BookCard, onClick: () -> Unit) {
+    val cardShape = RoundedCornerShape(if (LocalEink.current) 0.dp else House.Radius)
     Column(
-        Modifier.clickable(onClick = onClick)
-            .padding(horizontal = 2.dp, vertical = 4.dp),
+        Modifier.clip(cardShape)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .border(1.dp, MaterialTheme.colorScheme.outline, cardShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 6.dp),
     ) {
         BookCover(book, Modifier.fillMaxWidth().aspectRatio(2f / 3f))
         Spacer(Modifier.height(6.dp))
@@ -523,6 +537,38 @@ fun SecondaryAction(
             .outlinedButtonColors(
                 contentColor = MaterialTheme.colorScheme.onSurface),
     ) { Text(text, style = MaterialTheme.typography.labelLarge) }
+}
+
+/**
+ * Small action that still looks like a button. Zen's rule:
+ * anything tappable has a back and a border, never pure
+ * text. Target is at least 48dp tall.
+ */
+@Composable
+fun HouseTextButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable RowScope.() -> Unit,
+) {
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.heightIn(min = House.MinTarget),
+        shape = RoundedCornerShape(if (LocalEink.current) 0.dp else House.Radius),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        colors = androidx.compose.material3.ButtonDefaults
+            .outlinedButtonColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                disabledContainerColor =
+                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                disabledContentColor =
+                    MaterialTheme.colorScheme.onSurfaceVariant,
+            ),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+        content = content,
+    )
 }
 
 /** House button shape: radius 12, square in e-ink. Never a pill. */

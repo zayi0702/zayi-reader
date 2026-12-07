@@ -25,7 +25,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,6 +51,7 @@ import id.zayi.reader.data.api.ApiException
 import id.zayi.reader.data.sync.SyncScheduler
 import id.zayi.reader.ui.LocalEink
 import id.zayi.reader.ui.common.PrimaryAction
+import id.zayi.reader.ui.common.HouseTextButton
 import java.io.IOException
 import kotlinx.coroutines.launch
 
@@ -320,7 +320,7 @@ fun LoginScreen(onLoggedIn: () -> Unit) {
         }
 
         Spacer(Modifier.height(8.dp))
-        TextButton(
+        HouseTextButton(
             onClick = {
                 showAdvanced = !showAdvanced
                 if (!showAdvanced && useToken) {
@@ -362,7 +362,7 @@ fun LoginScreen(onLoggedIn: () -> Unit) {
                 modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
                     .focusRequester(serverFocus),
             )
-            TextButton(
+            HouseTextButton(
                 onClick = {
                     useToken = !useToken
                     error = null

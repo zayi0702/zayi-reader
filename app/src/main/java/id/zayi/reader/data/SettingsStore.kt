@@ -15,6 +15,9 @@ enum class FontChoice { SERIF, SANS, CUSTOM }
 /** Automatic day/night theme switching. */
 enum class AutoTheme { OFF, SYSTEM, SCHEDULE }
 
+/** Home row arrows: follow input, always show, or never show. */
+enum class RowArrowsMode { AUTO, ALWAYS, NEVER }
+
 /** What a tap zone does. Remappable in the reader Text settings. */
 enum class TapAction { BACK, FORWARD, BARS, OFF }
 
@@ -99,6 +102,12 @@ data class AppSettings(
     val reader: ReaderSettings = ReaderSettings(),
     val wifiOnlyDownloads: Boolean = true,
     val dailyDigest: Boolean = true,
+    /** Cover rating and New badges. On is the current look. */
+    val showCoverBadges: Boolean = true,
+    /** Row arrows follow the input unless changed in Settings. */
+    val rowArrowsMode: RowArrowsMode = RowArrowsMode.AUTO,
+    /** Browse loads the next page while scrolling. */
+    val autoLoadMore: Boolean = true,
     /** GitHub Releases repo for updates. Fixed in code, never shown. */
     val updatesRepo: String = UPDATE_REPO,
     val lastUpdateCheckMs: Long = 0L,
@@ -190,6 +199,9 @@ class SettingsStore(context: Context) {
             ),
             wifiOnlyDownloads = prefs.getBoolean("wifi_only", true),
             dailyDigest = prefs.getBoolean("daily_digest", true),
+            showCoverBadges = prefs.getBoolean("show_cover_badges", true),
+            rowArrowsMode = enumOr("row_arrows_mode", RowArrowsMode.AUTO),
+            autoLoadMore = prefs.getBoolean("auto_load_more", true),
             updatesRepo = UPDATE_REPO,
             lastUpdateCheckMs = prefs.getLong("last_update_check", 0L),
             availableUpdateVersion =
@@ -256,6 +268,9 @@ class SettingsStore(context: Context) {
             .putString("preset_background", next.reader.presetBackground.name)
             .putBoolean("wifi_only", next.wifiOnlyDownloads)
             .putBoolean("daily_digest", next.dailyDigest)
+            .putBoolean("show_cover_badges", next.showCoverBadges)
+            .putString("row_arrows_mode", next.rowArrowsMode.name)
+            .putBoolean("auto_load_more", next.autoLoadMore)
             .putString("updates_repo", next.updatesRepo)
             .putLong("last_update_check", next.lastUpdateCheckMs)
             .putString("available_update_version", next.availableUpdateVersion)

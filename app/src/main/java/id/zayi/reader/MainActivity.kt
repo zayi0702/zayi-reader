@@ -31,7 +31,6 @@ import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -68,6 +67,7 @@ import id.zayi.reader.ui.reader.ReaderScreen
 import id.zayi.reader.ui.reader.VolumeKeyBus
 import id.zayi.reader.ui.settings.SettingsScreen
 import id.zayi.reader.ui.settings.SettingsState
+import id.zayi.reader.ui.common.HouseTextButton
 
 /**
  * One activity. Manual navigation state: four tabs, plus detail and reader
@@ -456,7 +456,7 @@ private fun ZayiRoot() {
                     )
                 },
                 confirmButton = {
-                    TextButton(onClick = {
+                    HouseTextButton(onClick = {
                         app.settings.update {
                             it.copy(
                                 appTheme = AppTheme.EINK,
@@ -470,7 +470,7 @@ private fun ZayiRoot() {
                     }) { Text("Use e-ink colours") }
                 },
                 dismissButton = {
-                    TextButton(onClick = {
+                    HouseTextButton(onClick = {
                         app.settings.update {
                             it.copy(einkPromptAnswered = true)
                         }

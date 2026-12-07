@@ -34,10 +34,10 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -64,6 +64,7 @@ import id.zayi.reader.data.BookCard
 import id.zayi.reader.data.HomeRows
 import id.zayi.reader.data.RANKING_KINDS
 import id.zayi.reader.data.RankingRow
+import id.zayi.reader.data.RowArrowsMode
 import id.zayi.reader.data.rankingKindLabel
 import id.zayi.reader.data.api.AUTH_ENDED_MESSAGE
 import id.zayi.reader.data.api.isAuthError
@@ -75,6 +76,7 @@ import id.zayi.reader.ui.common.EmptyState
 import id.zayi.reader.ui.common.ErrorState
 import id.zayi.reader.ui.common.SectionTitle
 import id.zayi.reader.ui.common.SkeletonRow
+import id.zayi.reader.ui.common.HouseTextButton
 import kotlinx.coroutines.launch
 
 /**
@@ -133,9 +135,13 @@ fun HomeScreen(
     var error by state::error
     var authError by state::authError
     val scope = rememberCoroutineScope()
-    // Rail arrows follow the input in use. They start hidden.
-    // A mouse or stylus hover shows them. A touch hides them.
-    val showArrows = remember { mutableStateOf(false) }
+    val appSettings by app.settings.state.collectAsState()
+    // Rail arrows follow the input in use by default. They
+    // start hidden. A mouse or stylus hover shows them. A
+    // touch hides them. Settings can force them on or off.
+    val pointerShowsArrows = remember { mutableStateOf(false) }
+    val showArrows = rowArrowsVisible(
+        appSettings.rowArrowsMode, pointerShowsArrows.value)
 
     suspend fun refresh() {
         try {
@@ -199,7 +205,7 @@ fun HomeScreen(
                         ?: continue
                     val show = railArrowsForPointer(
                         type, exited = event.type == PointerEventType.Exit)
-                    if (show != showArrows.value) showArrows.value = show
+                    if (show != pointerShowsArrows.value) pointerShowsArrows.value = show
                 }
             }
         },
@@ -237,7 +243,7 @@ fun HomeScreen(
                                 color = MaterialTheme.colorScheme.error,
                                 modifier = Modifier.weight(1f),
                             )
-                            TextButton(
+                            HouseTextButton(
                                 onClick = onSignInAgain,
                                 modifier = Modifier.heightIn(min = 48.dp),
                             ) { Text("Sign in again") }
@@ -256,7 +262,7 @@ fun HomeScreen(
                         BookRow(
                             rows.continueReading, showProgress = true,
                             listState = state.rowState("continue"),
-                            showArrows = showArrows.value,
+                            showArrows = showArrows,
                             onTap = onResumeBook, onInfo = onOpenBook,
                         )
                     }
@@ -264,7 +270,7 @@ fun HomeScreen(
                         SectionTitle("Recommended by genre")
                         BookRow(rows.recommended, showProgress = false, onTap = onOpenBook,
                             listState = state.rowState("recommended"),
-                            showArrows = showArrows.value)
+                            showArrows = showArrows)
                     }
                     RankingSection(
                         kind = state.rankingKind,
@@ -274,7 +280,7 @@ fun HomeScreen(
                             },
                         listState = state.rowState(
                             "ranking-" + state.rankingKind),
-                        showArrows = showArrows.value,
+                        showArrows = showArrows,
                         onPick = { pickRanking(it) },
                         onOpenBook = onOpenBook,
                     )
@@ -282,13 +288,13 @@ fun HomeScreen(
                         SectionTitle("Recently updated")
                         BookRow(rows.recentlyUpdated, showProgress = false, onTap = onOpenBook,
                             listState = state.rowState("recent"),
-                            showArrows = showArrows.value)
+                            showArrows = showArrows)
                     }
                     if (rows.random.isNotEmpty()) {
                         SectionTitle("Random picks")
                         BookRow(rows.random, showProgress = false, onTap = onOpenBook,
                             listState = state.rowState("random"),
-                            showArrows = showArrows.value)
+                            showArrows = showArrows)
                     }
                 }
             }
@@ -539,3 +545,11 @@ private fun RowArrow(modifier: Modifier, forward: Boolean, onClick: () -> Unit) 
  */
 fun railArrowsForPointer(type: PointerType, exited: Boolean = false): Boolean =
     !exited && (type == PointerType.Mouse || type == PointerType.Stylus)
+
+/** Settings choice for row arrows. Auto keeps the touch rule. */
+fun rowArrowsVisible(mode: RowArrowsMode, pointerShowsArrows: Boolean): Boolean =
+    when (mode) {
+        RowArrowsMode.AUTO -> pointerShowsArrows
+        RowArrowsMode.ALWAYS -> true
+        RowArrowsMode.NEVER -> false
+    }

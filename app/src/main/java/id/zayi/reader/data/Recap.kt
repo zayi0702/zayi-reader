@@ -6,6 +6,32 @@ package id.zayi.reader.data
  * the current chapter is never read.
  */
 
+/** Chapters a recap may read: the last one, plus names before it. */
+data class RecapChapterPlan(
+    val previousIndex: Long?,
+    val nameIndexes: List<Long>,
+)
+
+/**
+ * Safe recap chapter picks for any saved place. Chapter 1 has
+ * no last chapter and no names yet. A stale place past the end
+ * is held inside the book. Nothing at or after the current
+ * chapter is read for names, so the recap cannot spoil it.
+ */
+fun recapChapterPlan(currentIndex: Long, chapterCount: Int): RecapChapterPlan {
+    if (chapterCount <= 0) return RecapChapterPlan(null, emptyList())
+    val current = currentIndex.coerceIn(0L, chapterCount.toLong())
+    val previous = if (current > 0L) {
+        minOf(current - 1L, chapterCount - 1L)
+    } else null
+    val nameEnd = minOf(current, chapterCount.toLong())
+    val nameStart = maxOf(0L, nameEnd - 30L)
+    return RecapChapterPlan(
+        previousIndex = previous,
+        nameIndexes = (nameStart until nameEnd).toList(),
+    )
+}
+
 private val COMMON_WORDS = setOf(
     "The", "And", "But", "For", "With", "From", "That", "This",
     "Then", "When", "What", "Where", "Which", "While", "After",
