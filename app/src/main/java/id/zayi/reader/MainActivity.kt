@@ -47,6 +47,7 @@ import androidx.fragment.app.FragmentActivity
 import id.zayi.reader.data.AutoTheme
 import id.zayi.reader.data.isDaytime
 import id.zayi.reader.data.sync.UpdateInfo
+import id.zayi.reader.data.sync.UPDATE_DOWNLOAD_FAILED_MESSAGE
 import id.zayi.reader.ui.AppTheme
 import id.zayi.reader.ui.ReaderTheme
 import id.zayi.reader.ui.ZayiTheme
@@ -168,6 +169,15 @@ private fun ZayiRoot() {
                 }
             }
 
+            // Sign in again, from an ended sign-in. The token clears
+            // only on this tap. The saved address stays.
+            val signInAgain: () -> Unit = {
+                app.secrets.token = ""
+                loggedIn = false
+                destination = Destination.Tabs
+                tab = Tab.HOME
+            }
+
             when (val current = destination) {
                 is Destination.Reader -> ReaderScreen(
                     bookId = current.bookId,
@@ -177,12 +187,14 @@ private fun ZayiRoot() {
                             if (current.fromDetail) Destination.Detail(current.bookId)
                             else Destination.Tabs
                     },
+                    onSignInAgain = signInAgain,
                 )
                 is Destination.Detail -> DetailScreen(
                     bookId = current.bookId,
                     onBack = { destination = Destination.Tabs },
                     onRead = { destination = Destination.Reader(it) },
                     onOpenBook = { destination = Destination.Detail(it) },
+                    onSignInAgain = signInAgain,
                     onSearchAuthor = { author ->
                         browseState.query = author
                         browseState.searchRequest++
@@ -280,12 +292,14 @@ private fun ZayiRoot() {
                                                     destination = Destination.Reader(
                                                         it, fromDetail = false)
                                                 },
-                                                onOpenSearch = { tab = Tab.BROWSE })
+                                                onOpenSearch = { tab = Tab.BROWSE },
+                                                onSignInAgain = signInAgain)
                                             Tab.BROWSE -> BrowseScreen(
                                                 state = browseState,
                                                 onOpenBook = {
                                                     destination = Destination.Detail(it)
-                                                })
+                                                },
+                                                onSignInAgain = signInAgain)
                                             Tab.LIBRARY -> LibraryScreen(
                                                 onOpenBook = {
                                                     destination = Destination.Detail(it)
@@ -317,8 +331,18 @@ private fun ZayiRoot() {
                 title = { Text("Update to ${info.version}?") },
                 text = {
                     Column(Modifier.verticalScroll(rememberScrollState())) {
-                        Text(info.changelog.ifBlank { "No release notes." },
+                        Text(info.changelog.ifBlank {
+                                "No notes for this update."
+                            },
                             style = MaterialTheme.typography.bodyMedium)
+                        if (info.sha256 == null) {
+                            Text(
+                                "This update cannot be fully checked " +
+                                    "before install.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
                     }
                 },
                 confirmButton = {
@@ -340,7 +364,7 @@ private fun ZayiRoot() {
                                         app.updateChecker.installPermissionIntent())
                                 }
                             } catch (e: Exception) {
-                                updateNotice = e.message ?: "Update download failed."
+                                updateNotice = UPDATE_DOWNLOAD_FAILED_MESSAGE
                             }
                         }
                     }) { Text("Update now") }

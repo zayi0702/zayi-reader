@@ -241,7 +241,11 @@ fun SectionTitle(text: String) {
 }
 
 @Composable
-fun EmptyState(title: String, body: String, actionLabel: String? = null, onAction: (() -> Unit)? = null) {
+fun EmptyState(
+    title: String, body: String, actionLabel: String? = null,
+    onAction: (() -> Unit)? = null, secondLabel: String? = null,
+    onSecond: (() -> Unit)? = null,
+) {
     Column(
         Modifier.fillMaxWidth().padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -259,12 +263,26 @@ fun EmptyState(title: String, body: String, actionLabel: String? = null, onActio
                 Text(actionLabel)
             }
         }
+        if (secondLabel != null && onSecond != null) {
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = onSecond,
+                modifier = Modifier.heightIn(min = House.MinTarget),
+            ) { Text(secondLabel) }
+        }
     }
 }
 
 @Composable
-fun ErrorState(message: String, onRetry: () -> Unit) {
-    EmptyState("Something went wrong", message, "Try again", onRetry)
+fun ErrorState(
+    message: String, onRetry: () -> Unit,
+    onSignInAgain: (() -> Unit)? = null,
+) {
+    EmptyState(
+        "Something went wrong", message, "Try again", onRetry,
+        secondLabel = if (onSignInAgain != null) "Sign in again" else null,
+        onSecond = onSignInAgain,
+    )
 }
 
 @Composable

@@ -28,6 +28,10 @@ class SecretStore(context: Context) {
         get() = resolveServerUrl(prefs.getString(KEY_SERVER, ""))
         set(value) { prefs.edit().putString(KEY_SERVER, value.trim().trimEnd('/')).apply() }
 
+    /** The saved address as stored, before the usual one fills in. */
+    val savedServerUrl: String
+        get() = prefs.getString(KEY_SERVER, "") ?: ""
+
     var token: String
         get() = prefs.getString(KEY_TOKEN, null)?.let { decrypt(it) } ?: ""
         set(value) {
@@ -55,9 +59,12 @@ class SecretStore(context: Context) {
 
     val isLoggedIn: Boolean get() = serverUrl.isNotBlank() && token.isNotBlank()
 
+    /**
+     * Sign out on this device. The saved server address stays, so a
+     * different address set under Advanced is not lost.
+     */
     fun clearLogin() {
-        prefs.edit().remove(KEY_SERVER).remove(KEY_TOKEN)
-            .remove(KEY_USERNAME).apply()
+        prefs.edit().remove(KEY_TOKEN).remove(KEY_USERNAME).apply()
     }
 
     private fun key(): SecretKey {

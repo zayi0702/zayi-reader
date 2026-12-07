@@ -82,21 +82,37 @@ class DailyDigestWorker(context: Context, params: WorkerParameters) :
             ?: (System.currentTimeMillis() - TimeUnit.DAYS.toMillis(1))
         return try {
             val updates = app.api.updatesSince(since)
-            app.settings.update { it.copy(lastDigestCheckMs = System.currentTimeMillis()) }
-            if (updates.isNotEmpty()) postDigest(applicationContext, updates.map {
-                it.title to it.newChapters
-            })
+            if (updates.isEmpty()) {
+                app.settings.update {
+                    it.copy(lastDigestCheckMs = System.currentTimeMillis())
+                }
+            } else if (postDigest(applicationContext, updates.map {
+                    it.title to it.newChapters
+                })) {
+                app.settings.update {
+                    it.copy(lastDigestCheckMs = System.currentTimeMillis())
+                }
+            }
+            // When the note cannot post (notifications off), the
+            // check time stays. The next run asks again from the
+            // same point, so no new chapters are lost in silence.
             Result.success()
         } catch (e: Exception) {
             Result.retry()
         }
     }
 
-    private fun postDigest(context: Context, items: List<Pair<String, Long>>) {
+    /** True only when the note was posted. */
+    private fun postDigest(
+        context: Context, items: List<Pair<String, Long>>,
+    ): Boolean {
         if (ContextCompat.checkSelfPermission(
                 context, Manifest.permission.POST_NOTIFICATIONS,
             ) != PackageManager.PERMISSION_GRANTED
-        ) return
+        ) return false
+        if (!NotificationManagerCompat.from(context)
+                .areNotificationsEnabled()
+        ) return false
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL, "New chapters", NotificationManager.IMPORTANCE_DEFAULT)
@@ -121,7 +137,13 @@ class DailyDigestWorker(context: Context, params: WorkerParameters) :
             .setContentIntent(open)
             .setAutoCancel(true)
             .build()
-        NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
+        return try {
+            NotificationManagerCompat.from(context)
+                .notify(NOTIFICATION_ID, notification)
+            true
+        } catch (e: SecurityException) {
+            false // Permission went away between check and post.
+        }
     }
 
     private companion object {

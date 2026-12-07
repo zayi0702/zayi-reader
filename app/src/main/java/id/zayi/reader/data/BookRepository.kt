@@ -41,6 +41,19 @@ data class BookCard(
 fun sortContinueReading(cards: List<BookCard>): List<BookCard> =
     cards.sortedByDescending { it.lastReadAtMs }
 
+/**
+ * Bookmarks saved at one place: same chapter and same locator.
+ * The reader bookmark button toggles on this, so a second tap
+ * removes the bookmark instead of making a copy.
+ */
+fun bookmarksAtPlace(
+    annotations: List<AnnotationEntity>, chapterIndex: Long,
+    locatorJson: String?,
+): List<AnnotationEntity> = annotations.filter {
+    it.text == "Bookmark" && it.chapterIndex == chapterIndex &&
+        it.locatorJson == locatorJson
+}
+
 /** Browse page facts for the result count line. */
 data class BrowseMeta(val totalPages: Long, val total: Long, val genres: List<String>)
 

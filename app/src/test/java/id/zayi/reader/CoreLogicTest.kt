@@ -2,6 +2,8 @@ package id.zayi.reader
 
 import id.zayi.reader.data.BookCard
 import id.zayi.reader.data.DEFAULT_SERVER_URL
+import id.zayi.reader.data.advancedServerField
+import id.zayi.reader.data.bookmarksAtPlace
 import id.zayi.reader.data.cleanServerInput
 import id.zayi.reader.data.resolveServerUrl
 import id.zayi.reader.data.FontStore
@@ -15,7 +17,16 @@ import id.zayi.reader.data.api.HomeDto
 import id.zayi.reader.data.api.LoginReplyDto
 import id.zayi.reader.data.api.LoginRequestDto
 import id.zayi.reader.reader.ReadiumGateway
+import id.zayi.reader.data.api.AUTH_ENDED_MESSAGE
+import id.zayi.reader.data.api.ApiException
+import id.zayi.reader.data.api.BOOK_NOT_FOUND_MESSAGE
+import id.zayi.reader.data.api.LOAD_FAILED_MESSAGE
+import id.zayi.reader.data.api.isAuthError
+import id.zayi.reader.data.api.plainApiError
+import id.zayi.reader.data.api.plainErrorMessage
+import id.zayi.reader.data.db.AnnotationEntity
 import id.zayi.reader.data.sync.UpdateChecker
+import id.zayi.reader.data.sync.plainReleaseNotes
 import id.zayi.reader.data.sync.parseGithubAssetDigest
 import id.zayi.reader.data.sync.parseReleaseNotesSha256
 import id.zayi.reader.data.sync.preferredUpdateSha256
@@ -377,6 +388,81 @@ class CoreLogicTest {
         assertEquals(notesHex, preferredUpdateSha256(null, "SHA-256: $notesHex"))
         assertEquals(notesHex, preferredUpdateSha256("bad", "SHA-256: $notesHex"))
         assertNull(preferredUpdateSha256(null, null))
+    }
+
+    @Test
+    fun errorsArePlainAndNeverShowCodesOrBodies() {
+        assertEquals(AUTH_ENDED_MESSAGE, plainApiError(401))
+        assertEquals(AUTH_ENDED_MESSAGE, plainApiError(403, bookContext = true))
+        assertEquals(BOOK_NOT_FOUND_MESSAGE,
+            plainApiError(404, bookContext = true))
+        // No book context: a plain load failure, never "book".
+        assertEquals(LOAD_FAILED_MESSAGE, plainApiError(404))
+        assertEquals(LOAD_FAILED_MESSAGE, plainApiError(500))
+        assertEquals(LOAD_FAILED_MESSAGE, plainApiError(418))
+        assertEquals(AUTH_ENDED_MESSAGE,
+            plainErrorMessage(ApiException(401, "raw body secret")))
+        assertEquals(LOAD_FAILED_MESSAGE,
+            plainErrorMessage(java.io.IOException("host name here")))
+        assertTrue(isAuthError(ApiException(403, "x")))
+        assertFalse(isAuthError(ApiException(404, "x")))
+        assertFalse(isAuthError(java.io.IOException("x")))
+        // No digits from a status code in any plain message.
+        listOf(AUTH_ENDED_MESSAGE, LOAD_FAILED_MESSAGE,
+            BOOK_NOT_FOUND_MESSAGE).forEach {
+            assertFalse(it.any(Char::isDigit))
+        }
+    }
+
+    @Test
+    fun advancedFieldEmptyForUsualAddress() {
+        assertEquals("", advancedServerField(null))
+        assertEquals("", advancedServerField(""))
+        assertEquals("", advancedServerField(DEFAULT_SERVER_URL))
+        assertEquals("", advancedServerField("$DEFAULT_SERVER_URL/"))
+        assertEquals("https://books.example.com",
+            advancedServerField("https://books.example.com/"))
+    }
+
+    @Test
+    fun updateNotesStripMarkdownAndHashLine() {
+        val hex = "a".repeat(64)
+        val notes = plainReleaseNotes(
+            "## 1.12.0 — 2026-12-07\n\n" +
+                "Plain **words**. Safe *taps*.\n\n" +
+                "- Errors are `plain` now.\n" +
+                "- See [the notes](https://example.com/x).\n\n" +
+                "SHA-256: $hex\n")
+        assertFalse(notes.contains("#"))
+        assertFalse(notes.contains("**"))
+        assertFalse(notes.contains("`"))
+        assertFalse(notes.contains(hex))
+        assertFalse(notes.contains("SHA"))
+        assertFalse(notes.contains("example.com"))
+        assertTrue(notes.contains("Plain words. Safe taps."))
+        assertTrue(notes.contains("• Errors are plain now."))
+        assertTrue(notes.contains("• See the notes."))
+        assertEquals("", plainReleaseNotes(null))
+        assertEquals("", plainReleaseNotes("SHA-256: $hex"))
+    }
+
+    @Test
+    fun bookmarkToggleFindsOnlyThisPlace() {
+        fun note(id: Long, chapter: Long, text: String, locator: String?) =
+            AnnotationEntity(id, 7, chapter, null, text, null, "copper",
+                locator, 0)
+        val notes = listOf(
+            note(1, 5, "Bookmark", "loc-a"),
+            note(2, 5, "Bookmark", "loc-b"),
+            note(3, 6, "Bookmark", "loc-a"),
+            note(4, 5, "A quote.", "loc-a"),
+            note(5, 5, "Bookmark", "loc-a"),
+        )
+        // Both copies at this place, so a toggle-off clears them.
+        assertEquals(listOf(1L, 5L),
+            bookmarksAtPlace(notes, 5, "loc-a").map { it.id })
+        assertTrue(bookmarksAtPlace(notes, 9, "loc-a").isEmpty())
+        assertTrue(bookmarksAtPlace(emptyList(), 5, null).isEmpty())
     }
 
     private object TestJson {

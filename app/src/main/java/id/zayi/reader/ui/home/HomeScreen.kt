@@ -30,6 +30,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -46,6 +47,9 @@ import androidx.compose.ui.unit.dp
 import id.zayi.reader.ZayiApp
 import id.zayi.reader.data.BookCard
 import id.zayi.reader.data.HomeRows
+import id.zayi.reader.data.api.AUTH_ENDED_MESSAGE
+import id.zayi.reader.data.api.isAuthError
+import id.zayi.reader.data.api.plainErrorMessage
 import id.zayi.reader.ui.House
 import id.zayi.reader.ui.LocalEink
 import id.zayi.reader.ui.common.BookRowCard
@@ -70,6 +74,7 @@ fun HomeScreen(
     onOpenBook: (Long) -> Unit,
     onResumeBook: (Long) -> Unit,
     onOpenSearch: () -> Unit,
+    onSignInAgain: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as ZayiApp
@@ -77,14 +82,21 @@ fun HomeScreen(
     var loading by remember { mutableStateOf(true) }
     var refreshing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var authError by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     suspend fun refresh() {
         try {
             rows = app.repository.refreshHome()
             error = null
+            authError = false
         } catch (e: Exception) {
-            if (rows.isEmpty) error = e.message ?: "Could not load your library."
+            // Plain words only. A dead sign-in shows even over
+            // saved rows, with its button. Other trouble shows
+            // only when there is nothing saved to read.
+            authError = isAuthError(e)
+            if (authError) error = AUTH_ENDED_MESSAGE
+            else if (rows.isEmpty) error = plainErrorMessage(e)
         }
     }
 
@@ -109,13 +121,36 @@ fun HomeScreen(
                     SectionTitle("Continue reading"); SkeletonRow()
                     SectionTitle("Recently updated"); SkeletonRow()
                 }
-                error != null && rows.isEmpty ->
-                    ErrorState(error!!) { scope.launch { loading = true; refresh(); loading = false } }
+                error != null && rows.isEmpty -> ErrorState(
+                    error!!,
+                    onRetry = {
+                        scope.launch { loading = true; refresh(); loading = false }
+                    },
+                    onSignInAgain = if (authError) onSignInAgain else null,
+                )
                 rows.isEmpty -> EmptyState(
                     "No books yet",
-                    "Your server sent no books. Pull down to try again.",
+                    "No books were found. Pull down to try again.",
                 )
                 else -> {
+                    if (authError) {
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                AUTH_ENDED_MESSAGE,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(
+                                onClick = onSignInAgain,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) { Text("Sign in again") }
+                        }
+                    }
                     if (rows.continueReading.isNotEmpty()) {
                         SectionTitle("Continue reading")
                         Text(

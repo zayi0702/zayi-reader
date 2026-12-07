@@ -47,6 +47,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import id.zayi.reader.ZayiApp
 import id.zayi.reader.data.BookCard
+import id.zayi.reader.data.api.isAuthError
+import id.zayi.reader.data.api.plainErrorMessage
 import id.zayi.reader.ui.House
 import id.zayi.reader.ui.common.BookGridCard
 import id.zayi.reader.ui.common.EmptyState
@@ -76,6 +78,8 @@ class BrowseState {
     var loading by mutableStateOf(true)
     var loadingMore by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
+    var authError by mutableStateOf(false)
+    var loadMoreError by mutableStateOf<String?>(null)
     var loadedOnce by mutableStateOf(false)
     var searchRequest by mutableIntStateOf(0)
     val gridState = LazyGridState()
@@ -89,7 +93,10 @@ class BrowseState {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BrowseScreen(state: BrowseState, onOpenBook: (Long) -> Unit) {
+fun BrowseScreen(
+    state: BrowseState, onOpenBook: (Long) -> Unit,
+    onSignInAgain: () -> Unit = {},
+) {
     val context = LocalContext.current
     val app = context.applicationContext as ZayiApp
     val scope = rememberCoroutineScope()
@@ -109,6 +116,8 @@ fun BrowseScreen(state: BrowseState, onOpenBook: (Long) -> Unit) {
     var loading by state::loading
     var loadingMore by state::loadingMore
     var error by state::error
+    var authError by state::authError
+    var loadMoreError by state::loadMoreError
     var searchJob by remember { mutableStateOf<Job?>(null) }
 
     suspend fun loadPage(targetPage: Int, append: Boolean) {
@@ -124,23 +133,32 @@ fun BrowseScreen(state: BrowseState, onOpenBook: (Long) -> Unit) {
             if (meta.genres.isNotEmpty()) genres = meta.genres
             page = targetPage
             error = null
+            authError = false
+            loadMoreError = null
         } catch (e: Exception) {
-            if (!append) error = e.message ?: "Could not load books."
+            // Plain words only, and a failed Load more says so
+            // instead of failing in silence.
+            authError = isAuthError(e)
+            if (append) loadMoreError = plainErrorMessage(e)
+            else error = plainErrorMessage(e)
         }
     }
 
     suspend fun runSearch(text: String) {
         try {
             books = app.repository.search(text)
-            totalPages = 1; page = 1; total = books.size.toLong(); error = null
+            totalPages = 1; page = 1; total = books.size.toLong()
+            error = null; authError = false; loadMoreError = null
         } catch (e: Exception) {
-            error = e.message ?: "Search failed."
+            authError = isAuthError(e)
+            error = plainErrorMessage(e)
         }
     }
 
     fun reload() {
         scope.launch {
             loading = true
+            loadMoreError = null
             if (query.isBlank()) loadPage(1, append = false) else runSearch(query.trim())
             loading = false
         }
@@ -326,7 +344,10 @@ fun BrowseScreen(state: BrowseState, onOpenBook: (Long) -> Unit) {
         Box(Modifier.weight(1f)) {
             when {
                 loading -> LoadingState("Loading books")
-                error != null -> ErrorState(error!!) { reload() }
+                error != null -> ErrorState(
+                    error!!, onRetry = { reload() },
+                    onSignInAgain = if (authError) onSignInAgain else null,
+                )
                 books.isEmpty() -> EmptyState(
                     if (query.isBlank()) "No books match" else "No matches",
                     if (query.isBlank()) "Change the filters, or clear them."
@@ -347,6 +368,24 @@ fun BrowseScreen(state: BrowseState, onOpenBook: (Long) -> Unit) {
                     }
                     if (query.isBlank() && page < totalPages) {
                         item {
+                            Column {
+                                if (loadMoreError != null) {
+                                    Text(
+                                        loadMoreError!!,
+                                        style = MaterialTheme.typography
+                                            .bodyLarge,
+                                        color = MaterialTheme.colorScheme
+                                            .error,
+                                    )
+                                    if (authError) {
+                                        TextButton(
+                                            onClick = onSignInAgain,
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp),
+                                        ) { Text("Sign in again") }
+                                    }
+                                    Spacer(Modifier.height(8.dp))
+                                }
                             Button(
                                 onClick = {
                                     scope.launch {
@@ -359,6 +398,7 @@ fun BrowseScreen(state: BrowseState, onOpenBook: (Long) -> Unit) {
                                 modifier = Modifier.fillMaxWidth()
                                     .heightIn(min = House.MinTarget),
                             ) { Text(if (loadingMore) "Loading" else "Load more") }
+                            }
                         }
                     }
                 }

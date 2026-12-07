@@ -45,7 +45,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import id.zayi.reader.ZayiApp
-import id.zayi.reader.data.DEFAULT_SERVER_URL
+import id.zayi.reader.data.advancedServerField
 import id.zayi.reader.data.cleanServerInput
 import id.zayi.reader.data.api.ApiException
 import id.zayi.reader.data.sync.SyncScheduler
@@ -74,7 +74,11 @@ fun LoginScreen(onLoggedIn: () -> Unit) {
     val app = context.applicationContext as ZayiApp
     var useToken by remember { mutableStateOf(false) }
     var showAdvanced by remember { mutableStateOf(false) }
-    var server by remember { mutableStateOf(app.secrets.serverUrl) }
+    // Empty when the usual address is in use. Only a saved
+    // different address shows under Advanced.
+    var server by remember {
+        mutableStateOf(advancedServerField(app.secrets.savedServerUrl))
+    }
     var username by remember { mutableStateOf(app.secrets.username) }
     var password by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
@@ -127,19 +131,25 @@ fun LoginScreen(onLoggedIn: () -> Unit) {
                     } catch (e: ApiException) {
                         app.secrets.clearLogin()
                         app.secrets.serverUrl = clean
-                        server = clean
-                        error = e.message ?: "Sign in failed. Try again."
+                        server = advancedServerField(clean)
+                        // Plain words only. A wrong ID or password
+                        // keeps its own clear message.
+                        error = if (e.message == "Wrong ID or password.") {
+                            e.message
+                        } else {
+                            "Could not sign in. Try again later."
+                        }
                     } catch (e: IOException) {
                         app.secrets.clearLogin()
                         app.secrets.serverUrl = clean
-                        server = clean
-                        error = "Could not reach the server. Check your " +
-                            "connection, then try again."
+                        server = advancedServerField(clean)
+                        error = "Could not sign in. Check your " +
+                            "connection and try again."
                     } catch (e: Exception) {
                         app.secrets.clearLogin()
                         app.secrets.serverUrl = clean
-                        server = clean
-                        error = "Sign in failed. Try again."
+                        server = advancedServerField(clean)
+                        error = "Could not sign in. Try again."
                     } finally {
                         busy = false
                     }
@@ -166,13 +176,23 @@ fun LoginScreen(onLoggedIn: () -> Unit) {
                         app.api.checkLogin()
                         token = ""
                         finishLogin()
+                    } catch (e: ApiException) {
+                        app.secrets.clearLogin()
+                        app.secrets.serverUrl = clean
+                        server = advancedServerField(clean)
+                        error = if (e.isAuth) {
+                            "That login token did not work. " +
+                                "Check it and try again."
+                        } else {
+                            "Could not connect. Check the address " +
+                                "and token, then try again."
+                        }
                     } catch (e: Exception) {
                         app.secrets.clearLogin()
                         app.secrets.serverUrl = clean
-                        server = clean
-                        error = "Could not connect. " +
-                            (e.message
-                                ?: "Check the address and token, then try again.")
+                        server = advancedServerField(clean)
+                        error = "Could not connect. Check your " +
+                            "connection and try again."
                     } finally {
                         busy = false
                     }
@@ -324,7 +344,6 @@ fun LoginScreen(onLoggedIn: () -> Unit) {
                 value = server,
                 onValueChange = { server = it; error = null },
                 label = { Text("Server address") },
-                placeholder = { Text(DEFAULT_SERVER_URL) },
                 supportingText = {
                     Text("Leave empty to use the usual address.")
                 },

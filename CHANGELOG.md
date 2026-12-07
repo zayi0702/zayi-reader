@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.12.0 — 2026-12-07
+
+Plain words. Safe taps.
+
+- Errors are plain now. No codes, no host names, no server text.
+  If your sign-in has ended, the app says so and offers
+  Sign in again.
+- The Advanced server address is empty while the usual address
+  is in use. Only a different address you saved shows there.
+- Sign out asks first. Your downloads, progress, and saved
+  server address stay.
+- Recap names come from chapters before the one you are reading.
+  No spoilers from the current chapter.
+- A failed Load more, a refused notification permission, and a
+  dictionary or translate tap with no word or no browser all
+  say what happened, in plain words.
+- Deletes ask first: downloads, quotes, and bookmarks. The
+  bookmark button now toggles. A second tap removes the
+  bookmark instead of making a copy.
+- Reader loading and error screens have a Back button.
+- Update notes show as plain words. A failed update download
+  says so plainly.
+- Settings answers beside the button you tapped. Check,
+  download, account, and font jobs each show their own state.
+
 ## 1.11.1 — 2026-12-07
 
 Sign-in asks for ID and password only.

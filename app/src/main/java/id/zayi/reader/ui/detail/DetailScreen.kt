@@ -19,7 +19,9 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,7 +36,10 @@ import androidx.compose.ui.unit.dp
 import id.zayi.reader.ZayiApp
 import id.zayi.reader.data.BookCard
 import id.zayi.reader.data.chaptersPerDay
+import id.zayi.reader.data.api.AUTH_ENDED_MESSAGE
 import id.zayi.reader.data.api.BookDetailDto
+import id.zayi.reader.data.api.isAuthError
+import id.zayi.reader.data.api.plainErrorMessage
 import id.zayi.reader.ui.LocalEink
 import id.zayi.reader.ui.common.BookCover
 import id.zayi.reader.ui.common.ErrorState
@@ -61,6 +66,7 @@ fun DetailScreen(
     onRead: (Long) -> Unit,
     onOpenBook: (Long) -> Unit,
     onSearchAuthor: (String) -> Unit = {},
+    onSignInAgain: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as ZayiApp
@@ -76,21 +82,34 @@ fun DetailScreen(
     var error by remember(bookId) { mutableStateOf<String?>(null) }
     var notice by remember(bookId) { mutableStateOf<String?>(null) }
     var busy by remember(bookId) { mutableStateOf(false) }
+    var authError by remember(bookId) { mutableStateOf(false) }
+    var confirmDeleteDownload by remember(bookId) { mutableStateOf(false) }
 
     suspend fun load() {
         // Clear the old banner first. A stale status must not sit over
         // fresh data, and each action replaces it (defect 5).
         notice = null
         error = null
+        authError = false
         cached = runCatching { app.repository.cachedCard(bookId) }.getOrNull()
         downloaded = app.repository.downloadedFile(bookId) != null
         try {
             detail = app.repository.detail(bookId)
             error = null
             notice = null
+            authError = false
         } catch (e: Exception) {
-            if (cached == null) error = e.message ?: "Could not load this book."
-            else notice = "Offline. Showing saved details."
+            // Plain words only. A missing book is named here;
+            // other trouble is a plain load failure.
+            authError = isAuthError(e)
+            if (cached == null) {
+                error = plainErrorMessage(e, bookContext = true)
+            } else if (authError) {
+                notice = AUTH_ENDED_MESSAGE
+            } else {
+                notice = "Showing saved details. " +
+                    "Check your connection and try again."
+            }
         }
         // Canonical progress: the local merged position, the same source
         // the reader footer shows (defect 4).
@@ -113,7 +132,10 @@ fun DetailScreen(
             Text("Book details", style = MaterialTheme.typography.titleLarge)
         }
         when {
-            title == null && error != null -> ErrorState(error!!) { scope.launch { load() } }
+            title == null && error != null -> ErrorState(
+                error!!, onRetry = { scope.launch { load() } },
+                onSignInAgain = if (authError) onSignInAgain else null,
+            )
             title == null -> LoadingState("Loading book")
             else -> {
                 val card = cached ?: BookCard(
@@ -188,9 +210,25 @@ fun DetailScreen(
                 }
 
                 if (notice != null) {
-                    Text(notice!!, Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyMedium)
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(notice!!, Modifier.weight(1f),
+                            color = if (authError) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            style = MaterialTheme.typography.bodyMedium)
+                        if (authError) {
+                            TextButton(
+                                onClick = onSignInAgain,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) { Text("Sign in again") }
+                        }
+                    }
                 }
                 // Reserve the rating space before it loads, so the
                 // buttons below do not shift down when it arrives.
@@ -220,12 +258,7 @@ fun DetailScreen(
                         SecondaryAction("Downloaded for offline reading", enabled = false) {}
                         Spacer(Modifier.height(12.dp))
                         SecondaryAction("Delete download", enabled = !busy) {
-                            scope.launch {
-                                busy = true; notice = null
-                                app.repository.deleteDownload(bookId)
-                                downloaded = false; busy = false
-                                notice = "Download deleted. Progress stays on the server."
-                            }
+                            confirmDeleteDownload = true
                         }
                     } else {
                         SecondaryAction("Download for offline", enabled = !busy) {
@@ -239,7 +272,14 @@ fun DetailScreen(
                                     downloaded = true
                                     notice = "Downloaded. You can read this book offline."
                                 } catch (e: Exception) {
-                                    notice = e.message ?: "Download failed. Try again."
+                                    authError = isAuthError(e)
+                                    notice = if (
+                                        e.message?.startsWith("Wi-Fi only") == true
+                                    ) {
+                                        e.message
+                                    } else {
+                                        plainErrorMessage(e, bookContext = true)
+                                    }
                                 } finally {
                                     downloadProgress = null; busy = false
                                 }
@@ -261,7 +301,8 @@ fun DetailScreen(
                                 notice = if (!finished) "Marked finished."
                                     else "Finished mark removed."
                             } catch (e: Exception) {
-                                notice = e.message ?: "Could not save. Try again."
+                                authError = isAuthError(e)
+                                notice = plainErrorMessage(e)
                             } finally { busy = false }
                         }
                     }
@@ -281,7 +322,8 @@ fun DetailScreen(
                                     "Following. One daily note will name new chapters."
                                 else "No longer following this book."
                             } catch (e: Exception) {
-                                notice = e.message ?: "Could not save. Try again."
+                                authError = isAuthError(e)
+                                notice = plainErrorMessage(e)
                             } finally { busy = false }
                         }
                     }
@@ -433,5 +475,34 @@ fun DetailScreen(
                 Spacer(Modifier.height(32.dp))
             }
         }
+    }
+
+    if (confirmDeleteDownload) {
+        AlertDialog(
+            onDismissRequest = { confirmDeleteDownload = false },
+            title = { Text("Delete this download?") },
+            text = {
+                Text("The book file leaves this device. " +
+                    "Your progress stays on the server. " +
+                    "You can download it again.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDeleteDownload = false
+                    scope.launch {
+                        busy = true; notice = null
+                        app.repository.deleteDownload(bookId)
+                        downloaded = false; busy = false
+                        notice = "Download deleted. " +
+                            "Progress stays on the server."
+                    }
+                }) { Text("Delete download") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDeleteDownload = false }) {
+                    Text("Keep it")
+                }
+            },
+        )
     }
 }

@@ -20,9 +20,42 @@ class ApiException(val code: Int, message: String) : IOException(message) {
     val isAuth: Boolean get() = code == 401 || code == 403
 }
 
+/** Plain words for a refused sign-in. Shown as is, with a button. */
+const val AUTH_ENDED_MESSAGE = "Your sign-in has ended. Sign in again."
+
+/** Plain words for a load that failed. No codes, no host names. */
+const val LOAD_FAILED_MESSAGE =
+    "Could not load. Check your connection and try again."
+
+/** Plain words for a missing book. Book screens only. */
+const val BOOK_NOT_FOUND_MESSAGE = "That book could not be found."
+
+/**
+ * Plain words for an HTTP failure. The response body, the code, and
+ * the host never reach the screen. A missing book is named only in
+ * book context; elsewhere it reads as a plain load failure.
+ */
+fun plainApiError(code: Int, bookContext: Boolean = false): String = when {
+    code == 401 || code == 403 -> AUTH_ENDED_MESSAGE
+    code == 404 && bookContext -> BOOK_NOT_FOUND_MESSAGE
+    else -> LOAD_FAILED_MESSAGE
+}
+
+/** True when the failure means the sign-in has ended. */
+fun isAuthError(e: Throwable): Boolean = e is ApiException && e.isAuth
+
+/**
+ * Plain words for any load failure a screen can hit: sign-in ended,
+ * missing book (book context only), or a plain load failure for
+ * network and server trouble alike.
+ */
+fun plainErrorMessage(e: Throwable, bookContext: Boolean = false): String =
+    if (e is ApiException) plainApiError(e.code, bookContext)
+    else LOAD_FAILED_MESSAGE
+
 /** 409 progress_conflict. [canonical] is the server row to adopt. */
 class ProgressConflictException(val canonical: ProgressDto) :
-    IOException("A newer reading position already exists on the server.")
+    IOException(LOAD_FAILED_MESSAGE)
 
 /**
  * One client for the books server. Bearer token on every call.
@@ -64,18 +97,20 @@ class ApiClient(private val secrets: SecretStore) {
         secrets.token.takeIf { it.isNotBlank() }?.let { "Authorization" to "Bearer $it" }
 
     private fun request(path: String): Request.Builder {
-        val base = baseUrl() ?: throw ApiException(0, "Server address is not set.")
-        val url = base.resolve(path) ?: throw ApiException(0, "Bad server address.")
+        val base = baseUrl() ?: throw ApiException(0, LOAD_FAILED_MESSAGE)
+        val url = base.resolve(path) ?: throw ApiException(0, LOAD_FAILED_MESSAGE)
         val builder = Request.Builder().url(url).header("Accept", "application/json")
         secrets.token.takeIf { it.isNotBlank() }
             ?.let { builder.header("Authorization", "Bearer $it") }
         return builder
     }
 
-    private suspend inline fun <reified T> get(path: String): T = withContext(Dispatchers.IO) {
+    private suspend inline fun <reified T> get(
+        path: String, bookContext: Boolean = false,
+    ): T = withContext(Dispatchers.IO) {
         http.newCall(request(path).get().build()).execute().use { resp ->
             val body = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) throw ApiException(resp.code, errorText(resp.code, body))
+            if (!resp.isSuccessful) throw ApiException(resp.code, plainApiError(resp.code, bookContext))
             json.decodeFromString<T>(body)
         }
     }
@@ -88,7 +123,7 @@ class ApiClient(private val secrets: SecretStore) {
         http.newCall(request(path).post(body).build()).execute().use { resp ->
             val text = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) {
-                throw ApiException(resp.code, errorText(resp.code, text))
+                throw ApiException(resp.code, plainApiError(resp.code))
             }
             json.decodeFromString<R>(text)
         }
@@ -100,17 +135,10 @@ class ApiClient(private val secrets: SecretStore) {
                 .toRequestBody("application/json; charset=utf-8".toMediaType())
             http.newCall(request(path).put(body).build()).execute().use { resp ->
                 if (!resp.isSuccessful) {
-                    throw ApiException(resp.code, errorText(resp.code, resp.body?.string().orEmpty()))
+                    throw ApiException(resp.code, plainApiError(resp.code))
                 }
             }
         }
-    }
-
-    private fun errorText(code: Int, body: String): String = when (code) {
-        401, 403 -> "The server refused the token. Check the token in Settings."
-        404 -> "The server did not find this book."
-        in 500..599 -> "The server had an error. Try again later."
-        else -> "Request failed ($code). ${body.take(120)}"
     }
 
     /**
@@ -125,9 +153,11 @@ class ApiClient(private val secrets: SecretStore) {
     suspend fun login(
         username: String, password: String, deviceName: String,
     ): LoginReplyDto = withContext(Dispatchers.IO) {
-        val base = baseUrl() ?: throw ApiException(0, "Server address is not set.")
+        val base = baseUrl() ?: throw ApiException(0,
+            "Could not sign in. Check your connection and try again.")
         val url = base.resolve("/api/auth/login")
-            ?: throw ApiException(0, "Bad server address.")
+            ?: throw ApiException(0,
+                "Could not sign in. Check your connection and try again.")
         val payload = LoginRequestDto(username, password, deviceName)
         val body = json.encodeToString(payload)
             .toRequestBody("application/json; charset=utf-8".toMediaType())
@@ -144,19 +174,14 @@ class ApiClient(private val secrets: SecretStore) {
                     }.getOrNull()
                     if (reply == null || reply.token.isBlank()) {
                         throw ApiException(resp.code,
-                            "The server sent no token. Try again later.")
+                            "Could not sign in. Try again later.")
                     }
                     reply
                 }
                 resp.code == 401 ->
                     throw ApiException(401, "Wrong ID or password.")
-                resp.code == 404 -> throw ApiException(404,
-                    "This server does not support ID login yet. " +
-                        "Use a token instead, or try again later.")
-                resp.code in 500..599 -> throw ApiException(resp.code,
-                    "The server had an error. Try again later.")
                 else -> throw ApiException(resp.code,
-                    "Sign in failed (${resp.code}). Try again later.")
+                    "Could not sign in. Try again later.")
             }
         }
     }
@@ -170,7 +195,7 @@ class ApiClient(private val secrets: SecretStore) {
         genres: List<String>, status: String?, minChapters: Long?, maxChapters: Long?,
         sort: String, page: Int,
     ): BrowseDto {
-        val base = baseUrl() ?: throw ApiException(0, "Server address is not set.")
+        val base = baseUrl() ?: throw ApiException(0, LOAD_FAILED_MESSAGE)
         val url = base.newBuilder().encodedPath("/api/books").apply {
             if (genres.isNotEmpty()) addQueryParameter("genres", genres.joinToString(","))
             status?.let { addQueryParameter("status", it) }
@@ -190,13 +215,14 @@ class ApiClient(private val secrets: SecretStore) {
     }
 
     suspend fun search(query: String): SearchDto {
-        val base = baseUrl() ?: throw ApiException(0, "Server address is not set.")
+        val base = baseUrl() ?: throw ApiException(0, LOAD_FAILED_MESSAGE)
         val url = base.newBuilder().encodedPath("/api/search")
             .addQueryParameter("q", query).build()
         return get(url.encodedPath + "?" + (url.encodedQuery ?: ""))
     }
 
-    suspend fun bookDetail(id: Long): BookDetailDto = get("/api/books/$id")
+    suspend fun bookDetail(id: Long): BookDetailDto =
+        get("/api/books/$id", bookContext = true)
 
     /**
      * Book glossary up to the chapter being read (0-based), so nothing
@@ -204,7 +230,8 @@ class ApiClient(private val secrets: SecretStore) {
      * Empty entries is a normal answer, never an error to show.
      */
     suspend fun glossary(bookId: Long, upToChapter: Long): GlossaryDto =
-        get("/api/books/$bookId/glossary?up_to_chapter=$upToChapter")
+        get("/api/books/$bookId/glossary?up_to_chapter=$upToChapter",
+            bookContext = true)
 
     /**
      * Save one quote to Bookmarks. The device token proves the
@@ -240,9 +267,9 @@ class ApiClient(private val secrets: SecretStore) {
                             json.decodeFromString<ProgressReplyDto>(text).progress
                         }.getOrNull()
                         if (canonical != null) throw ProgressConflictException(canonical)
-                        throw ApiException(409, "Progress conflict with no server row.")
+                        throw ApiException(409, LOAD_FAILED_MESSAGE)
                     }
-                    else -> throw ApiException(resp.code, errorText(resp.code, text))
+                    else -> throw ApiException(resp.code, plainApiError(resp.code))
                 }
             }
         }
@@ -267,9 +294,10 @@ class ApiClient(private val secrets: SecretStore) {
         target.parentFile?.mkdirs()
         http.newCall(request("/api/books/$bookId/download").get().build()).execute().use { resp ->
             if (!resp.isSuccessful) {
-                throw ApiException(resp.code, errorText(resp.code, resp.body?.string().orEmpty()))
+                throw ApiException(resp.code,
+                    plainApiError(resp.code, bookContext = true))
             }
-            val body = resp.body ?: throw ApiException(0, "The server sent no file.")
+            val body = resp.body ?: throw ApiException(0, LOAD_FAILED_MESSAGE)
             val total = body.contentLength()
             var done = 0L
             body.byteStream().use { input ->
@@ -285,7 +313,7 @@ class ApiClient(private val secrets: SecretStore) {
                 }
             }
             if (target.exists()) target.delete()
-            check(part.renameTo(target)) { "Could not save the downloaded book." }
+            check(part.renameTo(target)) { LOAD_FAILED_MESSAGE }
             done
         }
     }

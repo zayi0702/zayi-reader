@@ -37,6 +37,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.FormatQuote
 import androidx.compose.material.icons.filled.Headphones
@@ -46,6 +47,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.Button
@@ -102,13 +104,17 @@ import id.zayi.reader.data.ReaderSettings
 import id.zayi.reader.data.TapAction
 import id.zayi.reader.data.db.AnnotationEntity
 import id.zayi.reader.data.arcGroups
+import id.zayi.reader.data.bookmarksAtPlace
 import id.zayi.reader.data.extractNames
 import id.zayi.reader.data.warmActive
 import id.zayi.reader.data.formatRemaining
 import id.zayi.reader.data.findGlossaryInText
 import id.zayi.reader.data.glossaryKindLabel
 import id.zayi.reader.data.matchGlossary
+import id.zayi.reader.data.api.AUTH_ENDED_MESSAGE
 import id.zayi.reader.data.api.ApiException
+import id.zayi.reader.data.api.isAuthError
+import id.zayi.reader.data.api.plainErrorMessage
 import id.zayi.reader.data.api.GlossaryEntryDto
 import id.zayi.reader.data.api.QuoteToBookmarksRequestDto
 import id.zayi.reader.data.api.quoteLocator
@@ -149,6 +155,7 @@ fun ReaderScreen(
     bookId: Long,
     autoReaderTheme: ReaderTheme? = null,
     onBack: () -> Unit,
+    onSignInAgain: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as ZayiApp
@@ -166,6 +173,7 @@ fun ReaderScreen(
     var book by remember(bookId) { mutableStateOf<OpenedBook?>(null) }
     var fragment by remember(bookId) { mutableStateOf<Fragment?>(null) }
     var error by remember(bookId) { mutableStateOf<String?>(null) }
+    var authError by remember(bookId) { mutableStateOf(false) }
     var status by remember { mutableStateOf("Preparing book") }
     var downloadProgress by remember { mutableFloatStateOf(0f) }
     var chrome by remember { mutableStateOf(true) }
@@ -422,6 +430,7 @@ fun ReaderScreen(
 
     suspend fun openBook() {
         error = null
+        authError = false
         try {
             status = "Preparing book"
             var file = app.repository.downloadedFile(bookId)
@@ -491,11 +500,27 @@ fun ReaderScreen(
                 }
             }
         } catch (e: Exception) {
-            error = e.message ?: "Could not open this book."
+            // Plain words only. A damaged file and the Wi-Fi-only
+            // rule keep their own clear messages.
+            authError = isAuthError(e)
+            error = when {
+                e.message?.startsWith("Wi-Fi only") == true -> e.message
+                e.message?.startsWith("Could not read this EPUB") == true ->
+                    "Could not open this book. The file may be damaged."
+                e is ApiException ->
+                    plainErrorMessage(e, bookContext = true)
+                e is java.io.IOException ->
+                    plainErrorMessage(e, bookContext = true)
+                else -> "Could not open this book. Try again."
+            }
         }
     }
 
-    LaunchedEffect(bookId) { openBook() }
+    LaunchedEffect(bookId) {
+        annotations = runCatching { app.repository.annotations(bookId) }
+            .getOrDefault(emptyList())
+        openBook()
+    }
 
     // Auto day/night flip while reading: push the new theme to Readium.
     LaunchedEffect(readerSettings.theme, fragment) {
@@ -716,10 +741,14 @@ fun ReaderScreen(
                                         ReadiumGateway.chapterParagraphs(
                                             opened, current - 1)
                                     } else emptyList()
-                                    // Names from chapters already read,
-                                    // last 30 at most. Never ahead.
+                                    // Names from chapters before the
+                                    // current one only, last 30 at
+                                    // most. The current chapter is
+                                    // not finished, so its names
+                                    // could spoil it.
                                     val from = (current - 30).coerceAtLeast(0)
-                                    val chapters = (from..current).map { index ->
+                                    val chapters = (from until current)
+                                        .map { index ->
                                         ReadiumGateway.chapterParagraphs(
                                             opened, index)
                                     }
@@ -810,7 +839,10 @@ fun ReaderScreen(
                 .onSizeChanged { containerSize = it },
         ) {
             when {
-                error != null -> ErrorState(error!!) { scope.launch { openBook() } }
+                error != null -> ErrorState(
+                    error!!, onRetry = { scope.launch { openBook() } },
+                    onSignInAgain = if (authError) onSignInAgain else null,
+                )
                 book == null -> Column(
                     Modifier.fillMaxSize().padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -849,6 +881,24 @@ fun ReaderScreen(
                     modifier = Modifier.fillMaxSize()
                         .padding(top = 56.dp + stripBand, bottom = bottomBand),
                 )
+            }
+
+            // Loading and error states keep an on-screen way back.
+            // The system back gesture is not the only door.
+            if (error != null || book == null) {
+                Row(
+                    Modifier.align(Alignment.TopStart)
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                        .height(56.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back", tint = colors.text)
+                    }
+                    Text("Back", color = colors.text,
+                        style = MaterialTheme.typography.titleMedium)
+                }
             }
 
             // Keep-one-line context strip in its reserved band under
@@ -958,25 +1008,52 @@ fun ReaderScreen(
                             contentDescription = "Listen to this book",
                             tint = colors.text)
                     }
+                    // Toggle: filled when this place is bookmarked.
+                    // A second tap removes it. No copies.
+                    val bookmarkedHere = bookmarksAtPlace(
+                        annotations, position?.chapterIndex ?: 0,
+                        position?.locatorJson,
+                    ).isNotEmpty()
                     IconButton(onClick = {
                         val pos = position
                         scope.launch {
-                            app.repository.addAnnotation(
-                                AnnotationEntity(
-                                    bookId = bookId,
-                                    chapterIndex = pos?.chapterIndex ?: 0,
-                                    chapterTitle = pos?.chapterTitle,
-                                    text = "Bookmark",
-                                    note = null, colour = "copper",
-                                    locatorJson = pos?.locatorJson,
-                                    createdAtMs = System.currentTimeMillis(),
-                                ))
-                            hudText = "Bookmark saved"
+                            val here = bookmarksAtPlace(
+                                app.repository.annotations(bookId),
+                                pos?.chapterIndex ?: 0, pos?.locatorJson,
+                            )
+                            if (here.isNotEmpty()) {
+                                here.forEach {
+                                    app.repository.deleteAnnotation(it.id)
+                                }
+                                hudText = "Bookmark removed"
+                            } else {
+                                app.repository.addAnnotation(
+                                    AnnotationEntity(
+                                        bookId = bookId,
+                                        chapterIndex = pos?.chapterIndex ?: 0,
+                                        chapterTitle = pos?.chapterTitle,
+                                        text = "Bookmark",
+                                        note = null, colour = "copper",
+                                        locatorJson = pos?.locatorJson,
+                                        createdAtMs =
+                                            System.currentTimeMillis(),
+                                    ))
+                                hudText = "Bookmark saved"
+                            }
+                            annotations = app.repository.annotations(bookId)
                         }
                     }) {
-                        Icon(Icons.Filled.BookmarkBorder,
-                            contentDescription = "Bookmark this place",
-                            tint = colors.text)
+                        Icon(
+                            if (bookmarkedHere) Icons.Filled.Bookmark
+                            else Icons.Filled.BookmarkBorder,
+                            contentDescription = if (bookmarkedHere) {
+                                "Remove bookmark from this place"
+                            } else {
+                                "Bookmark this place"
+                            },
+                            tint = if (bookmarkedHere) colors.accent
+                            else colors.text,
+                        )
                     }
                     IconButton(onClick = {
                         showNotesSheet = true
@@ -1429,15 +1506,17 @@ fun ReaderScreen(
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
                     } catch (e: ApiException) {
-                        if (e.code == 401 || e.code == 403) {
-                            "Sign in again to save quotes."
+                        if (e.isAuth) {
+                            AUTH_ENDED_MESSAGE
                         } else {
                             "Could not save. Check your connection " +
-                                "and try again."
+                                "and try again. Save the quote here " +
+                                "first, then send it later."
                         }
                     } catch (e: Exception) {
                         "Could not save. Check your connection " +
-                            "and try again."
+                            "and try again. Save the quote here " +
+                            "first, then send it later."
                     }
                 },
                 onDelete = { id ->
@@ -1495,6 +1574,10 @@ private fun NotesSheet(
     var sendingKey by remember { mutableStateOf<String?>(null) }
     var sendMessage by remember { mutableStateOf<String?>(null) }
     var sendMessageKey by remember { mutableStateOf<String?>(null) }
+    var pendingDelete by remember {
+        mutableStateOf<AnnotationEntity?>(null)
+    }
+    var lookupMessage by remember { mutableStateOf<String?>(null) }
 
     fun sendToBookmarks(
         key: String, quote: String, noteText: String?,
@@ -1522,12 +1605,17 @@ private fun NotesSheet(
         context.startActivity(
             android.content.Intent.createChooser(send, "Share quote"))
     }
-    fun openUrl(url: String) {
-        runCatching {
-            context.startActivity(android.content.Intent(
-                android.content.Intent.ACTION_VIEW,
-                android.net.Uri.parse(url)))
-        }
+    /** False when no browser can open the page. Never silent. */
+    fun openUrl(url: String): Boolean = runCatching {
+        context.startActivity(android.content.Intent(
+            android.content.Intent.ACTION_VIEW,
+            android.net.Uri.parse(url)))
+        true
+    }.getOrDefault(false)
+
+    fun lookUp(url: String) {
+        lookupMessage = if (openUrl(url)) null else
+            "No browser was found on this device to open that page."
     }
 
     Column(
@@ -1644,7 +1732,7 @@ private fun NotesSheet(
                             }
                         }
                     }
-                    TextButton(onClick = { onDelete(item.id) },
+                    TextButton(onClick = { pendingDelete = item },
                         modifier = Modifier.heightIn(min = 48.dp)) {
                         Text("Delete", color = accentColor)
                     }
@@ -1665,7 +1753,8 @@ private fun NotesSheet(
             color = textColor)
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
-                value = word, onValueChange = { word = it },
+                value = word,
+                onValueChange = { word = it; lookupMessage = null },
                 label = { Text("Word or name") }, singleLine = true,
                 modifier = Modifier.weight(1f).heightIn(min = 56.dp),
             )
@@ -1673,8 +1762,11 @@ private fun NotesSheet(
             TextButton(
                 onClick = {
                     val w = word.trim()
-                    if (w.isNotEmpty()) {
-                        openUrl("https://en.wiktionary.org/wiki/" +
+                    if (w.isEmpty()) {
+                        lookupMessage = "Type a word first, " +
+                            "then tap Dictionary."
+                    } else {
+                        lookUp("https://en.wiktionary.org/wiki/" +
                             android.net.Uri.encode(w.lowercase()))
                     }
                 },
@@ -1683,13 +1775,22 @@ private fun NotesSheet(
             TextButton(
                 onClick = {
                     val w = word.trim()
-                    if (w.isNotEmpty()) {
-                        openUrl("https://translate.google.com/?sl=auto&tl=id&text=" +
+                    if (w.isEmpty()) {
+                        lookupMessage = "Type a word first, " +
+                            "then tap Translate."
+                    } else {
+                        lookUp("https://translate.google.com/?sl=auto&tl=id&text=" +
                             android.net.Uri.encode(w))
                     }
                 },
                 modifier = Modifier.heightIn(min = 48.dp),
             ) { Text("Translate", color = accentColor) }
+        }
+        if (lookupMessage != null) {
+            Spacer(Modifier.height(4.dp))
+            Text(lookupMessage!!,
+                style = MaterialTheme.typography.bodyLarge,
+                color = accentColor)
         }
         val glossaryMatch = remember(word, glossary) {
             if (word.isBlank()) null else matchGlossary(glossary, word)
@@ -1846,6 +1947,29 @@ private fun NotesSheet(
         }
         Spacer(Modifier.height(24.dp))
     }
+
+    pendingDelete?.let { item ->
+        val isBookmark = item.text == "Bookmark"
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = {
+                Text(if (isBookmark) "Delete this bookmark?"
+                else "Delete this quote?")
+            },
+            text = { Text("This cannot be undone.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingDelete = null
+                    onDelete(item.id)
+                }) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) {
+                    Text("Keep it")
+                }
+            },
+        )
+    }
 }
 
 /** Invisible edge strip that reports vertical drags in pixels. */
@@ -1905,7 +2029,11 @@ private fun TextSettingsSheet(
                     }
                 } catch (e: Exception) {
                     withContext(Dispatchers.Main) {
-                        fontNotice = e.message ?: "Could not import that font."
+                        fontNotice = if (e is IllegalArgumentException) {
+                            e.message
+                        } else {
+                            "Could not import that font. Try again."
+                        }
                     }
                 }
             }

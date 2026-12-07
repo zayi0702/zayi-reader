@@ -46,8 +46,10 @@ novels. Main job: resume reading fast, then find the next book.
   No per-book alerts. No FCM, so it works on e-ink and de-Googled devices.
 - In-app updates from GitHub Releases: check at most once a day on launch,
   plus a manual check in Settings. The changelog shows before download.
-  File size is verified, and SHA-256 is verified when the release notes
-  state one as `SHA-256: <64 hex chars>`.
+  The download is checked against the release record when one is
+  present, else against a `SHA-256: <64 hex chars>` line in the
+  notes. The update dialog shows the notes as plain words, with
+  markdown marks and the hash line removed.
 - E-ink basic mode for the Bigme B6: pure black on white, no animation,
   56dp rows, paged reading. Dedicated e-ink polish is V2.
 - Continue cards resume in one tap (1.2.1). Details are the info
@@ -69,6 +71,15 @@ novels. Main job: resume reading fast, then find the next book.
   pitch, sleep timer. Offline, no account.
 - Recap and arcs (1.8.0): end of last chapter, spoiler-safe name
   list from chapters already read, story arc map. On-device only.
+
+- Plain words and safe taps (1.12.0): errors never show codes,
+  host names, or server text. An ended sign-in says so and offers
+  Sign in again. The Advanced address field is empty while the
+  usual address is in use. Sign out asks first and keeps the
+  saved address. Recap names come from chapters before the
+  current one. Deletes ask first. The bookmark button toggles.
+  Reader loading and error states have a Back button. Settings
+  answers beside the control that was tapped.
 
 ## Design choices, with reasons
 
@@ -194,7 +205,7 @@ app/src/main/java/id/zayi/reader/
   data/SecretStore.kt    Keystore-encrypted token
   data/ServerAddress.kt  usual address, custom address kept
   data/SettingsStore.kt  app and reader settings
-  reader/                Readium gateway and the V2 read-aloud stub
+  reader/                Readium gateway and read-aloud
 ```
 
 ## Public repo rules

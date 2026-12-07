@@ -15,6 +15,16 @@ fun resolveServerUrl(stored: String?): String {
 }
 
 /**
+ * What the Advanced address field shows: empty when the usual
+ * address is in use, so it is never on screen. Only a saved
+ * different address shows.
+ */
+fun advancedServerField(saved: String?): String {
+    val clean = saved?.trim()?.trimEnd('/') ?: ""
+    return if (clean.isBlank() || clean == DEFAULT_SERVER_URL) "" else clean
+}
+
+/**
  * Clean an address typed under Advanced. Empty means the usual
  * address. A missing scheme means https.
  */

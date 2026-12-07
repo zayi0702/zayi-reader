@@ -52,6 +52,43 @@ data class GithubRelease(
     val assets: List<GithubAsset> = emptyList(),
 )
 
+/** Plain words when an update download fails. */
+const val UPDATE_DOWNLOAD_FAILED_MESSAGE =
+    "The update did not download. Check your connection and try again."
+
+/** Plain words when an update file does not check out. */
+const val UPDATE_CHECK_FAILED_MESSAGE =
+    "This update could not be checked. It was not installed. " +
+        "Try again later."
+
+/**
+ * Release notes as plain words for the update dialog: markdown
+ * marks stripped, links kept as their words, and the hash line
+ * removed. The hash is checked in code, never shown.
+ */
+fun plainReleaseNotes(body: String?): String {
+    val lines = body.orEmpty().lines().mapNotNull { raw ->
+        var line = raw.trim()
+        // The hash line is for the checker, not the reader.
+        if (Regex("""(?i)sha-?256[:\s]*[0-9a-f]{64}""")
+                .containsMatchIn(line)
+        ) return@mapNotNull null
+        if (line.matches(Regex("""[-*_]{3,}"""))) return@mapNotNull null
+        line = line.replace(Regex("""^#{1,6}\s*"""), "")
+        line = line.replace(Regex("""^>\s?"""), "")
+        line = line.replace(Regex("""^[-*+]\s+"""), "• ")
+        line = line.replace(Regex("""^\d+[.)]\s+"""), "• ")
+        line = line.replace(Regex("""!\[([^]]*)]\([^)]*\)"""), "$1")
+        line = line.replace(Regex("""\[([^]]+)]\([^)]*\)"""), "$1")
+        line = line.replace("**", "").replace("__", "")
+        line = line.replace("*", "").replace("`", "")
+        line.trim()
+    }
+    return lines.joinToString("\n")
+        .replace(Regex("""\n{3,}"""), "\n\n")
+        .trim()
+}
+
 data class UpdateInfo(
     val version: String,
     val changelog: String,
@@ -77,7 +114,7 @@ class UpdateChecker(private val context: Context) {
     suspend fun check(repo: String): UpdateInfo? = withContext(Dispatchers.IO) {
         val clean = repo.trim().trim('/')
         require(clean.count { it == '/' } == 1) {
-            "Set the update repo in Settings as owner/repo first."
+            "Could not check for updates. Try again later."
         }
         val request = Request.Builder()
             .url("https://api.github.com/repos/$clean/releases/latest")
@@ -85,14 +122,17 @@ class UpdateChecker(private val context: Context) {
             .header("User-Agent", "ZayiReader/${BuildConfig.VERSION_NAME}")
             .build()
         http.newCall(request).execute().use { resp ->
-            check(resp.isSuccessful) { "GitHub answered ${resp.code}. Try again later." }
+            check(resp.isSuccessful) {
+                "Could not check for updates. Try again later."
+            }
             val release = json.decodeFromString<GithubRelease>(resp.body?.string().orEmpty())
             val latest = release.tag_name.trim().removePrefix("v")
             if (!isNewer(latest, BuildConfig.VERSION_NAME)) return@withContext null
             val apk = release.assets.firstOrNull { it.name.endsWith(".apk", true) }
-                ?: error("The latest release has no APK file.")
+                ?: error("Could not check for updates. Try again later.")
             val sha = preferredUpdateSha256(apk.digest, release.body)
-            UpdateInfo(latest, release.body?.trim().orEmpty(), apk.browser_download_url,
+            UpdateInfo(latest, plainReleaseNotes(release.body),
+                apk.browser_download_url,
                 apk.size, sha)
         }
     }
@@ -118,8 +158,8 @@ class UpdateChecker(private val context: Context) {
             val request = Request.Builder().url(info.apkUrl)
                 .header("User-Agent", "ZayiReader/${BuildConfig.VERSION_NAME}").build()
             http.newCall(request).execute().use { resp ->
-                check(resp.isSuccessful) { "Download failed (${resp.code})." }
-                val body = resp.body ?: error("GitHub sent no file.")
+                check(resp.isSuccessful) { UPDATE_DOWNLOAD_FAILED_MESSAGE }
+                val body = resp.body ?: error(UPDATE_DOWNLOAD_FAILED_MESSAGE)
                 val total = body.contentLength().takeIf { it > 0 } ?: info.apkSize
                 var done = 0L
                 body.byteStream().use { input ->
@@ -134,15 +174,17 @@ class UpdateChecker(private val context: Context) {
                     }
                 }
                 if (info.apkSize > 0) check(done == info.apkSize) {
-                    "The file size does not match the release. Update stopped."
+                    UPDATE_CHECK_FAILED_MESSAGE
                 }
                 if (info.sha256 != null) {
                     check(sha256Hex(part) == info.sha256) {
-                        "The SHA-256 check failed. Update stopped."
+                        UPDATE_CHECK_FAILED_MESSAGE
                     }
                 }
                 if (target.exists()) target.delete()
-                check(part.renameTo(target)) { "Could not save the update file." }
+                check(part.renameTo(target)) {
+                    UPDATE_DOWNLOAD_FAILED_MESSAGE
+                }
                 target
             }
         }

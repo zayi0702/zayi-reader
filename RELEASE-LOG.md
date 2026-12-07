@@ -166,6 +166,63 @@ Sign-in shows ID and password only (Zen screenshot, 12:41 WIB).
   2026-12-07 (one try from d330). The ID-and-password-only
   sign-in screen still needs a phone screenshot.
 
+## 1.12.0 — 2026-12-07
+
+Audit fix-now items 1-9. Plain words, safe taps.
+
+- Errors plain everywhere: ApiClient plainApiError /
+  plainErrorMessage. No body, code, or host on screen.
+  401/403 reads "Your sign-in has ended. Sign in again." with a
+  Sign in again button on Home, Browse, Detail, and Reader.
+  The token clears only on that tap. 404 names a missing book
+  only in book context; elsewhere it is the plain load message.
+  Network trouble reads "Could not load. Check your connection
+  and try again." on every screen.
+- Advanced server field empty while the usual address is in
+  use (advancedServerField). Only a saved different address
+  shows. The usual address is no longer a placeholder either.
+- Sign out asks first, with the audit wording. clearLogin keeps
+  the saved server address.
+- Recap names from chapters before the current one only
+  (from until current). No current-chapter spoiler.
+- Silent failures speak: Browse Load more failure shows above
+  the button; daily-note permission refusal shows beside the
+  switch with the audit wording, and DailyDigestWorker does not
+  advance lastDigestCheckMs when the note cannot post;
+  dictionary/translate with an empty word or no browser shows
+  a plain message under the look-up row.
+- Deletes ask first: Detail download (same words as Library),
+  quote, and bookmark. Bookmark button toggles on
+  bookmarksAtPlace, filled when saved here, no copies.
+- Reader loading and error states have an on-screen Back
+  button.
+- Update dialog: plainReleaseNotes strips markdown and the
+  hash line before display, in Settings and on launch.
+  Unchecked wording and download-failure wording are the audit
+  sentences. No GitHub, APK, or SHA words in user text;
+  UpdateChecker errors are plain.
+- Settings feedback beside the tapped control: account, theme,
+  auto theme, reading/font, alerts, and update notices each sit
+  by their control. Separate busy states for account check,
+  font import, update check, and update download. The update
+  button reads "Downloading update" while downloading.
+- README: read-aloud layout line and update-check rule brought
+  current; 1.12.0 bullet added. Quote offline failure text now
+  adds the workaround: save the quote here first, then send it
+  later.
+- Tests: 26 pass, 0 failures (4 new: plain error mapping,
+  advanced field, notes stripping, bookmark-at-place).
+- Build on the PC: EXIT=0, BUILD SUCCESSFUL in 49 s,
+  versionCode 17, versionName 1.12.0. APK 19,253,967 bytes,
+  SHA-256
+  fdfeafac5a7a9b0ff08d18ae72ffb4d2765d4f3aa55f4e7e8ff7cb7db8894f25.
+  Secret scan and GitHub digest are checked by ship.py at ship
+  time.
+- Device proof: pending. Realme connection refused at
+  192.168.110.34:41225 on 2026-12-07 (one try from d330).
+  The plain errors, sign-out ask, bookmark toggle, and reader
+  Back button still need a phone check.
+
 ## Backlog disposition (2026-12-07, after 1.9.0)
 
 Done: audit ranked 1-9 (Continue one-tap, text preview, chapter

@@ -39,8 +39,10 @@ import id.zayi.reader.ZayiApp
 import id.zayi.reader.data.AutoTheme
 import id.zayi.reader.data.FontChoice
 import id.zayi.reader.data.FontStore
+import id.zayi.reader.data.advancedServerField
 import id.zayi.reader.data.cleanServerInput
 import id.zayi.reader.data.sync.SyncScheduler
+import id.zayi.reader.data.sync.UPDATE_DOWNLOAD_FAILED_MESSAGE
 import id.zayi.reader.data.sync.UpdateInfo
 import id.zayi.reader.ui.AppTheme
 import id.zayi.reader.ui.ReaderTheme
@@ -64,25 +66,45 @@ fun SettingsScreen(onLoggedOut: () -> Unit) {
     val scope = rememberCoroutineScope()
     val settings by app.settings.state.collectAsState()
 
-    var server by remember { mutableStateOf(app.secrets.serverUrl) }
+    // Empty when the usual address is in use. Only a saved
+    // different address shows under Advanced.
+    var server by remember {
+        mutableStateOf(advancedServerField(app.secrets.savedServerUrl))
+    }
     var showAdvanced by remember { mutableStateOf(false) }
     var token by remember { mutableStateOf("") }
-    var notice by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
+    var confirmSignOut by remember { mutableStateOf(false) }
+    // Feedback shows beside the control that was tapped. A notice
+    // at the top is off screen when the reader is lower down.
+    var accountNotice by remember { mutableStateOf<String?>(null) }
+    var themeNotice by remember { mutableStateOf<String?>(null) }
+    var autoNotice by remember { mutableStateOf<String?>(null) }
+    var readingNotice by remember { mutableStateOf<String?>(null) }
+    var alertsNotice by remember { mutableStateOf<String?>(null) }
+    var updateNotice by remember { mutableStateOf<String?>(null) }
+    // One busy state per job, so buttons never borrow each
+    // other's label.
+    var accountBusy by remember { mutableStateOf(false) }
+    var fontBusy by remember { mutableStateOf(false) }
+    var updateCheckBusy by remember { mutableStateOf(false) }
+    var updateDownloadBusy by remember { mutableStateOf(false) }
     var update by remember { mutableStateOf<UpdateInfo?>(null) }
     var updateProgress by remember { mutableStateOf<Float?>(null) }
-    // Update results show under the button. The top notice is off screen
-    // when the reader is at the bottom of Settings.
-    var updateNotice by remember { mutableStateOf<String?>(null) }
 
     val notificationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
-    ) { /* Digest worker also checks permission before it posts. */ }
+    ) { granted ->
+        // Refused is not silent. The daily note cannot arrive.
+        alertsNotice = if (granted) null else
+            "Notifications are off for Zayi Reader. " +
+                "Turn them on in Android Settings to get the daily note."
+    }
 
     val fontPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri != null) {
+            fontBusy = true
             scope.launch(Dispatchers.IO) {
                 try {
                     val imported = FontStore.importFont(context, uri)
@@ -96,13 +118,20 @@ fun SettingsScreen(onLoggedOut: () -> Unit) {
                                     serif = false,
                                 ))
                         }
-                        notice = "Font saved: ${imported.displayName}. " +
-                            "Open a book to read with it."
+                        readingNotice =
+                            "Font saved: ${imported.displayName}. " +
+                                "Open a book to read with it."
                     }
                 } catch (e: Exception) {
                     withContext(Dispatchers.Main) {
-                        notice = e.message ?: "Could not import that font."
+                        readingNotice = if (e is IllegalArgumentException) {
+                            e.message
+                        } else {
+                            "Could not import that font. Try again."
+                        }
                     }
+                } finally {
+                    withContext(Dispatchers.Main) { fontBusy = false }
                 }
             }
         }
@@ -110,11 +139,6 @@ fun SettingsScreen(onLoggedOut: () -> Unit) {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Text("Settings", style = MaterialTheme.typography.headlineMedium)
-        if (notice != null) {
-            Spacer(Modifier.height(8.dp))
-            Text(notice!!, style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.primary)
-        }
 
         Section("Account")
         // ID login shows the ID. Token login has no ID and says so.
@@ -156,9 +180,12 @@ fun SettingsScreen(onLoggedOut: () -> Unit) {
                 modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
             )
             Spacer(Modifier.height(12.dp))
-            PrimaryAction(if (busy) "Checking" else "Save and test connection", enabled = !busy) {
+            PrimaryAction(
+                if (accountBusy) "Checking" else "Save and test connection",
+                enabled = !accountBusy,
+            ) {
                 scope.launch {
-                    busy = true; notice = null
+                    accountBusy = true; accountNotice = null
                     val oldServer = app.secrets.serverUrl
                     val oldToken = app.secrets.token
                     val oldUsername = app.secrets.username
@@ -171,23 +198,30 @@ fun SettingsScreen(onLoggedOut: () -> Unit) {
                         // A hand-entered token has no known ID behind it.
                         if (tokenChanged) app.secrets.username = ""
                         token = ""
-                        server = app.secrets.serverUrl
-                        notice = "Connected. Settings saved."
+                        server = advancedServerField(
+                            app.secrets.savedServerUrl)
+                        accountNotice = "Connected. Settings saved."
                     } catch (e: Exception) {
                         app.secrets.serverUrl = oldServer
                         app.secrets.token = oldToken
                         app.secrets.username = oldUsername
-                        server = oldServer
-                        notice = "Could not connect. Old settings kept. " + (e.message ?: "")
-                    } finally { busy = false }
+                        server = advancedServerField(oldServer)
+                        // Plain words only. No code, no host name.
+                        accountNotice =
+                            "Could not connect. Old settings kept. " +
+                                "Check the address and token, then try again."
+                    } finally { accountBusy = false }
                 }
+            }
+            if (accountNotice != null) {
+                Spacer(Modifier.height(12.dp))
+                Text(accountNotice!!, style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.primary)
             }
             Spacer(Modifier.height(12.dp))
         }
         SecondaryAction("Sign out on this device") {
-            app.secrets.clearLogin()
-            SyncScheduler.cancelDailyDigest(context)
-            onLoggedOut()
+            confirmSignOut = true
         }
 
         Section("Display")
@@ -209,9 +243,14 @@ fun SettingsScreen(onLoggedOut: () -> Unit) {
                     ),
                 )
             }
-            notice = if (chosen == AppTheme.EINK)
+            themeNotice = if (chosen == AppTheme.EINK)
                 "E-ink mode is on. Black on white, no animation, larger rows."
             else "Theme saved."
+        }
+        if (themeNotice != null) {
+            Text(themeNotice!!, style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.height(8.dp))
         }
         Text(
             "E-ink mode is for e-ink readers: black on white, no " +
@@ -224,12 +263,17 @@ fun SettingsScreen(onLoggedOut: () -> Unit) {
             AutoTheme.SCHEDULE to "Schedule",
         ), settings.autoTheme) { chosen ->
             app.settings.update { it.copy(autoTheme = chosen) }
-            notice = when (chosen) {
+            autoNotice = when (chosen) {
                 AutoTheme.OFF -> "Auto theme is off."
                 AutoTheme.SYSTEM ->
                     "Theme now follows the system day and night setting."
                 AutoTheme.SCHEDULE -> "Theme now follows the schedule below."
             }
+        }
+        if (autoNotice != null) {
+            Text(autoNotice!!, style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.height(8.dp))
         }
         if (settings.autoTheme == AutoTheme.SCHEDULE) {
             HourRow("Day theme starts", settings.dayStartHour) { hour ->
@@ -270,7 +314,7 @@ fun SettingsScreen(onLoggedOut: () -> Unit) {
             if (chosen == FontChoice.CUSTOM &&
                 settings.reader.customFontFile.isBlank()
             ) {
-                notice = "Import a font file first."
+                readingNotice = "Import a font file first."
             } else {
                 app.settings.update {
                     it.copy(reader = it.reader.copy(
@@ -292,6 +336,7 @@ fun SettingsScreen(onLoggedOut: () -> Unit) {
                 modifier = Modifier.weight(1f),
             )
             TextButton(
+                enabled = !fontBusy,
                 onClick = {
                     fontPicker.launch(
                         arrayOf(
@@ -301,7 +346,12 @@ fun SettingsScreen(onLoggedOut: () -> Unit) {
                         ))
                 },
                 modifier = Modifier.heightIn(min = 48.dp),
-            ) { Text("Import font") }
+            ) { Text(if (fontBusy) "Importing" else "Import font") }
+        }
+        if (readingNotice != null) {
+            Text(readingNotice!!, style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.height(8.dp))
         }
         SwitchRow("Edge slide controls", settings.reader.edgeSlide) { value ->
             app.settings.update { it.copy(reader = it.reader.copy(edgeSlide = value)) }
@@ -353,6 +403,7 @@ fun SettingsScreen(onLoggedOut: () -> Unit) {
         }
         SwitchRow("One daily note for followed books", settings.dailyDigest) { value ->
             app.settings.update { it.copy(dailyDigest = value) }
+            alertsNotice = null
             if (value) {
                 if (Build.VERSION.SDK_INT >= 33) {
                     notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -361,6 +412,11 @@ fun SettingsScreen(onLoggedOut: () -> Unit) {
             } else {
                 SyncScheduler.cancelDailyDigest(context)
             }
+        }
+        if (alertsNotice != null) {
+            Text(alertsNotice!!, style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.error)
+            Spacer(Modifier.height(8.dp))
         }
 
         Section("App updates")
@@ -374,9 +430,16 @@ fun SettingsScreen(onLoggedOut: () -> Unit) {
                 style = MaterialTheme.typography.bodyMedium)
             Spacer(Modifier.height(12.dp))
         }
-        PrimaryAction(if (busy) "Checking" else "Check for updates", enabled = !busy) {
+        PrimaryAction(
+            when {
+                updateDownloadBusy -> "Downloading update"
+                updateCheckBusy -> "Checking"
+                else -> "Check for updates"
+            },
+            enabled = !updateCheckBusy && !updateDownloadBusy,
+        ) {
             scope.launch {
-                busy = true; updateNotice = null
+                updateCheckBusy = true; updateNotice = null
                 try {
                     val found = app.updateChecker.check(settings.updatesRepo)
                     app.settings.update {
@@ -385,8 +448,9 @@ fun SettingsScreen(onLoggedOut: () -> Unit) {
                     if (found == null) updateNotice = "This is the latest version."
                     else update = found
                 } catch (e: Exception) {
-                    updateNotice = "Update check failed. Check your connection and try again."
-                } finally { busy = false }
+                    updateNotice = "Could not check for updates. " +
+                        "Check your connection and try again."
+                } finally { updateCheckBusy = false }
             }
         }
         if (updateNotice != null) {
@@ -397,6 +461,32 @@ fun SettingsScreen(onLoggedOut: () -> Unit) {
         Spacer(Modifier.height(32.dp))
     }
 
+    if (confirmSignOut) {
+        AlertDialog(
+            onDismissRequest = { confirmSignOut = false },
+            title = { Text("Sign out on this device?") },
+            text = {
+                Text("Your downloads and progress stay. " +
+                    "You will need your ID and password to sign in again.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmSignOut = false
+                    // Downloads, progress, and the saved server
+                    // address stay. Only the sign-in goes.
+                    app.secrets.clearLogin()
+                    SyncScheduler.cancelDailyDigest(context)
+                    onLoggedOut()
+                }) { Text("Sign out") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmSignOut = false }) {
+                    Text("Stay signed in")
+                }
+            },
+        )
+    }
+
     update?.let { info ->
         AlertDialog(
             onDismissRequest = { update = null },
@@ -404,14 +494,14 @@ fun SettingsScreen(onLoggedOut: () -> Unit) {
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(
-                        info.changelog.ifBlank { "No release notes." },
+                        info.changelog.ifBlank { "No notes for this update." },
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     if (info.sha256 == null) {
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            "The release notes carry no SHA-256. " +
-                                "Only the file size will be checked.",
+                            "This update cannot be fully checked " +
+                                "before install.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.error,
                         )
@@ -423,7 +513,8 @@ fun SettingsScreen(onLoggedOut: () -> Unit) {
                     val toInstall = info
                     update = null
                     scope.launch {
-                        busy = true; updateProgress = 0f
+                        updateDownloadBusy = true; updateProgress = 0f
+                        updateNotice = null
                         try {
                             val apk = app.updateChecker.download(toInstall) { done, total ->
                                 if (total > 0) updateProgress =
@@ -432,16 +523,17 @@ fun SettingsScreen(onLoggedOut: () -> Unit) {
                             if (app.updateChecker.canInstall()) {
                                 app.updateChecker.install(apk)
                             } else {
-                                notice = "Allow installs from Zayi Reader once, " +
-                                    "then tap Check for updates again."
+                                updateNotice =
+                                    "Allow installs from Zayi Reader once, " +
+                                        "then tap Check for updates again."
                                 context.startActivity(
                                     app.updateChecker.installPermissionIntent()
                                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                             }
                         } catch (e: Exception) {
-                            notice = e.message ?: "Update download failed."
+                            updateNotice = UPDATE_DOWNLOAD_FAILED_MESSAGE
                         } finally {
-                            updateProgress = null; busy = false
+                            updateProgress = null; updateDownloadBusy = false
                         }
                     }
                 }) { Text("Update now") }
