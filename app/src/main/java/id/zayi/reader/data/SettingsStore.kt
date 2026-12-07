@@ -102,6 +102,8 @@ data class AppSettings(
     /** GitHub Releases repo for updates. Fixed in code, never shown. */
     val updatesRepo: String = UPDATE_REPO,
     val lastUpdateCheckMs: Long = 0L,
+    /** Newer release found by a quiet check. Empty when none is known. */
+    val availableUpdateVersion: String = "",
     val lastDigestCheckMs: Long = 0L,
     /** Auto day/night switch. E-ink mode always wins over this. */
     val autoTheme: AutoTheme = AutoTheme.OFF,
@@ -190,6 +192,8 @@ class SettingsStore(context: Context) {
             dailyDigest = prefs.getBoolean("daily_digest", true),
             updatesRepo = UPDATE_REPO,
             lastUpdateCheckMs = prefs.getLong("last_update_check", 0L),
+            availableUpdateVersion =
+                prefs.getString("available_update_version", "") ?: "",
             lastDigestCheckMs = prefs.getLong("last_digest_check", 0L),
             autoTheme = enumOr("auto_theme", AutoTheme.OFF),
             dayStartHour = prefs.getInt("day_start_hour", 7).coerceIn(0, 23),
@@ -254,6 +258,7 @@ class SettingsStore(context: Context) {
             .putBoolean("daily_digest", next.dailyDigest)
             .putString("updates_repo", next.updatesRepo)
             .putLong("last_update_check", next.lastUpdateCheckMs)
+            .putString("available_update_version", next.availableUpdateVersion)
             .putLong("last_digest_check", next.lastDigestCheckMs)
             .putString("auto_theme", next.autoTheme.name)
             .putInt("day_start_hour", next.dayStartHour)

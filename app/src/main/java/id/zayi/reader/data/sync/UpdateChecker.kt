@@ -95,6 +95,41 @@ fun plainReleaseNotes(body: String?): String {
         .trim()
 }
 
+/** Quiet update checks run at launch when due, then every six hours. */
+const val UPDATE_CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L
+
+/** Numeric dotted compare: 0.10.0 is newer than 0.9.9. */
+fun isNewerVersion(latest: String, current: String): Boolean {
+    fun parts(v: String) = v.trim().removePrefix("v").substringBefore('-')
+        .split('.').map { it.filter(Char::isDigit).toIntOrNull() ?: 0 }
+    val a = parts(latest)
+    val b = parts(current)
+    for (i in 0 until maxOf(a.size, b.size)) {
+        val x = a.getOrElse(i) { 0 }
+        val y = b.getOrElse(i) { 0 }
+        if (x != y) return x > y
+    }
+    return false
+}
+
+/**
+ * Version to mark with a dot, or null. A saved version stops
+ * counting as soon as the installed app catches up with it, so
+ * the dot clears after the update without another network check.
+ */
+fun updateBadgeVersion(savedVersion: String, currentVersion: String): String? =
+    savedVersion.trim().removePrefix("v").takeIf {
+        it.isNotBlank() && isNewerVersion(it, currentVersion)
+    }
+
+/** True when a quiet check is due. A moved-back clock waits. */
+fun updateCheckDue(
+    lastCheckMs: Long,
+    nowMs: Long,
+    intervalMs: Long = UPDATE_CHECK_INTERVAL_MS,
+): Boolean = lastCheckMs <= 0L ||
+    (nowMs >= lastCheckMs && nowMs - lastCheckMs >= intervalMs)
+
 data class UpdateInfo(
     val version: String,
     val changelog: String,
@@ -144,16 +179,8 @@ class UpdateChecker(private val context: Context) {
     }
 
     /** Numeric dotted compare: 0.10.0 is newer than 0.9.9. */
-    fun isNewer(latest: String, current: String): Boolean {
-        fun parts(v: String) = v.substringBefore('-').split('.')
-            .map { it.filter(Char::isDigit).toIntOrNull() ?: 0 }
-        val a = parts(latest); val b = parts(current)
-        for (i in 0 until maxOf(a.size, b.size)) {
-            val x = a.getOrElse(i) { 0 }; val y = b.getOrElse(i) { 0 }
-            if (x != y) return x > y
-        }
-        return false
-    }
+    fun isNewer(latest: String, current: String): Boolean =
+        isNewerVersion(latest, current)
 
     /** Download, verify size and SHA-256, return the file ready to install. */
     suspend fun download(info: UpdateInfo, onProgress: (Long, Long) -> Unit): File =

@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.13.11 — 2026-12-07
+
+A red dot shows when an update is ready.
+
+- The Settings button gets a small red dot
+  when a newer version is available.
+- Settings also shows the dot by App updates,
+  with the new version number in plain words.
+- The app checks quietly when it opens and
+  every six hours while it stays open.
+  It does not pop up or nag.
+- Tap Check for updates in Settings to install.
+  The dot clears after the update.
+
 ## 1.13.10 — 2026-12-07
 
 Page margin is easy to find. The page uses more height.

@@ -36,6 +36,8 @@ import id.zayi.reader.data.sync.plainReleaseNotes
 import id.zayi.reader.data.sync.parseGithubAssetDigest
 import id.zayi.reader.data.sync.parseReleaseNotesSha256
 import id.zayi.reader.data.sync.preferredUpdateSha256
+import id.zayi.reader.data.sync.updateBadgeVersion
+import id.zayi.reader.data.sync.updateCheckDue
 import id.zayi.reader.data.findGlossaryInText
 import id.zayi.reader.data.glossaryKindLabel
 import id.zayi.reader.data.matchGlossary
@@ -85,6 +87,28 @@ class CoreLogicTest {
         assertTrue(checker.isNewer("1.0.0", "0.9.9"))
         assertFalse(checker.isNewer("0.1.0", "0.1.0"))
         assertFalse(checker.isNewer("0.0.9", "0.1.0"))
+    }
+
+    @Test
+    fun updateDotShowsOnlyForNewerSavedVersion() {
+        assertEquals("1.13.11",
+            updateBadgeVersion("1.13.11", "1.13.10"))
+        assertEquals("1.13.11",
+            updateBadgeVersion("v1.13.11", "1.13.10"))
+        // After the update installs, the same saved version
+        // no longer lights the dot.
+        assertNull(updateBadgeVersion("1.13.11", "1.13.11"))
+        assertNull(updateBadgeVersion("1.13.10", "1.13.11"))
+        assertNull(updateBadgeVersion("", "1.13.11"))
+    }
+
+    @Test
+    fun quietUpdateCheckRunsEverySixHours() {
+        val hour = 60L * 60L * 1000L
+        assertTrue(updateCheckDue(0L, 100L * hour))
+        assertFalse(updateCheckDue(100L * hour, 105L * hour))
+        assertTrue(updateCheckDue(100L * hour, 106L * hour))
+        assertFalse(updateCheckDue(106L * hour, 100L * hour))
     }
 
     @Test

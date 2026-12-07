@@ -5,7 +5,6 @@ import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -13,17 +12,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -41,7 +38,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -54,13 +50,12 @@ import androidx.fragment.app.FragmentActivity
 import id.zayi.reader.data.AutoTheme
 import id.zayi.reader.data.isEinkDevice
 import id.zayi.reader.data.isDaytime
-import id.zayi.reader.data.sync.UpdateInfo
-import id.zayi.reader.data.sync.UPDATE_DOWNLOAD_FAILED_MESSAGE
-import id.zayi.reader.data.sync.UPDATE_INSTALL_FAILED_MESSAGE
+import id.zayi.reader.data.sync.UPDATE_CHECK_INTERVAL_MS
+import id.zayi.reader.data.sync.updateBadgeVersion
+import id.zayi.reader.data.sync.updateCheckDue
 import id.zayi.reader.ui.AppTheme
 import id.zayi.reader.ui.ReaderTheme
 import id.zayi.reader.ui.ZayiTheme
-import id.zayi.reader.ui.common.cleanParagraphs
 import id.zayi.reader.ui.browse.BrowseScreen
 import id.zayi.reader.ui.browse.BrowseState
 import id.zayi.reader.ui.detail.DetailScreen
@@ -73,8 +68,6 @@ import id.zayi.reader.ui.reader.ReaderScreen
 import id.zayi.reader.ui.reader.VolumeKeyBus
 import id.zayi.reader.ui.settings.SettingsScreen
 import id.zayi.reader.ui.settings.SettingsState
-import kotlinx.coroutines.launch
-import java.util.concurrent.TimeUnit
 
 /**
  * One activity. Manual navigation state: four tabs, plus detail and reader
@@ -104,6 +97,25 @@ private enum class Tab(val label: String, val icon: ImageVector) {
     SETTINGS("Settings", Icons.Filled.Settings),
 }
 
+/** Tab icon. Settings gets a plain red dot when an update waits. */
+@Composable
+private fun TabIcon(entry: Tab, showUpdateDot: Boolean) {
+    BadgedBox(
+        badge = {
+            if (showUpdateDot) {
+                Badge(containerColor = MaterialTheme.colorScheme.error)
+            }
+        },
+    ) {
+        Icon(
+            entry.icon,
+            contentDescription = if (showUpdateDot) {
+                "${entry.label}, update available"
+            } else entry.label,
+        )
+    }
+}
+
 private sealed interface Destination {
     data object Tabs : Destination
     data class Detail(val bookId: Long) : Destination
@@ -127,22 +139,55 @@ private fun ZayiRoot() {
     // Detail page stack: a volume tap pushes, Back returns to the
     // first book page instead of losing it to the tabs.
     var detailStack by remember { mutableStateOf<List<Long>>(emptyList()) }
-    var update by remember { mutableStateOf<UpdateInfo?>(null) }
-    var updateNotice by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
+    // A saved newer version lights the Settings dot at once.
+    // Once this app is that version, the dot is gone.
+    val availableUpdateVersion = updateBadgeVersion(
+        settings.availableUpdateVersion, BuildConfig.VERSION_NAME)
 
-    // Update check on launch, at most once a day. Manual check is in Settings.
+    // Quiet update check on launch when due, then every six
+    // hours while the app stays open. No dialog and no nag:
+    // a found update only lights the red dot on Settings.
+    // The manual check and install stay in Settings.
     LaunchedEffect(loggedIn) {
         if (!loggedIn) return@LaunchedEffect
-        val repo = settings.updatesRepo
-        val due = System.currentTimeMillis() - settings.lastUpdateCheckMs >
-            TimeUnit.DAYS.toMillis(1)
-        if (repo.isNotBlank() && due) {
-            runCatching { app.updateChecker.check(repo) }.onSuccess { found ->
+        // Drop a stale saved version after an update, even
+        // before the next network check is due.
+        val saved = app.settings.state.value.availableUpdateVersion
+        if (saved.isNotBlank() &&
+            updateBadgeVersion(saved, BuildConfig.VERSION_NAME) == null
+        ) {
+            app.settings.update { it.copy(availableUpdateVersion = "") }
+        }
+        var nextCheckAtMs = app.settings.state.value.lastUpdateCheckMs
+            .takeIf { it > 0L }
+            ?.plus(UPDATE_CHECK_INTERVAL_MS)
+            ?: 0L
+        while (true) {
+            val waitMs = nextCheckAtMs - System.currentTimeMillis()
+            if (waitMs > 0L) kotlinx.coroutines.delay(waitMs)
+            val current = app.settings.state.value
+            if (!updateCheckDue(
+                    current.lastUpdateCheckMs,
+                    System.currentTimeMillis(),
+                ) && nextCheckAtMs > System.currentTimeMillis()
+            ) {
+                continue
+            }
+            try {
+                val found = app.updateChecker.check(current.updatesRepo)
+                val checkedAtMs = System.currentTimeMillis()
                 app.settings.update {
-                    it.copy(lastUpdateCheckMs = System.currentTimeMillis())
+                    it.copy(
+                        lastUpdateCheckMs = checkedAtMs,
+                        availableUpdateVersion = found?.version ?: "",
+                    )
                 }
-                if (found != null) update = found
+                nextCheckAtMs = checkedAtMs + UPDATE_CHECK_INTERVAL_MS
+            } catch (e: Exception) {
+                // Keep any dot already shown. Try again in
+                // half an hour, still without a message.
+                nextCheckAtMs = System.currentTimeMillis() +
+                    30L * 60L * 1000L
             }
         }
     }
@@ -285,8 +330,12 @@ private fun ZayiRoot() {
                                                         MaterialTheme.colorScheme.onSurfaceVariant,
                                                 ),
                                                 icon = {
-                                                    Icon(entry.icon,
-                                                        contentDescription = entry.label)
+                                                    TabIcon(
+                                                        entry,
+                                                        showUpdateDot =
+                                                            entry == Tab.SETTINGS &&
+                                                                availableUpdateVersion != null,
+                                                    )
                                                 },
                                                 label = { Text(entry.label) },
                                             )
@@ -318,8 +367,12 @@ private fun ZayiRoot() {
                                                         MaterialTheme.colorScheme.onSurfaceVariant,
                                                 ),
                                                 icon = {
-                                                    Icon(entry.icon,
-                                                        contentDescription = entry.label)
+                                                    TabIcon(
+                                                        entry,
+                                                        showUpdateDot =
+                                                            entry == Tab.SETTINGS &&
+                                                                availableUpdateVersion != null,
+                                                    )
                                                 },
                                                 label = { Text(entry.label) },
                                             )
@@ -328,40 +381,6 @@ private fun ZayiRoot() {
                                 }
                                 Box(Modifier.weight(1f)) {
                                     Column(Modifier.fillMaxSize()) {
-                                        if (updateNotice != null) {
-                                            Row(
-                                                Modifier.fillMaxWidth()
-                                                    .background(
-                                                        MaterialTheme.colorScheme
-                                                            .surface)
-                                                    .padding(
-                                                        start = 16.dp, end = 8.dp),
-                                                verticalAlignment =
-                                                    androidx.compose.ui.Alignment
-                                                        .CenterVertically,
-                                            ) {
-                                                Text(
-                                                    updateNotice!!,
-                                                    style = MaterialTheme
-                                                        .typography.bodyMedium,
-                                                    color = MaterialTheme
-                                                        .colorScheme.onSurface,
-                                                    modifier = Modifier.weight(1f)
-                                                        .padding(vertical = 12.dp),
-                                                )
-                                                IconButton(
-                                                    onClick = {
-                                                        updateNotice = null
-                                                    },
-                                                ) {
-                                                    Icon(
-                                                        Icons.Filled.Close,
-                                                        contentDescription =
-                                                            "Close this note",
-                                                    )
-                                                }
-                                            }
-                                        }
                                         Box(Modifier.weight(1f)) {
                                         when (tab) {
                                             Tab.HOME -> HomeScreen(
@@ -463,72 +482,5 @@ private fun ZayiRoot() {
             )
         }
 
-        update?.let { info ->
-            AlertDialog(
-                onDismissRequest = { update = null },
-                title = { Text("Update to ${info.version}?") },
-                text = {
-                    Column(
-                        Modifier.verticalScroll(rememberScrollState()),
-                        verticalArrangement =
-                            androidx.compose.foundation.layout.Arrangement
-                                .spacedBy(8.dp),
-                    ) {
-                        cleanParagraphs(
-                            info.changelog.ifBlank {
-                                "No notes for this update."
-                            }).forEach { paragraph ->
-                            Text(paragraph,
-                                style = MaterialTheme.typography.bodyMedium)
-                        }
-                        if (info.sha256 == null) {
-                            Text(
-                                "This update cannot be fully checked " +
-                                    "before install.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.error,
-                            )
-                        }
-                    }
-                },
-                confirmButton = {
-                    TextButton(onClick = {
-                        val toInstall = info
-                        update = null
-                        scope.launch {
-                            try {
-                                updateNotice = "Downloading update ${toInstall.version}."
-                                val apk = app.updateChecker.download(toInstall) { done, total ->
-                                    if (total > 0) {
-                                        updateNotice = "Downloading update " +
-                                            "${toInstall.version}. " +
-                                            "${(done * 100 / total)}%"
-                                    }
-                                }
-                                if (app.updateChecker.canInstall()) {
-                                    updateNotice =
-                                        if (app.updateChecker.install(apk)) null
-                                        else UPDATE_INSTALL_FAILED_MESSAGE
-                                } else {
-                                    updateNotice =
-                                        "Allow installs from Zayi Reader once, " +
-                                            "then check again in Settings."
-                                    context.startActivity(
-                                        app.updateChecker.installPermissionIntent())
-                                }
-                            } catch (e: Exception) {
-                                updateNotice = UPDATE_DOWNLOAD_FAILED_MESSAGE
-                            }
-                        }
-                    }) { Text("Update now") }
-                },
-                dismissButton = {
-                    TextButton(onClick = { update = null }) {
-                        Text("Later",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                },
-            )
-        }
     }
 }

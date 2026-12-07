@@ -18,6 +18,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -37,6 +40,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import id.zayi.reader.BuildConfig
@@ -52,6 +57,7 @@ import id.zayi.reader.data.sync.SyncScheduler
 import id.zayi.reader.data.sync.UPDATE_DOWNLOAD_FAILED_MESSAGE
 import id.zayi.reader.data.sync.UPDATE_INSTALL_FAILED_MESSAGE
 import id.zayi.reader.data.sync.UpdateInfo
+import id.zayi.reader.data.sync.updateBadgeVersion
 import id.zayi.reader.ui.AppTheme
 import id.zayi.reader.ui.ReaderTheme
 import id.zayi.reader.ui.LocalEink
@@ -85,6 +91,8 @@ fun SettingsScreen(
     val app = context.applicationContext as ZayiApp
     val scope = rememberCoroutineScope()
     val settings by app.settings.state.collectAsState()
+    val availableUpdateVersion = updateBadgeVersion(
+        settings.availableUpdateVersion, BuildConfig.VERSION_NAME)
 
     // Empty when the usual address is in use. Only a saved
     // different address shows under Advanced.
@@ -435,9 +443,24 @@ fun SettingsScreen(
             Spacer(Modifier.height(8.dp))
         }
 
-        Section("App updates")
+        Section(
+            "App updates",
+            showUpdateDot = availableUpdateVersion != null,
+        )
         Text("Version ${BuildConfig.VERSION_NAME}",
             style = MaterialTheme.typography.bodyLarge)
+        if (availableUpdateVersion != null) {
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                UpdateDot()
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "Update $availableUpdateVersion is available.",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+        }
         Spacer(Modifier.height(12.dp))
         if (updateProgress != null) {
             ThinProgressBar(updateProgress ?: 0f)
@@ -459,7 +482,10 @@ fun SettingsScreen(
                 try {
                     val found = app.updateChecker.check(settings.updatesRepo)
                     app.settings.update {
-                        it.copy(lastUpdateCheckMs = System.currentTimeMillis())
+                        it.copy(
+                            lastUpdateCheckMs = System.currentTimeMillis(),
+                            availableUpdateVersion = found?.version ?: "",
+                        )
                     }
                     if (found == null) updateNotice = "This is the latest version."
                     else update = found
@@ -640,15 +666,31 @@ private fun ChangelogRelease(release: ReleaseNotes) {
     Spacer(Modifier.height(8.dp))
 }
 
+/** Plain update dot. Red in colour themes, black on e-ink. */
+@Composable
+private fun UpdateDot() {
+    Box(
+        Modifier.size(10.dp)
+            .background(MaterialTheme.colorScheme.error, CircleShape)
+            .semantics { contentDescription = "Update available" },
+    )
+}
+
 @Composable
 /**
  * Section rhythm, same on every text screen: 24dp before the
  * heading, 8dp after it, divider, 12dp to the first control.
  * With trimmed line heights these gaps are exact on screen.
  */
-private fun Section(title: String) {
+private fun Section(title: String, showUpdateDot: Boolean = false) {
     Spacer(Modifier.height(24.dp))
-    Text(title, style = MaterialTheme.typography.titleLarge)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(title, style = MaterialTheme.typography.titleLarge)
+        if (showUpdateDot) {
+            Spacer(Modifier.width(8.dp))
+            UpdateDot()
+        }
+    }
     Spacer(Modifier.height(8.dp))
     Box(
         Modifier.fillMaxWidth().height(1.dp)

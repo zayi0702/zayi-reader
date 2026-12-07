@@ -642,6 +642,27 @@ Browse smooth infinite scroll (Zen addition,
   button tap, web shelf count grows past 60 and resets
   on filter change; see proof-20261207-1137/.
 
+## 1.13.11 — 2026-12-07
+
+Update red dot (Zen, 2026-12-07 15:20 WIB).
+
+- Quiet check on launch when due, then every six hours
+  while the app stays open. No launch dialog and no nag.
+- A found update is saved and lights a red dot on the
+  Settings bottom-bar or rail icon and by App updates
+  in Settings, with the available version in plain words.
+- Manual Check for updates keeps the dot in sync.
+  The dot clears when the installed version catches up,
+  and a stale saved version is dropped on launch.
+- Failed quiet checks keep any dot already shown and
+  retry in half an hour without a message.
+- Tests pass on the PC, including dot-version and
+  six-hour due rules. Build EXIT=0, versionCode 30,
+  APK 19,343,316 bytes, SHA-256
+  2bdf3d1af5b1a241977a5ebdf0e23f1995d933fb09dcdb6fde8e5d7fad4cf383.
+- Device screenshot proof pending: Realme and Bigme
+  wireless debugging were unreachable in prior checks.
+
 ## Backlog disposition (2026-12-07, after 1.9.0)
 
 Done: audit ranked 1-9 (Continue one-tap, text preview, chapter
