@@ -104,6 +104,8 @@ class BrowseState {
     var genres by mutableStateOf<List<String>>(emptyList())
     var selectedGenres by mutableStateOf<Set<String>>(emptySet())
     var status by mutableStateOf<String?>(null)
+    /** Proofread pick: started, full, none, or null for all. */
+    var proofread by mutableStateOf<String?>(null)
     var minCh by mutableStateOf("")
     var maxCh by mutableStateOf("")
     var sort by mutableStateOf("updated")
@@ -162,6 +164,7 @@ fun BrowseScreen(
     var genres by state::genres
     var selectedGenres by state::selectedGenres
     var status by state::status
+    var proofread by state::proofread
     var minCh by state::minCh
     var maxCh by state::maxCh
     var sort by state::sort
@@ -182,7 +185,8 @@ fun BrowseScreen(
     var openMenu by remember { mutableStateOf<String?>(null) }
 
     fun currentKey(): String = browseCacheKey(
-        query, selectedGenres, status, minCh, maxCh, sort)
+        query, selectedGenres, status, minCh, maxCh, sort,
+        proofread)
 
     /** Put saved books on screen. Picks restore only on a cold start. */
     fun applySnapshot(snapshot: BrowseSnapshot, restorePicks: Boolean) {
@@ -190,6 +194,7 @@ fun BrowseScreen(
             query = snapshot.query
             selectedGenres = snapshot.selectedGenres.toSet()
             status = snapshot.status
+            proofread = snapshot.proofread
             minCh = snapshot.minCh
             maxCh = snapshot.maxCh
             sort = snapshot.sort
@@ -210,6 +215,7 @@ fun BrowseScreen(
                 query = query,
                 selectedGenres = selectedGenres.toList(),
                 status = status,
+                proofread = proofread,
                 minCh = minCh,
                 maxCh = maxCh,
                 sort = sort,
@@ -236,6 +242,7 @@ fun BrowseScreen(
                 minCh = minCh.toLongOrNull(),
                 maxCh = maxCh.toLongOrNull(),
                 sort = sort, page = targetPage,
+                proofread = proofread,
             )
             if (seq != state.loadSeq) return false
             books = if (append) {
@@ -251,6 +258,7 @@ fun BrowseScreen(
                 app.repository.search(query.trim()),
                 selectedGenres, status,
                 minCh.toLongOrNull(), maxCh.toLongOrNull(), sort,
+                proofread,
             )
             if (seq != state.loadSeq) return false
             books = found
@@ -395,15 +403,16 @@ fun BrowseScreen(
     }
 
     val filtersActive = query.isNotBlank() || selectedGenres.isNotEmpty() ||
-        status != null || minCh.isNotBlank() || maxCh.isNotBlank() || sort != "updated"
+        status != null || proofread != null ||
+        minCh.isNotBlank() || maxCh.isNotBlank() || sort != "updated"
     val activeCount = activeFilterCount(
-        selectedGenres, status, minCh, maxCh, sort)
+        selectedGenres, status, minCh, maxCh, sort, proofread)
 
     /** Clear the dropdown picks only. The search text stays,
      *  and the search runs again with no filters on it. */
     fun clearFilters() {
         searchJob?.cancel()
-        selectedGenres = emptySet(); status = null
+        selectedGenres = emptySet(); status = null; proofread = null
         minCh = ""; maxCh = ""; sort = "updated"
         openMenu = null
         reload()
@@ -412,6 +421,7 @@ fun BrowseScreen(
     fun clearAll() {
         searchJob?.cancel()
         query = ""; selectedGenres = emptySet(); status = null
+        proofread = null
         minCh = ""; maxCh = ""; sort = "updated"
         openMenu = null
         reload()
@@ -427,7 +437,7 @@ fun BrowseScreen(
             state.loadedOnce = true
             val untouched = state.searchRequest == 0 &&
                 query.isBlank() && selectedGenres.isEmpty() &&
-                status == null && minCh.isBlank() &&
+                status == null && proofread == null && minCh.isBlank() &&
                 maxCh.isBlank() && sort == "updated"
             if (untouched) {
                 val latest = runCatching {
@@ -501,12 +511,12 @@ fun BrowseScreen(
     }
 
     Column(Modifier.fillMaxSize()) {
-        // Row one: search. Row two: Genre, Status, Sort
-        // dropdowns in one row, always visible. Two rows in
-        // total, then the books. Search is 52dp tall. Each
-        // dropdown is 52dp tall, so the tap target is big.
-        // The side padding is 12dp, the same as the grid, so
-        // the three dropdowns keep as much width as they can.
+        // Row one: search. Then two rows of two dropdowns:
+        // Genre and Status, Proofread and Sort. Four in one
+        // row at 360dp would cut every value short. Two per
+        // row gives each about 164dp, so full words fit.
+        // Each dropdown is 52dp tall, so the tap target is
+        // big. The side padding is 12dp, the same as the grid.
         OutlinedTextField(
             value = query,
             onValueChange = { text ->
@@ -661,9 +671,54 @@ fun BrowseScreen(
                 }
             }
 
+        }
+
+        Row(
+            Modifier.fillMaxWidth()
+                .padding(start = 12.dp, end = 12.dp, top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // Proofread: pick one. Picking closes the menu and
+            // loads page one again, so scroll starts at the top.
+            FilterDropdown(
+                category = "Proofread",
+                value = proofreadDropdownLabel(proofread),
+                active = proofread != null,
+                expanded = openMenu == "proofread",
+                onExpandedChange = {
+                    openMenu = if (it) "proofread" else null
+                },
+                semanticsLabel = "Proofread, " +
+                    proofreadDropdownLabel(proofread) +
+                    ", tap to change",
+                modifier = Modifier.weight(1f),
+            ) {
+                MenuChoice("All", proofread == null, Role.RadioButton) {
+                    proofread = null; openMenu = null; reload()
+                }
+                listOf(
+                    "started" to "Proofread started",
+                    "full" to "Fully proofread",
+                    "none" to "Not proofread yet",
+                ).forEach { (value, label) ->
+                    MenuChoice(
+                        label, proofread == value, Role.RadioButton,
+                    ) {
+                        proofread = value; openMenu = null; reload()
+                    }
+                }
+                if (activeCount > 0) {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(
+                            horizontal = 8.dp, vertical = 4.dp),
+                        color = MaterialTheme.colorScheme.outline)
+                    ClearFiltersItem { clearFilters() }
+                }
+            }
+
             // Sort: pick one, and the chapter range is in
-            // this menu too. A fourth control would make
-            // all four too narrow to read on a phone.
+            // this menu too.
             FilterDropdown(
                 category = sortCategoryLabel(minCh, maxCh),
                 value = sortDropdownLabel(sort),
@@ -947,7 +1002,7 @@ fun BrowseScreen(
                 else -> EmptyState(
                     if (query.isBlank()) "No books match" else "No matches",
                     if (query.isBlank())
-                        "Change Genre, Status, or Sort above, or clear them."
+                        "Change Genre, Status, Proofread, or Sort above, or clear them."
                     else "Try fewer words. Spelling does not need to be exact.",
                     actionLabel = if (filtersActive) "Clear all" else null,
                     onAction = if (filtersActive) ({ clearAll() }) else null,
@@ -1268,12 +1323,14 @@ fun filterSearchResults(
     minCh: Long?,
     maxCh: Long?,
     sort: String,
+    proofread: String? = null,
 ): List<BookCard> {
     val filtered = books.filter { book ->
         (genres.isEmpty() || book.genres.containsAll(genres)) &&
             (status == null || book.status.equals(status, ignoreCase = true)) &&
             (minCh == null || book.chapters >= minCh) &&
-            (maxCh == null || book.chapters <= maxCh)
+            (maxCh == null || book.chapters <= maxCh) &&
+            proofreadMatches(book, proofread)
     }
     return when (sort) {
         "chapters" -> filtered.sortedByDescending { it.chapters }
@@ -1295,9 +1352,11 @@ fun activeFilterCount(
     minCh: String,
     maxCh: String,
     sort: String,
+    proofread: String? = null,
 ): Int =
     selectedGenres.size +
         (if (status != null) 1 else 0) +
+        (if (proofread != null) 1 else 0) +
         (if (sort != "updated") 1 else 0) +
         (if (minCh.isNotBlank()) 1 else 0) +
         (if (maxCh.isNotBlank()) 1 else 0)
@@ -1398,3 +1457,36 @@ fun resultSummary(query: String, books: List<BookCard>, total: Long): String =
         total == 1L -> "1 book"
         else -> "%,d books".format(total)
     }
+
+/**
+ * Proofread dropdown value. The menu uses the same words.
+ * All means no proofread filter.
+ */
+fun proofreadDropdownLabel(proofread: String?): String =
+    when (proofread) {
+        "started" -> "Proofread started"
+        "full" -> "Fully proofread"
+        "none" -> "Not proofread yet"
+        else -> "All"
+    }
+
+/**
+ * Does a book fit the proofread pick? Search results narrow
+ * on the device with the same rules the server uses for
+ * Browse: started is some but not all chapters, full is
+ * every chapter, none is zero. A book with no proofread
+ * facts fits no pick. The app never guesses.
+ */
+fun proofreadMatches(book: BookCard, proofread: String?): Boolean {
+    val done = book.proofreadChapters
+    val total = book.proofreadTotal
+    return when (proofread) {
+        null -> true
+        "started" -> done != null && done > 0 &&
+            !(total != null && total > 0 && done >= total)
+        "full" -> done != null && total != null &&
+            total > 0 && done >= total
+        "none" -> done != null && done <= 0
+        else -> true
+    }
+}

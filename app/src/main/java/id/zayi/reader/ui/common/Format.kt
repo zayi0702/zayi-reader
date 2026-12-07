@@ -148,6 +148,109 @@ fun formatCoverBadge(
 }
 
 /**
+ * Translation quality kind from the server word, or null
+ * when not checked. The server sends clean, mixed, or a
+ * rough MTL word. Any word with "rough" or "mtl" in it is
+ * rough. An unknown word is not known, never a guess.
+ */
+fun translationQualityKind(raw: String?): String? {
+    val word = raw?.trim()?.lowercase().orEmpty()
+    return when {
+        word.isEmpty() -> null
+        "rough" in word || word == "mtl" -> "rough"
+        "clean" in word -> "clean"
+        "mixed" in word -> "mixed"
+        else -> null
+    }
+}
+
+/** True only when every chapter is proofread, on server counts. */
+fun isFullyProofread(chapters: Long?, total: Long?): Boolean =
+    chapters != null && total != null && total > 0 && chapters >= total
+
+/**
+ * Percent to show for a started book. The server percent
+ * wins. Without it, the counts give the percent, rounded
+ * down. A book that is not full never shows 100.
+ */
+fun proofreadPercentShown(
+    chapters: Long?, total: Long?, percent: Long?,
+): Int? {
+    if (chapters == null || chapters <= 0) return null
+    val value = percent?.toInt()
+        ?: if (total != null && total > 0) {
+            (chapters * 100 / total).toInt()
+        } else return null
+    return if (isFullyProofread(chapters, total)) 100
+        else value.coerceIn(0, 99)
+}
+
+/**
+ * Cover badge for proofread and MTL, or null for no badge.
+ * Full proofread wins. Then the percent. Then MTL for a
+ * rough machine translation that is not fully proofread.
+ * Missing facts give no badge. The app never guesses.
+ */
+fun proofreadBadge(
+    chapters: Long?, total: Long?, percent: Long?,
+    translationQuality: String?,
+    compact: Boolean = false,
+): String? = when {
+    isFullyProofread(chapters, total) -> "✓ Proofread"
+    chapters != null && chapters > 0 -> {
+        val shown = proofreadPercentShown(chapters, total, percent)
+        when {
+            shown == null -> "Proofreading"
+            shown <= 0 && compact -> "Proofread <1%"
+            shown <= 0 -> "Proofread under 1%"
+            else -> "Proofread $shown%"
+        }
+    }
+    translationQualityKind(translationQuality) == "rough" -> "MTL"
+    else -> null
+}
+
+/** Detail row for translation quality, in plain words. */
+fun translationDetailLine(raw: String?): String =
+    when (translationQualityKind(raw)) {
+        "rough" -> "Translation: Rough machine translation (MTL)"
+        "clean" -> "Translation: Clean translation"
+        "mixed" -> "Translation: Mixed translation"
+        else -> "Translation quality not checked yet"
+    }
+
+/**
+ * Detail row for proofread progress, or null when the
+ * server sent no proofread facts. No facts, no claim.
+ */
+fun proofreadDetailLine(
+    chapters: Long?, total: Long?, percent: Long?,
+): String? = when {
+    chapters == null && total == null -> null
+    isFullyProofread(chapters, total) -> "Fully proofread"
+    chapters == null || chapters <= 0 -> "Not proofread yet"
+    total != null && total > 0 -> {
+        val shown = proofreadPercentShown(chapters, total, percent)
+        val percentWords = when {
+            shown == null -> ""
+            shown <= 0 -> " (under 1%)"
+            else -> " ($shown%)"
+        }
+        "Proofread: %,d of %,d chapters%s"
+            .format(chapters, total, percentWords)
+    }
+    else -> "Proofread: %,d chapters".format(chapters)
+}
+
+/** Note for a started book. Improved chapters come on their own. */
+fun proofreadArrivesNote(chapters: Long?, total: Long?): String? =
+    if (chapters != null && chapters > 0 &&
+        !isFullyProofread(chapters, total)
+    ) {
+        "Improved chapters arrive automatically."
+    } else null
+
+/**
  * Decode HTML entities in plain text: numeric decimal (&#39;),
  * numeric hex (&#x27; — shown raw in the recap on 2026-12-07),
  * and the named entities chapter XHTML actually carries.

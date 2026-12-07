@@ -44,6 +44,12 @@ data class CachedBookCard(
     val rating: Double? = null,
     val ratingVotes: Long = 0,
     val readCount: Long? = null,
+    /** Proofread and translation facts. Old saved files lack
+     *  them. The defaults read as not known, no badge. */
+    val proofreadChapters: Long? = null,
+    val proofreadTotal: Long? = null,
+    val proofreadPercent: Long? = null,
+    val translationQuality: String? = null,
 )
 
 fun BookCard.toCached(): CachedBookCard = CachedBookCard(
@@ -51,6 +57,8 @@ fun BookCard.toCached(): CachedBookCard = CachedBookCard(
     genres, updatedAt, isNew, newChapters, progressPercent,
     lastChapter, finished, following, seriesTitle, seriesCount,
     volumeLabel, lastReadAtMs, rating, ratingVotes, readCount,
+    proofreadChapters, proofreadTotal, proofreadPercent,
+    translationQuality,
 )
 
 fun CachedBookCard.toCard(): BookCard = BookCard(
@@ -58,6 +66,10 @@ fun CachedBookCard.toCard(): BookCard = BookCard(
     genres, updatedAt, isNew, newChapters, progressPercent,
     lastChapter, finished, following, seriesTitle, seriesCount,
     volumeLabel, lastReadAtMs, rating, ratingVotes, readCount,
+    proofreadChapters = proofreadChapters,
+    proofreadTotal = proofreadTotal,
+    proofreadPercent = proofreadPercent,
+    translationQuality = translationQuality,
 )
 
 /**
@@ -71,6 +83,8 @@ data class BrowseSnapshot(
     val query: String = "",
     val selectedGenres: List<String> = emptyList(),
     val status: String? = null,
+    /** Proofread pick: started, full, none, or null for all. */
+    val proofread: String? = null,
     val minCh: String = "",
     val maxCh: String = "",
     val sort: String = "updated",
@@ -99,10 +113,12 @@ fun browseCacheKey(
     minCh: String,
     maxCh: String,
     sort: String,
+    proofread: String? = null,
 ): String = listOf(
     query.trim().lowercase(),
     selectedGenres.sorted().joinToString(","),
     status.orEmpty(),
+    proofread.orEmpty(),
     minCh.trim(),
     maxCh.trim(),
     sort,

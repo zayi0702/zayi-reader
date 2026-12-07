@@ -45,6 +45,14 @@ data class BookCard(
     /** Ranking row only: 1-based rank and its plain fact line. */
     val rank: Int = 0,
     val rankLabel: String? = null,
+    /**
+     * Proofread and translation facts. Null means the server
+     * did not say. The UI shows no badge then, never a guess.
+     */
+    val proofreadChapters: Long? = null,
+    val proofreadTotal: Long? = null,
+    val proofreadPercent: Long? = null,
+    val translationQuality: String? = null,
 )
 
 /**
@@ -173,6 +181,10 @@ class BookRepository(
         rating = choice?.rating, ratingVotes = choice?.ratingVotes ?: 0,
         readCount = choice?.readCount,
         rank = rank.toInt(), rankLabel = rankLabel,
+        proofreadChapters = proofreadChapters,
+        proofreadTotal = proofreadTotal,
+        proofreadPercent = proofreadPercent,
+        translationQuality = effectiveTranslationQuality,
     )
 
     private fun BookCardDto.toEntity(now: Long) = BookEntity(
@@ -181,6 +193,10 @@ class BookRepository(
         lastChapter, finished, following, seriesTitle, now,
         rating = choice?.rating, ratingVotes = choice?.ratingVotes ?: 0,
         readCount = choice?.readCount,
+        proofreadChapters = proofreadChapters,
+        proofreadTotal = proofreadTotal,
+        proofreadPercent = proofreadPercent,
+        translationQuality = effectiveTranslationQuality,
     )
 
     private fun BookEntity.toCard() = BookCard(
@@ -189,6 +205,10 @@ class BookRepository(
         updatedAt, isNew, newChapters, progressPercent, lastChapter,
         finished, following, seriesTitle,
         rating = rating, ratingVotes = ratingVotes, readCount = readCount,
+        proofreadChapters = proofreadChapters,
+        proofreadTotal = proofreadTotal,
+        proofreadPercent = proofreadPercent,
+        translationQuality = translationQuality,
     )
 
     /**
@@ -343,9 +363,10 @@ class BookRepository(
 
     suspend fun browse(
         genres: List<String>, status: String?, minCh: Long?, maxCh: Long?,
-        sort: String, page: Int,
+        sort: String, page: Int, proofread: String? = null,
     ): Pair<List<BookCard>, BrowseMeta> {
-        val result = api.browse(genres, status, minCh, maxCh, sort, page)
+        val result = api.browse(
+            genres, status, minCh, maxCh, sort, page, proofread)
         val now = System.currentTimeMillis()
         db.books().upsertBooks(result.books.map { it.toEntity(now) })
         return result.books.map { it.toCard() }.withLocalProgress() to

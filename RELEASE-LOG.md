@@ -885,3 +885,28 @@ repainting per chunk.
   2b5d16f5a9c53ea72c83b1dae556b645b30570310ea684b8bac513a51cd2a649
   (lowercase in the release notes). Secret scan and
   GitHub digest are checked by ship.py at ship time.
+
+## 1.14.5 — 2026-12-08
+
+Proofread delta for downloaded books (Zen question
+2026-12-08: book on phone, still reading, never swap
+text under the reader). Server library-server 0.20.0:
+POST /api/books/{id}/proofread-delta, per-chapter
+corrected-text hashes, only changed chapters travel;
+chapters delta carries proofread payload so prefix
+hash stays valid. App: held manifest in downloads
+(DB v5 migration), check + stage on open, merge on
+reader close / pre-warm / detail update only, never
+under an open book; progress and locator untouched;
+fresh download merges proofread before first open;
+detail "Check for improved chapters"; offline and
+Wi-Fi-only wait quietly. Tests 71 pass (6 delta,
+3 new proofread), lintRelease clean, build PC
+EXIT=0 (client timed out, Gradle finished 2m1s).
+APK 19,460,720 bytes, SHA-256
+a382219e68cb6b30609f77190520347ffb2a71556ac82390e2894a37adc1658d.
+Secret scan clean, GitHub digest verified, mirror
+published. Server verified live book 6468: 150
+changed chapters, 616,631-byte zip, second check
+up_to_date, anon private 404. Device proof pending
+Realme/Bigme wireless debugging.

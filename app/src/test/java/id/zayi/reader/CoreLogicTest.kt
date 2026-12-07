@@ -25,6 +25,8 @@ import id.zayi.reader.data.streakDays
 import id.zayi.reader.data.formatRemaining
 import id.zayi.reader.data.isDaytime
 import id.zayi.reader.data.RANKING_KINDS
+import id.zayi.reader.data.api.BookCardDto
+import id.zayi.reader.data.api.BookDetailDto
 import id.zayi.reader.data.api.HomeDto
 import id.zayi.reader.data.api.RankingDto
 import id.zayi.reader.data.rankingKindLabel
@@ -72,6 +74,11 @@ import id.zayi.reader.ui.common.formatChapterShort
 import id.zayi.reader.ui.common.formatChapters
 import id.zayi.reader.ui.common.formatChaptersShort
 import id.zayi.reader.ui.common.formatPercent
+import id.zayi.reader.ui.common.proofreadArrivesNote
+import id.zayi.reader.ui.common.proofreadBadge
+import id.zayi.reader.ui.common.proofreadDetailLine
+import id.zayi.reader.ui.common.translationDetailLine
+import id.zayi.reader.ui.common.translationQualityKind
 import id.zayi.reader.ui.common.formatSize
 import androidx.compose.ui.input.pointer.PointerType
 import id.zayi.reader.ui.browse.browseColumnCount
@@ -85,11 +92,15 @@ import id.zayi.reader.ui.browse.sortCategoryLabel
 import id.zayi.reader.ui.browse.sortDropdownLabel
 import id.zayi.reader.ui.browse.statusDropdownLabel
 import id.zayi.reader.ui.browse.filterSearchResults
+import id.zayi.reader.ui.browse.proofreadDropdownLabel
+import id.zayi.reader.ui.browse.proofreadMatches
 import id.zayi.reader.ui.browse.resultSummary
 import id.zayi.reader.ui.browse.shouldLoadMore
 import id.zayi.reader.data.BrowseSnapshot
 import id.zayi.reader.data.CachedBookCard
 import id.zayi.reader.data.browseCacheKey
+import id.zayi.reader.data.toCached
+import id.zayi.reader.data.toCard
 import id.zayi.reader.data.trimBrowseSnapshots
 import id.zayi.reader.data.api.BROWSE_PAGE_SIZE
 import id.zayi.reader.ui.browse.browseRetryDelayMs
@@ -1270,5 +1281,174 @@ class CoreLogicTest {
             decodeDestination(
                 encodeDestination(Destination.Reader(7, false))))
         assertEquals(Destination.Tabs, decodeDestination("junk"))
+    }
+
+    @Test
+    fun proofreadBadgePriorityIsFullThenPercentThenMtl() {
+        // Full wins, even over a rough MTL word.
+        assertEquals("✓ Proofread",
+            proofreadBadge(4857, 4857, 100, "rough MTL"))
+        // Percent wins over MTL once proofread has started.
+        assertEquals("Proofread 3%",
+            proofreadBadge(150, 4857, 3, "rough MTL"))
+        // No server percent: the counts give it, rounded down.
+        assertEquals("Proofread 3%",
+            proofreadBadge(150, 4857, null, null))
+        // Not full never shows 100, even if the server rounds up.
+        assertEquals("Proofread 99%",
+            proofreadBadge(4850, 4857, 100, null))
+        // Under one percent stays honest, short on narrow covers.
+        assertEquals("Proofread under 1%",
+            proofreadBadge(1, 4857, 0, null))
+        assertEquals("Proofread <1%",
+            proofreadBadge(1, 4857, 0, null, compact = true))
+        // Started with no total and no percent.
+        assertEquals("Proofreading",
+            proofreadBadge(12, null, null, null))
+        // Rough MTL with no proofread yet.
+        assertEquals("MTL", proofreadBadge(0, 4857, 0, "rough MTL"))
+        assertEquals("MTL", proofreadBadge(null, null, null, "rough"))
+        // Clean, mixed, and unknown get no badge.
+        assertNull(proofreadBadge(0, 4857, 0, "clean"))
+        assertNull(proofreadBadge(0, 4857, 0, "mixed"))
+        assertNull(proofreadBadge(null, null, null, null))
+        assertNull(proofreadBadge(0, 4857, 0, null))
+    }
+
+    @Test
+    fun translationAndProofreadDetailWordsArePlain() {
+        assertEquals("rough", translationQualityKind("rough MTL"))
+        assertEquals("rough", translationQualityKind("MTL"))
+        assertEquals("clean", translationQualityKind("clean"))
+        assertEquals("mixed", translationQualityKind("Mixed"))
+        assertNull(translationQualityKind(null))
+        assertNull(translationQualityKind("unknown word"))
+        assertEquals("Translation: Rough machine translation (MTL)",
+            translationDetailLine("rough MTL"))
+        assertEquals("Translation: Clean translation",
+            translationDetailLine("clean"))
+        assertEquals("Translation: Mixed translation",
+            translationDetailLine("mixed"))
+        assertEquals("Translation quality not checked yet",
+            translationDetailLine(null))
+        assertEquals("Proofread: 150 of 4,857 chapters (3%)",
+            proofreadDetailLine(150, 4857, 3))
+        assertEquals("Fully proofread",
+            proofreadDetailLine(4857, 4857, 100))
+        assertEquals("Not proofread yet",
+            proofreadDetailLine(0, 4857, 0))
+        // No facts from an old server: no row, no claim.
+        assertNull(proofreadDetailLine(null, null, null))
+        assertEquals("Improved chapters arrive automatically.",
+            proofreadArrivesNote(150, 4857))
+        assertNull(proofreadArrivesNote(4857, 4857))
+        assertNull(proofreadArrivesNote(0, 4857))
+        assertNull(proofreadArrivesNote(null, null))
+    }
+
+    @Test
+    fun proofreadFilterWordsAndMatching() {
+        assertEquals("All", proofreadDropdownLabel(null))
+        assertEquals("Proofread started",
+            proofreadDropdownLabel("started"))
+        assertEquals("Fully proofread", proofreadDropdownLabel("full"))
+        assertEquals("Not proofread yet",
+            proofreadDropdownLabel("none"))
+        fun card(id: Long, done: Long?, total: Long?) = BookCard(
+            id = id, title = "T$id", author = null, status = "ongoing",
+            chapters = 10, sizeBytes = 0, coverUrl = null,
+            genres = emptyList(), updatedAt = null, isNew = false,
+            newChapters = 0, progressPercent = null, lastChapter = null,
+            finished = false, following = false, seriesTitle = null,
+            proofreadChapters = done, proofreadTotal = total,
+        )
+        val started = card(1, 150, 4857)
+        val full = card(2, 4857, 4857)
+        val none = card(3, 0, 4857)
+        val unknown = card(4, null, null)
+        val all = listOf(started, full, none, unknown)
+        assertEquals(listOf(1L), filterSearchResults(
+            all, emptySet(), null, null, null, "updated", "started")
+            .map { it.id })
+        assertEquals(listOf(2L), filterSearchResults(
+            all, emptySet(), null, null, null, "updated", "full")
+            .map { it.id })
+        assertEquals(listOf(3L), filterSearchResults(
+            all, emptySet(), null, null, null, "updated", "none")
+            .map { it.id })
+        assertEquals(listOf(1L, 2L, 3L, 4L), filterSearchResults(
+            all, emptySet(), null, null, null, "updated", null)
+            .map { it.id })
+        assertTrue(proofreadMatches(unknown, null))
+        // The pick counts as an active filter.
+        assertEquals(1, activeFilterCount(
+            emptySet(), null, "", "", "updated", "started"))
+        // The cache key changes with the pick.
+        assertTrue(browseCacheKey("", emptySet(), null, "", "",
+            "updated", "started") != browseCacheKey(
+            "", emptySet(), null, "", "", "updated", null))
+    }
+
+    @Test
+    fun proofreadFactsParseAndMissingFactsStayUnknown() {
+        val card = TestJson.decodeFromString<BookCardDto>(
+            """{"id":7,"title":"T","proofread_chapters":150,""" +
+            """"proofread_total":4857,"proofread_percent":3,""" +
+            """"translation_quality":"rough MTL"}""")
+        assertEquals(150L, card.proofreadChapters)
+        assertEquals(4857L, card.proofreadTotal)
+        assertEquals(3L, card.proofreadPercent)
+        assertEquals("rough MTL", card.effectiveTranslationQuality)
+        // Quality may ride in the choice object.
+        val choiceCard = TestJson.decodeFromString<BookCardDto>(
+            """{"id":8,"choice":{"translation_quality":"clean"}}""")
+        assertEquals("clean", choiceCard.effectiveTranslationQuality)
+        // Old server: fields missing or null stay unknown.
+        val old = TestJson.decodeFromString<BookCardDto>(
+            """{"id":9,"title":"Old"}""")
+        assertNull(old.proofreadChapters)
+        assertNull(old.effectiveTranslationQuality)
+        val nulled = TestJson.decodeFromString<BookCardDto>(
+            """{"id":10,"proofread_chapters":null,""" +
+            """"translation_quality":null}""")
+        assertNull(nulled.proofreadChapters)
+        assertNull(nulled.effectiveTranslationQuality)
+        val detail = TestJson.decodeFromString<BookDetailDto>(
+            """{"id":7,"proofread_chapters":4857,""" +
+            """"proofread_total":4857,"proofread_percent":100,""" +
+            """"translation_quality":"mixed"}""")
+        assertEquals(4857L, detail.toCard().proofreadChapters)
+        assertEquals("mixed",
+            detail.toCard().effectiveTranslationQuality)
+    }
+
+    @Test
+    fun savedBrowseCardsKeepProofreadFacts() {
+        val card = BookCard(
+            id = 5, title = "T", author = null, status = "ongoing",
+            chapters = 10, sizeBytes = 0, coverUrl = null,
+            genres = emptyList(), updatedAt = null, isNew = false,
+            newChapters = 0, progressPercent = null, lastChapter = null,
+            finished = false, following = false, seriesTitle = null,
+            proofreadChapters = 150, proofreadTotal = 4857,
+            proofreadPercent = 3, translationQuality = "rough MTL",
+        )
+        val back = card.toCached().toCard()
+        assertEquals(150L, back.proofreadChapters)
+        assertEquals(4857L, back.proofreadTotal)
+        assertEquals(3L, back.proofreadPercent)
+        assertEquals("rough MTL", back.translationQuality)
+        // An old saved file has no proofread fields. It still
+        // reads, as not known. No wipe, no badge.
+        val oldJson = kotlinx.serialization.json.Json {
+            ignoreUnknownKeys = true
+        }
+        val old = oldJson.decodeFromString<CachedBookCard>(
+            """{"id":6,"title":"Old"}""")
+        assertNull(old.proofreadChapters)
+        assertNull(old.translationQuality)
+        val oldSnap = oldJson.decodeFromString<BrowseSnapshot>(
+            """{"key":"k","books":[]}""")
+        assertNull(oldSnap.proofread)
     }
 }

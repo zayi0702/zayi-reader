@@ -208,12 +208,14 @@ class ApiClient(private val secrets: SecretStore) {
 
     suspend fun browse(
         genres: List<String>, status: String?, minChapters: Long?, maxChapters: Long?,
-        sort: String, page: Int,
+        sort: String, page: Int, proofread: String? = null,
     ): BrowseDto {
         val base = baseUrl() ?: throw ApiException(0, LOAD_FAILED_MESSAGE)
         val url = base.newBuilder().encodedPath("/api/books").apply {
             if (genres.isNotEmpty()) addQueryParameter("genres", genres.joinToString(","))
             status?.let { addQueryParameter("status", it) }
+            // started | full | none. Absent means all books.
+            proofread?.let { addQueryParameter("proofread", it) }
             minChapters?.let { addQueryParameter("min_ch", it.toString()) }
             maxChapters?.let { addQueryParameter("max_ch", it.toString()) }
             addQueryParameter("grouped", "1")

@@ -65,7 +65,10 @@ import id.zayi.reader.ui.common.formatCoverBadge
 import id.zayi.reader.ui.common.formatPercent
 import id.zayi.reader.ui.common.formatSize
 import id.zayi.reader.ui.common.formatUpdated
+import id.zayi.reader.ui.common.proofreadArrivesNote
+import id.zayi.reader.ui.common.proofreadDetailLine
 import id.zayi.reader.ui.common.statusLabel
+import id.zayi.reader.ui.common.translationDetailLine
 import id.zayi.reader.ui.common.HouseTextButton
 import kotlinx.coroutines.launch
 
@@ -171,11 +174,21 @@ fun DetailScreen(
             else -> {
                 val card = (cached?.let { base ->
                     val sig = d?.mergedSignals
-                    if (sig == null) base else base.copy(
-                        rating = sig.rating ?: base.rating,
-                        ratingVotes = if (sig.ratingVotes > 0) sig.ratingVotes
-                            else base.ratingVotes,
-                        readCount = sig.readCount ?: base.readCount,
+                    base.copy(
+                        rating = sig?.rating ?: base.rating,
+                        ratingVotes = if ((sig?.ratingVotes ?: 0) > 0) {
+                            sig!!.ratingVotes
+                        } else base.ratingVotes,
+                        readCount = sig?.readCount ?: base.readCount,
+                        proofreadChapters = d?.proofreadChapters
+                            ?: base.proofreadChapters,
+                        proofreadTotal = d?.proofreadTotal
+                            ?: base.proofreadTotal,
+                        proofreadPercent = d?.proofreadPercent
+                            ?: base.proofreadPercent,
+                        translationQuality =
+                            d?.effectiveTranslationQuality
+                                ?: base.translationQuality,
                     )
                 }) ?: BookCard(
                     id = bookId, title = title, author = d?.author,
@@ -191,6 +204,11 @@ fun DetailScreen(
                     rating = d?.mergedSignals?.rating,
                     ratingVotes = d?.mergedSignals?.ratingVotes ?: 0,
                     readCount = d?.mergedSignals?.readCount,
+                    proofreadChapters = d?.proofreadChapters,
+                    proofreadTotal = d?.proofreadTotal,
+                    proofreadPercent = d?.proofreadPercent,
+                    translationQuality =
+                        d?.effectiveTranslationQuality,
                 )
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                     BookCover(card, Modifier.width(132.dp).aspectRatio(2f / 3f))
@@ -293,6 +311,47 @@ fun DetailScreen(
                             Text(signal,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        // Translation and proofread facts, in
+                        // plain words. Rows show when the detail
+                        // has loaded or the card already carries
+                        // the facts. Before that, no claim. An
+                        // old server sends no facts: translation
+                        // reads not checked, and no proofread row
+                        // appears. The app never guesses.
+                        val factsKnown = d != null ||
+                            card.translationQuality != null ||
+                            card.proofreadChapters != null ||
+                            card.proofreadTotal != null
+                        if (factsKnown) {
+                            Text(
+                                translationDetailLine(
+                                    card.translationQuality),
+                                style = MaterialTheme
+                                    .typography.bodyMedium,
+                                color = MaterialTheme.colorScheme
+                                    .onSurfaceVariant)
+                            proofreadDetailLine(
+                                card.proofreadChapters,
+                                card.proofreadTotal,
+                                card.proofreadPercent,
+                            )?.let { line ->
+                                Text(line,
+                                    style = MaterialTheme
+                                        .typography.bodyMedium,
+                                    color = MaterialTheme
+                                        .colorScheme.onSurfaceVariant)
+                            }
+                            proofreadArrivesNote(
+                                card.proofreadChapters,
+                                card.proofreadTotal,
+                            )?.let { note ->
+                                Text(note,
+                                    style = MaterialTheme
+                                        .typography.bodyMedium,
+                                    color = MaterialTheme
+                                        .colorScheme.onSurfaceVariant)
+                            }
                         }
                     }
                 }

@@ -36,6 +36,11 @@ data class BookEntity(
     val rating: Double? = null,
     val ratingVotes: Long = 0,
     val readCount: Long? = null,
+    /** Proofread and translation facts. Null: server did not say. */
+    val proofreadChapters: Long? = null,
+    val proofreadTotal: Long? = null,
+    val proofreadPercent: Long? = null,
+    val translationQuality: String? = null,
 )
 
 /** One home row membership. Row order is the server order. */
@@ -232,7 +237,7 @@ interface ProgressDao {
         ProgressEntity::class, ProgressQueueEntity::class,
         SessionEntity::class, AnnotationEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = false,
 )
 abstract class ZayiDatabase : RoomDatabase() {
@@ -243,6 +248,20 @@ abstract class ZayiDatabase : RoomDatabase() {
     abstract fun annotations(): AnnotationDao
 
     companion object {
+        /** v6 caches proofread and translation facts on books. */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `books` ADD COLUMN `proofreadChapters` INTEGER")
+                db.execSQL(
+                    "ALTER TABLE `books` ADD COLUMN `proofreadTotal` INTEGER")
+                db.execSQL(
+                    "ALTER TABLE `books` ADD COLUMN `proofreadPercent` INTEGER")
+                db.execSQL(
+                    "ALTER TABLE `books` ADD COLUMN `translationQuality` TEXT")
+            }
+        }
+
         /** v5 remembers proofread chapters held in each download. */
         val MIGRATION_4_5 = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {

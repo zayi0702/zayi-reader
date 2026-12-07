@@ -368,7 +368,7 @@ fun SettingsScreen(
 
         Section("Look")
         SwitchRow(
-            "Show rating and New badges on covers",
+            "Show rating, New, proofread and MTL badges on covers",
             settings.showCoverBadges,
         ) { value ->
             app.settings.update { it.copy(showCoverBadges = value) }

@@ -41,6 +41,24 @@ object FlexibleLong : KSerializer<Long> {
     }
 }
 
+/** Like [FlexibleLong], but missing or null stays null: not known. */
+object FlexibleLongOrNull : KSerializer<Long?> {
+    override val descriptor = PrimitiveSerialDescriptor(
+        "FlexibleLongOrNull", PrimitiveKind.LONG)
+    override fun serialize(encoder: Encoder, value: Long?) {
+        if (value == null) encoder.encodeNull()
+        else encoder.encodeLong(value)
+    }
+    override fun deserialize(decoder: Decoder): Long? {
+        val el = (decoder as? JsonDecoder)?.decodeJsonElement()
+            as? JsonPrimitive
+            ?: return try { decoder.decodeLong() }
+                catch (e: Exception) { null }
+        return el.longOrNull ?: el.doubleOrNull?.toLong()
+            ?: el.contentOrNull?.toLongOrNull()
+    }
+}
+
 object FlexibleDouble : KSerializer<Double> {
     override val descriptor = PrimitiveSerialDescriptor("FlexibleDouble", PrimitiveKind.DOUBLE)
     override fun serialize(encoder: Encoder, value: Double) = encoder.encodeDouble(value)
@@ -76,6 +94,8 @@ data class ChoiceDto(
     @Serializable(with = FlexibleLong::class) val ratingVotes: Long = 0,
     @Serializable(with = FlexibleLong::class) val reviewCount: Long = 0,
     @Serializable(with = FlexibleLong::class) val readCount: Long? = null,
+    /** "clean" | "mixed" | rough MTL, or null: not checked. */
+    val translationQuality: String? = null,
 )
 
 @Serializable
@@ -100,6 +120,19 @@ data class BookCardDto(
     @SerialName("volume_count")
     @Serializable(with = FlexibleLong::class) val volumeCount: Long = 0,
     val choice: ChoiceDto? = null,
+    /**
+     * Proofread facts (server contract 2026-12-08). Null on an
+     * old server: no badge, never a guess. Quality may also
+     * ride in the choice object; top level wins.
+     */
+    @Serializable(with = FlexibleLongOrNull::class)
+    val proofreadChapters: Long? = null,
+    @Serializable(with = FlexibleLongOrNull::class)
+    val proofreadTotal: Long? = null,
+    @Serializable(with = FlexibleLongOrNull::class)
+    val proofreadPercent: Long? = null,
+    val translationQuality: String? = null,
+    val translationBasis: String? = null,
     /** Ranking row only: 1-based rank and its plain fact line. */
     @Serializable(with = FlexibleLong::class) val rank: Long = 0,
     @SerialName("rank_label") val rankLabel: String? = null,
@@ -111,6 +144,9 @@ data class BookCardDto(
     val seriesTitle: String? get() = groupTitle
     val seriesCount: Long get() = volumeCount
     val volumeLabel: String? get() = null
+    /** Top-level quality, else the choice object's. */
+    val effectiveTranslationQuality: String?
+        get() = translationQuality ?: choice?.translationQuality
 }
 
 @Serializable
@@ -228,7 +264,19 @@ data class BookDetailDto(
     val progress: ProgressDto? = null,
     @SerialName("group_title") val groupTitle: String? = null,
     @SerialName("series_volumes") val volumes: List<BookCardDto> = emptyList(),
+    /** Proofread facts, same contract as the card. Null: not known. */
+    @Serializable(with = FlexibleLongOrNull::class)
+    val proofreadChapters: Long? = null,
+    @Serializable(with = FlexibleLongOrNull::class)
+    val proofreadTotal: Long? = null,
+    @Serializable(with = FlexibleLongOrNull::class)
+    val proofreadPercent: Long? = null,
+    val translationQuality: String? = null,
+    val translationBasis: String? = null,
 ) {
+    /** Top-level quality, else the choice object's. */
+    val effectiveTranslationQuality: String?
+        get() = translationQuality ?: choice?.translationQuality
     val seriesTitle: String? get() = groupTitle
     /** Signals object when sent, else the choice object. Same facts. */
     val mergedSignals: SignalsDto?
@@ -244,6 +292,11 @@ data class BookDetailDto(
         choice = choice ?: signals?.let {
             ChoiceDto(it.rating, it.ratingVotes, it.reviewCount, it.readCount)
         },
+        proofreadChapters = proofreadChapters,
+        proofreadTotal = proofreadTotal,
+        proofreadPercent = proofreadPercent,
+        translationQuality = translationQuality,
+        translationBasis = translationBasis,
     )
 }
 

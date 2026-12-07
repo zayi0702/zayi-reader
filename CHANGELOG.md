@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.15.0 — 2026-12-08
+
+See if a book is machine translated. See how much
+proofread is done.
+
+- Book covers show a small badge. "MTL" means rough
+  machine translation. "Proofread 3%" means proofread
+  has started. A tick and "Proofread" means every
+  chapter is done.
+- The book page says it in full. For example:
+  "Translation: Rough machine translation (MTL)" and
+  "Proofread: 150 of 4,857 chapters (3%)".
+- Improved chapters arrive automatically. You do not
+  need to download the book again.
+- Browse has a new Proofread choice. Pick All,
+  Proofread started, Fully proofread, or Not
+  proofread yet.
+- Settings, Look: one switch shows or hides rating,
+  New, proofread and MTL badges on covers.
+
 ## 1.14.5 — 2026-12-08
 
 Improved chapters reach downloaded books.

@@ -181,67 +181,57 @@ fun BookCover(book: BookCard, modifier: Modifier = Modifier) {
                 modifier = Modifier.fillMaxSize(),
             )
         }
-        // "N new" keeps copper: the number is the news. Plain
-        // "New" is neutral. Small covers skip the badge; the
-        // words would wrap and crowd the art.
+        // Top-left chips stack: New first, proofread or MTL
+        // under it. The rating bar owns the bottom. The info
+        // button owns the top right on Continue cards. This
+        // corner is free, so no badge covers another badge.
+        // "N new" and proofread keep copper: the news and the
+        // improvement. Plain "New" and "MTL" stay neutral.
+        // Small covers skip the chips; the words would wrap
+        // and crowd the art.
         // Badge backs are see-through (Zen, 2026-12-07): a light
-        // dark scrim for plain New, copper at 72% for "N new".
-        // White or dark text plus a small shadow keeps the words
-        // legible on light and dark cover art. E-ink stays
-        // solid black and white. A see-through grey would ghost
-        // and the words would fade there.
+        // dark scrim for plain chips, copper at 72% for copper
+        // chips. White or dark text plus a small shadow keeps
+        // the words legible on light and dark cover art. E-ink
+        // stays solid black and white. A see-through grey would
+        // ghost and the words would fade there.
         val badgeTextShadow = if (LocalEink.current) null else Shadow(
             color = Color.Black.copy(alpha = 0.85f),
             offset = Offset(0f, 1f), blurRadius = 2f)
+        val showNewChip = book.isNew || book.newChapters > 0 ||
+            isRecent(book.updatedAt)
+        val proofBadge = proofreadBadge(
+            book.proofreadChapters, book.proofreadTotal,
+            book.proofreadPercent, book.translationQuality,
+            compact = narrowCover)
         if (showBadges && coverWidth >= 80.dp &&
-            (book.isNew || book.newChapters > 0 || isRecent(book.updatedAt))) {
-            val hasCount = book.newChapters > 0
-            Box(
+            (showNewChip || proofBadge != null)) {
+            Column(
                 Modifier.align(Alignment.TopStart)
-                    .padding(if (narrowCover) 6.dp else 8.dp)
-                    .clip(RoundedCornerShape(if (LocalEink.current) 0.dp else 6.dp))
-                    .background(
-                        when {
-                            LocalEink.current && hasCount ->
-                                MaterialTheme.colorScheme.primary
-                            LocalEink.current ->
-                                MaterialTheme.colorScheme.surface
-                            hasCount -> MaterialTheme.colorScheme.primary
-                                .copy(alpha = 0.72f)
-                            else -> Color.Black.copy(alpha = 0.45f)
-                        })
-                    .border(
-                        1.dp,
-                        when {
-                            LocalEink.current ->
-                                MaterialTheme.colorScheme.outline
-                            hasCount -> MaterialTheme.colorScheme.primary
-                                .copy(alpha = 0.72f)
-                            else -> Color.White.copy(alpha = 0.35f)
-                        },
-                        RoundedCornerShape(if (LocalEink.current) 0.dp else 6.dp))
-                    .padding(
-                        horizontal = if (narrowCover) 6.dp else 8.dp,
-                        vertical = 4.dp),
+                    .padding(if (narrowCover) 6.dp else 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Text(
-                    if (hasCount) "${book.newChapters} new" else "New",
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        shadow = if (hasCount && !LocalEink.current) {
-                            // Dark text on copper: a light shadow
-                            // lifts it if the art darkens the copper.
-                            Shadow(
-                                color = Color.White.copy(alpha = 0.45f),
-                                offset = Offset(0f, 1f), blurRadius = 2f)
-                        } else badgeTextShadow),
-                    color = when {
-                        hasCount -> MaterialTheme.colorScheme.onPrimary
-                        LocalEink.current ->
-                            MaterialTheme.colorScheme.onSurface
-                        else -> Color.White
-                    },
-                    maxLines = 1, softWrap = false,
-                )
+                if (showNewChip) {
+                    val hasCount = book.newChapters > 0
+                    CoverChip(
+                        text = if (hasCount) {
+                            "${book.newChapters} new"
+                        } else "New",
+                        copper = hasCount,
+                        narrowCover = narrowCover,
+                        badgeTextShadow = badgeTextShadow,
+                    )
+                }
+                if (proofBadge != null) {
+                    // Copper for proofread words. MTL is the
+                    // one neutral word in this chip.
+                    CoverChip(
+                        text = proofBadge,
+                        copper = proofBadge != "MTL",
+                        narrowCover = narrowCover,
+                        badgeTextShadow = badgeTextShadow,
+                    )
+                }
             }
         }
         // Rating badge on a see-through bottom bar (Zen,
@@ -276,6 +266,70 @@ fun BookCover(book: BookCard, modifier: Modifier = Modifier) {
             }
         }
         }
+    }
+}
+
+/**
+ * One cover chip. Copper chips carry dark text on copper at
+ * 72%. Neutral chips carry white text on a dark scrim at
+ * 45%. E-ink is solid: copper becomes the primary colour,
+ * neutral becomes the surface colour with a hard border.
+ * Words stay 12sp and one line, so a narrow Browse cover
+ * (about 95dp at 360dp wide) still fits "Proofread 3%".
+ */
+@Composable
+private fun CoverChip(
+    text: String,
+    copper: Boolean,
+    narrowCover: Boolean,
+    badgeTextShadow: Shadow?,
+) {
+    val shape = RoundedCornerShape(
+        if (LocalEink.current) 0.dp else 6.dp)
+    Box(
+        Modifier.clip(shape)
+            .background(
+                when {
+                    LocalEink.current && copper ->
+                        MaterialTheme.colorScheme.primary
+                    LocalEink.current ->
+                        MaterialTheme.colorScheme.surface
+                    copper -> MaterialTheme.colorScheme.primary
+                        .copy(alpha = 0.72f)
+                    else -> Color.Black.copy(alpha = 0.45f)
+                })
+            .border(
+                1.dp,
+                when {
+                    LocalEink.current ->
+                        MaterialTheme.colorScheme.outline
+                    copper -> MaterialTheme.colorScheme.primary
+                        .copy(alpha = 0.72f)
+                    else -> Color.White.copy(alpha = 0.35f)
+                },
+                shape)
+            .padding(
+                horizontal = if (narrowCover) 5.dp else 8.dp,
+                vertical = 4.dp),
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.labelMedium.copy(
+                shadow = if (copper && !LocalEink.current) {
+                    // Dark text on copper: a light shadow
+                    // lifts it if the art darkens the copper.
+                    Shadow(
+                        color = Color.White.copy(alpha = 0.45f),
+                        offset = Offset(0f, 1f), blurRadius = 2f)
+                } else badgeTextShadow),
+            color = when {
+                copper -> MaterialTheme.colorScheme.onPrimary
+                LocalEink.current ->
+                    MaterialTheme.colorScheme.onSurface
+                else -> Color.White
+            },
+            maxLines = 1, softWrap = false,
+        )
     }
 }
 
