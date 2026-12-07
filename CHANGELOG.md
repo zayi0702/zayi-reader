@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.8.0 — 2026-12-07
+
+Recap, names, and story arcs.
+
+- Chapter list gains "Where was I? Names and story arcs".
+- Where was I shows the end of the last chapter.
+- Names in this book lists names seen often in chapters you
+  already read. Nothing from ahead, so no spoilers.
+- Story arcs map the book from arc, volume, book, or part
+  titles, or in hundreds of chapters. Tap an arc to jump there.
+  Your arc is marked.
+- All of it runs on this device from the downloaded book.
+
 ## 1.7.0 — 2026-12-07
 
 Read-aloud.

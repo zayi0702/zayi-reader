@@ -97,6 +97,8 @@ import id.zayi.reader.data.PageColumns
 import id.zayi.reader.data.ReaderSettings
 import id.zayi.reader.data.TapAction
 import id.zayi.reader.data.db.AnnotationEntity
+import id.zayi.reader.data.arcGroups
+import id.zayi.reader.data.extractNames
 import id.zayi.reader.data.warmActive
 import id.zayi.reader.data.formatRemaining
 import id.zayi.reader.reader.OpenedBook
@@ -167,6 +169,12 @@ fun ReaderScreen(
     var ttsParagraph by remember { mutableIntStateOf(0) }
     var ttsChapter by remember(bookId) { mutableLongStateOf(-1L) }
     var ttsAdvancePending by remember { mutableStateOf(false) }
+    var showRecapSheet by remember { mutableStateOf(false) }
+    var recapTail by remember(bookId) { mutableStateOf<List<String>>(emptyList()) }
+    var recapNames by remember(bookId) {
+        mutableStateOf<List<Pair<String, Int>>>(emptyList())
+    }
+    var recapLoading by remember { mutableStateOf(false) }
     var position by remember(bookId) { mutableStateOf<ReaderPosition?>(null) }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
     var pageTurns by remember { mutableIntStateOf(0) }
@@ -669,6 +677,40 @@ fun ReaderScreen(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                     )
                 }
+                TextButton(
+                    onClick = {
+                        showRecapSheet = true
+                        recapLoading = true
+                        scope.launch {
+                            val opened = book
+                            val current = position?.chapterIndex ?: 0
+                            if (opened != null) {
+                                val (tail, names) = withContext(Dispatchers.IO) {
+                                    val prev = if (current > 0) {
+                                        ReadiumGateway.chapterParagraphs(
+                                            opened, current - 1)
+                                    } else emptyList()
+                                    // Names from chapters already read,
+                                    // last 30 at most. Never ahead.
+                                    val from = (current - 30).coerceAtLeast(0)
+                                    val chapters = (from..current).map { index ->
+                                        ReadiumGateway.chapterParagraphs(
+                                            opened, index)
+                                    }
+                                    prev.takeLast(3) to extractNames(chapters)
+                                }
+                                recapTail = tail
+                                recapNames = names
+                            }
+                            recapLoading = false
+                        }
+                    },
+                    modifier = Modifier.padding(horizontal = 8.dp)
+                        .heightIn(min = 48.dp),
+                ) {
+                    Text("Where was I? Names and story arcs",
+                        color = colors.accent)
+                }
                 LazyColumn(Modifier.fillMaxHeight(), state = chapterListState) {
                     items(book?.chapters ?: emptyList(), key = { it.index }) { chapter ->
                         val current = position?.chapterIndex == chapter.index.toLong()
@@ -1050,6 +1092,132 @@ fun ReaderScreen(
                     }
                 },
             )
+        }
+    }
+
+    if (showRecapSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showRecapSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = colors.panel, contentColor = colors.text,
+            scrimColor = if (eink) Color.Transparent
+                else MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f),
+            shape = RoundedCornerShape(
+                topStart = if (eink) 0.dp else 12.dp,
+                topEnd = if (eink) 0.dp else 12.dp),
+        ) {
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp, vertical = 8.dp),
+            ) {
+                Text("Where was I?", style = MaterialTheme.typography.titleLarge,
+                    color = colors.text)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    position?.chapterTitle
+                        ?: position?.let { formatChapterLabel(it.chapterIndex) }
+                        ?: "",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = colors.muted,
+                )
+                Spacer(Modifier.height(12.dp))
+                if (recapLoading) {
+                    Text("Reading the last chapter for you.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.muted)
+                } else if (recapTail.isEmpty()) {
+                    Text(
+                        "You are near the start. Nothing to recap yet.",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = colors.muted,
+                    )
+                } else {
+                    Text("End of the last chapter",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = colors.text)
+                    Spacer(Modifier.height(8.dp))
+                    recapTail.forEach { paragraph ->
+                        Text(paragraph,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = colors.text)
+                        Spacer(Modifier.height(8.dp))
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+                Text("Names in this book",
+                    style = MaterialTheme.typography.titleLarge, color = colors.text)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Names seen often in chapters you already read. " +
+                        "Nothing from ahead, so no spoilers.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.muted,
+                )
+                Spacer(Modifier.height(8.dp))
+                if (!recapLoading && recapNames.isEmpty()) {
+                    Text("No names found yet. Read a little more.",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = colors.muted)
+                }
+                recapNames.forEach { (name, count) ->
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(name, style = MaterialTheme.typography.bodyLarge,
+                            color = colors.text, modifier = Modifier.weight(1f))
+                        Text("seen $count times",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.muted)
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+                Text("Story arcs", style = MaterialTheme.typography.titleLarge,
+                    color = colors.text)
+                Spacer(Modifier.height(8.dp))
+                val arcs = arcGroups(book?.chapters?.map { it.title }
+                    ?: emptyList())
+                val currentIndex = position?.chapterIndex?.toInt() ?: 0
+                arcs.forEach { arc ->
+                    val here = currentIndex in arc.fromChapter..arc.toChapter
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clickable {
+                                val frag = fragment
+                                val opened = book
+                                if (frag != null && opened != null) {
+                                    contextStrip = null
+                                    ReadiumGateway.goToChapter(
+                                        frag, opened, arc.fromChapter.toLong())
+                                    showRecapSheet = false
+                                }
+                            }
+                            .heightIn(min = 56.dp)
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                arc.label,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = if (here) colors.accent else colors.text,
+                            )
+                            Text(
+                                "Chapters ${arc.fromChapter + 1} to " +
+                                    "${arc.toChapter + 1}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.muted,
+                            )
+                        }
+                        if (here) {
+                            Text("You are here",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.accent)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(24.dp))
+            }
         }
     }
 

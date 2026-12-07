@@ -195,6 +195,28 @@ class CoreLogicTest {
     }
 
     @Test
+    fun namesAndArcsAreSpoilerSafe() {
+        val chapters = listOf(listOf(
+            "The road led to Kestrel Town, and Mara Vane smiled.",
+            "Mara Vane opened the gate. The bell rang for Mara Vane.",
+            "Later, Mara Vane left Kestrel Town behind.",
+        ))
+        val names = id.zayi.reader.data.extractNames(chapters)
+        assertTrue(names.any { it.first == "Mara Vane" })
+        assertFalse(names.any { it.first == "The" })
+        val arcs = id.zayi.reader.data.arcGroups(listOf(
+            "Chapter 1", "Arc 1: Beginnings", "Chapter 3",
+            "Arc 2: The Fall", "Chapter 5"))
+        assertEquals(3, arcs.size)
+        assertEquals("Opening", arcs[0].label)
+        assertTrue(arcs[1].label.startsWith("Arc 1"))
+        val chunks = id.zayi.reader.data.arcGroups(
+            (1..250).map { "Chapter $it" })
+        assertEquals(3, chunks.size)
+        assertEquals("Chapters 201 to 250", chunks[2].label)
+    }
+
+    @Test
     fun loginWireShapeIsSnakeCaseAndHidesPassword() {
         val req = LoginRequestDto("fake-id", "fake-pass", "Fake Phone")
         val wire = TestJson.encodeToString(req)

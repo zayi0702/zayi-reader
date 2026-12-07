@@ -57,3 +57,9 @@ it. Tests pass. Device proof pending.
 Read-aloud: device TTS over chapter paragraphs, chapter
 auto-advance, speed/pitch, sleep timer. Tests pass. Device
 proof pending (voice quality needs the phone).
+
+## 1.8.0 — 2026-12-07
+
+Where-was-I recap (end of last chapter), spoiler-safe name
+glossary from read chapters, story arc map. Local extraction,
+no server change. Tests pass. Device proof pending.
