@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.14.1 — 2026-12-07
+
+Audit round two.
+
+- Closing the Genre menu any way applies your picks
+  once, not only the Done button.
+- Quotes sheet height is bounded, so it never takes
+  the whole screen on a tall phone.
+- Lint is clean of errors. Dependency upgrades stay
+  pinned on purpose until a tested upgrade round.
+
 ## 1.14.0 — 2026-12-07
 
 Finish pass: faster, steadier, nothing lost.

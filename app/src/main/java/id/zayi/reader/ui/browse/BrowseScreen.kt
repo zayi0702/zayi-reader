@@ -561,7 +561,11 @@ fun BrowseScreen(
                 value = genreDropdownLabel(selectedGenres),
                 active = selectedGenres.isNotEmpty(),
                 expanded = openMenu == "genre",
-                onExpandedChange = { openMenu = if (it) "genre" else null },
+                onExpandedChange = {
+                    // Closing any way applies the picks once.
+                    if (!it && openMenu == "genre") reload()
+                    openMenu = if (it) "genre" else null
+                },
                 semanticsLabel = "Genre, " +
                     genreWords(selectedGenres) + ", tap to change",
                 modifier = Modifier.weight(1f),

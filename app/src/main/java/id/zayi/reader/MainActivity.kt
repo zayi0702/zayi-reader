@@ -108,6 +108,9 @@ class MainActivity : FragmentActivity() {
         (application as? ZayiApp)?.settings?.flush()
     }
 
+    // Volume keys turn pages. The override itself is the
+    // documented Activity hook; lint flags the super call.
+    @android.annotation.SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean =
         VolumeKeyBus.onKey(event) || super.dispatchKeyEvent(event)
 }

@@ -2025,7 +2025,9 @@ private fun NotesSheet(
     // Lazy: saved quotes and chapter paragraphs compose
     // only near the screen, however many there are.
     LazyColumn(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        Modifier.fillMaxWidth()
+            .heightIn(max = 640.dp)
+            .padding(horizontal = 16.dp),
         contentPadding = androidx.compose.foundation.layout
             .PaddingValues(vertical = 8.dp),
     ) {

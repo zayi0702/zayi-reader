@@ -832,3 +832,12 @@ destructive Room fallback removed so updates never wipe
 progress/downloads/quotes/sessions. Tests pass incl 2 new.
 APK 19,427,040 bytes, SHA-256
 6596093d346f432ded79e937a0df502e06e2df458c951f1089c57aeed7724463.
+
+## 1.14.1 — 2026-12-07
+
+Audit round two: Genre menu close applies picks once;
+quotes sheet height bounded 640dp; lint RestrictedApi
+false-positive suppressed on volume-key override.
+Dependency upgrades pinned deliberately. Tests pass.
+APK 19,427,168 bytes, SHA-256
+bb45ba96f812accf8e3ba656559954ecc5d114e87ac77099130b1027def973ed.
