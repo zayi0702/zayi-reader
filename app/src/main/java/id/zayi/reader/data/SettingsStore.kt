@@ -15,6 +15,15 @@ enum class FontChoice { SERIF, SANS, CUSTOM }
 /** Automatic day/night theme switching. */
 enum class AutoTheme { OFF, SYSTEM, SCHEDULE }
 
+/** What a tap zone does. Remappable in the reader Text settings. */
+enum class TapAction { BACK, FORWARD, BARS, OFF }
+
+/** Page background choices beyond the four themes. */
+enum class PageBackground { THEME, PAPER, CREAM, SAND, SLATE, BLACK }
+
+/** Columns: one page, or two pages side by side on a tablet. */
+enum class PageColumns { AUTO, ONE, TWO }
+
 /** Reader and app settings. Plain preferences; no secrets here. */
 /** Where app updates come from. Machinery, not a user setting. */
 const val UPDATE_REPO = "zayi0702/zayi-reader"
@@ -52,6 +61,24 @@ data class ReaderSettings(
     val keepOneLine: Boolean = true,
     /** Show remaining time in chapter and book in the reader chrome. */
     val showRemainingTime: Boolean = true,
+    /** Tap zone actions: left, centre, right. */
+    val tapLeft: TapAction = TapAction.BACK,
+    val tapCentre: TapAction = TapAction.BARS,
+    val tapRight: TapAction = TapAction.FORWARD,
+    /** Large forward zone for e-ink: right 60% turns forward. */
+    val einkZones: Boolean = false,
+    val background: PageBackground = PageBackground.THEME,
+    val columns: PageColumns = PageColumns.AUTO,
+    /** Reading ruler: a guide band you drag down the page. */
+    val ruler: Boolean = false,
+    /** Ruler position, 0 top to 1 bottom. */
+    val rulerPos: Float = 0.4f,
+    /** Auto page turn every N seconds. 0 is off. */
+    val autoTurnSeconds: Int = 0,
+    /** Warm filter on a schedule, evening to morning. */
+    val warmSchedule: Boolean = false,
+    val warmStartHour: Int = 20,
+    val warmEndHour: Int = 6,
 )
 
 data class AppSettings(
@@ -107,6 +134,18 @@ class SettingsStore(context: Context) {
                 blueLightOpacity = prefs.getFloat("blue_light_opacity", 0.35f),
                 keepOneLine = prefs.getBoolean("keep_one_line", true),
                 showRemainingTime = prefs.getBoolean("show_remaining", true),
+                tapLeft = enumOr("tap_left", TapAction.BACK),
+                tapCentre = enumOr("tap_centre", TapAction.BARS),
+                tapRight = enumOr("tap_right", TapAction.FORWARD),
+                einkZones = prefs.getBoolean("eink_zones", false),
+                background = enumOr("page_background", PageBackground.THEME),
+                columns = enumOr("page_columns", PageColumns.AUTO),
+                ruler = prefs.getBoolean("ruler", false),
+                rulerPos = prefs.getFloat("ruler_pos", 0.4f),
+                autoTurnSeconds = prefs.getInt("auto_turn_seconds", 0),
+                warmSchedule = prefs.getBoolean("warm_schedule", false),
+                warmStartHour = prefs.getInt("warm_start_hour", 20).coerceIn(0, 23),
+                warmEndHour = prefs.getInt("warm_end_hour", 6).coerceIn(0, 23),
             ),
             wifiOnlyDownloads = prefs.getBoolean("wifi_only", true),
             dailyDigest = prefs.getBoolean("daily_digest", true),
@@ -149,6 +188,18 @@ class SettingsStore(context: Context) {
             .putFloat("blue_light_opacity", next.reader.blueLightOpacity)
             .putBoolean("keep_one_line", next.reader.keepOneLine)
             .putBoolean("show_remaining", next.reader.showRemainingTime)
+            .putString("tap_left", next.reader.tapLeft.name)
+            .putString("tap_centre", next.reader.tapCentre.name)
+            .putString("tap_right", next.reader.tapRight.name)
+            .putBoolean("eink_zones", next.reader.einkZones)
+            .putString("page_background", next.reader.background.name)
+            .putString("page_columns", next.reader.columns.name)
+            .putBoolean("ruler", next.reader.ruler)
+            .putFloat("ruler_pos", next.reader.rulerPos)
+            .putInt("auto_turn_seconds", next.reader.autoTurnSeconds)
+            .putBoolean("warm_schedule", next.reader.warmSchedule)
+            .putInt("warm_start_hour", next.reader.warmStartHour)
+            .putInt("warm_end_hour", next.reader.warmEndHour)
             .putBoolean("wifi_only", next.wifiOnlyDownloads)
             .putBoolean("daily_digest", next.dailyDigest)
             .putString("updates_repo", next.updatesRepo)
@@ -189,3 +240,8 @@ fun formatRemaining(chapterMinutes: Double?, bookMinutes: Double?): String {
     val book = bookMinutes?.let { "about ${span(it)} left in book" }
     return listOfNotNull(chapter, book).joinToString(" · ")
 }
+
+/** True when the warm filter schedule is active at [hour]. Wraps midnight. */
+fun warmActive(hour: Int, startHour: Int, endHour: Int): Boolean =
+    if (startHour <= endHour) hour in startHour until endHour
+    else hour >= startHour || hour < endHour

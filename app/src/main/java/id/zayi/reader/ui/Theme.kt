@@ -162,11 +162,43 @@ fun ZayiTheme(theme: AppTheme, content: @Composable () -> Unit) {
 /** Reader colours per theme, shared by the reader chrome and Readium prefs. */
 data class ReaderColors(val bg: Color, val text: Color, val muted: Color, val accent: Color, val panel: Color, val line: Color)
 
-fun readerColors(theme: ReaderTheme): ReaderColors = when (theme) {
-    ReaderTheme.DARK -> ReaderColors(House.Bg, House.Text, House.Muted, House.Copper, House.Panel, House.Line)
-    ReaderTheme.LIGHT -> ReaderColors(House.LightBg, House.LightText, House.LightMuted, House.LightAccent, House.LightPanel, House.LightLine)
-    ReaderTheme.SEPIA -> ReaderColors(House.SepiaBg, House.SepiaText, House.SepiaMuted, House.SepiaAccent, House.SepiaPanel, House.SepiaLine)
-    ReaderTheme.EINK -> ReaderColors(Color.White, Color.Black, Color(0xFF333333), Color.Black, Color.White, Color.Black)
+fun readerColors(
+    theme: ReaderTheme,
+    background: id.zayi.reader.data.PageBackground =
+        id.zayi.reader.data.PageBackground.THEME,
+): ReaderColors {
+    val base = when (theme) {
+        ReaderTheme.DARK -> ReaderColors(House.Bg, House.Text, House.Muted, House.Copper, House.Panel, House.Line)
+        ReaderTheme.LIGHT -> ReaderColors(House.LightBg, House.LightText, House.LightMuted, House.LightAccent, House.LightPanel, House.LightLine)
+        ReaderTheme.SEPIA -> ReaderColors(House.SepiaBg, House.SepiaText, House.SepiaMuted, House.SepiaAccent, House.SepiaPanel, House.SepiaLine)
+        ReaderTheme.EINK -> ReaderColors(Color.White, Color.Black, Color(0xFF333333), Color.Black, Color.White, Color.Black)
+    }
+    if (theme == ReaderTheme.EINK) return base
+    // Custom page backgrounds. Text colour pairs with the background
+    // so contrast stays readable in every choice.
+    return when (background) {
+        id.zayi.reader.data.PageBackground.THEME -> base
+        id.zayi.reader.data.PageBackground.PAPER -> base.copy(
+            bg = Color(0xFFFAF7F0), text = Color(0xFF22201C),
+            muted = Color(0xFF6B665C), panel = Color(0xFFF1EBDD),
+            line = Color(0xFFDDD3BE))
+        id.zayi.reader.data.PageBackground.CREAM -> base.copy(
+            bg = Color(0xFFF5E9D3), text = Color(0xFF3A2E1F),
+            muted = Color(0xFF7A6A52), panel = Color(0xFFEDDCBE),
+            line = Color(0xFFD9C49A))
+        id.zayi.reader.data.PageBackground.SAND -> base.copy(
+            bg = Color(0xFFE8DCC8), text = Color(0xFF33302A),
+            muted = Color(0xFF71685A), panel = Color(0xFFDCCDB2),
+            line = Color(0xFFC4B294))
+        id.zayi.reader.data.PageBackground.SLATE -> base.copy(
+            bg = Color(0xFF2B3138), text = Color(0xFFE4E8EC),
+            muted = Color(0xFF9AA6B2), panel = Color(0xFF343C45),
+            line = Color(0xFF46525E))
+        id.zayi.reader.data.PageBackground.BLACK -> base.copy(
+            bg = Color.Black, text = Color(0xFFE8E8E8),
+            muted = Color(0xFF9A9A9A), panel = Color(0xFF141414),
+            line = Color(0xFF2A2A2A))
+    }
 }
 
 val SerifFamily = FontFamily.Serif

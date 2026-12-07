@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.5.0 — 2026-12-07
+
+Reader controls.
+
+- Tap zones can be changed: left, centre, and right tap each can
+  turn back, turn forward, show or hide the bars, or do nothing.
+  A large next-page zone option helps on e-ink.
+- Page backgrounds: Paper, Cream, Sand, Slate, Black, or the
+  theme colour. Text colour pairs with the background.
+- Two pages side by side for tablets, or one page, or auto.
+- Reading ruler: a guide band you drag down the page.
+- Auto page turn every 5 to 60 seconds. It pauses while the bars
+  are open. In scroll mode it scrolls for you.
+- Warm filter on a schedule: set the evening start and morning
+  end. Manual warm filter still works.
+
 ## 1.4.0 — 2026-12-07
 
 Reading statistics and planning.

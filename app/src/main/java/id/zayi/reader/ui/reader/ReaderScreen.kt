@@ -87,7 +87,11 @@ import id.zayi.reader.ZayiApp
 import id.zayi.reader.data.FontChoice
 import id.zayi.reader.data.FontStore
 import id.zayi.reader.data.ReaderAlignment
+import id.zayi.reader.data.PageBackground
+import id.zayi.reader.data.PageColumns
 import id.zayi.reader.data.ReaderSettings
+import id.zayi.reader.data.TapAction
+import id.zayi.reader.data.warmActive
 import id.zayi.reader.data.formatRemaining
 import id.zayi.reader.reader.OpenedBook
 import id.zayi.reader.reader.ReaderPosition
@@ -135,7 +139,7 @@ fun ReaderScreen(
     val readerSettings = if (autoReaderTheme != null &&
         storedReader.theme != ReaderTheme.EINK
     ) storedReader.copy(theme = autoReaderTheme) else storedReader
-    val colors = readerColors(readerSettings.theme)
+    val colors = readerColors(readerSettings.theme, readerSettings.background)
     val eink = readerSettings.theme == ReaderTheme.EINK
     val density = LocalDensity.current
 
@@ -168,6 +172,21 @@ fun ReaderScreen(
     val stripBand = if (readerSettings.keepOneLine && !readerSettings.scroll) {
         (readerSettings.fontScale * 16 * readerSettings.lineHeight * 1.15).dp + 9.dp
     } else 0.dp
+
+    var nowHour by remember {
+        mutableIntStateOf(java.util.Calendar.getInstance()
+            .get(java.util.Calendar.HOUR_OF_DAY))
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            nowHour = java.util.Calendar.getInstance()
+                .get(java.util.Calendar.HOUR_OF_DAY)
+            kotlinx.coroutines.delay(60_000)
+        }
+    }
+    val warmOn = readerSettings.blueLight ||
+        (readerSettings.warmSchedule && warmActive(
+            nowHour, readerSettings.warmStartHour, readerSettings.warmEndHour))
 
     // The drawer opens at the current chapter, not Chapter 1 (defect 1).
     LaunchedEffect(drawerState.isOpen, position?.chapterIndex, book) {
@@ -239,6 +258,23 @@ fun ReaderScreen(
         // the flash is expected. Nothing to force from the app in V1-basic.
     }
 
+    // Auto page turn. Pauses while bars, sheet, or drawer are open.
+    LaunchedEffect(
+        readerSettings.autoTurnSeconds, chrome, showTextSheet,
+        drawerState.isOpen, fragment,
+    ) {
+        val seconds = readerSettings.autoTurnSeconds
+        if (seconds > 0 && !chrome && !showTextSheet &&
+            !drawerState.isOpen && fragment != null
+        ) {
+            while (true) {
+                kotlinx.coroutines.delay(seconds * 1000L)
+                turn(true)
+            }
+        }
+    }
+
+
     suspend fun openBook() {
         error = null
         try {
@@ -271,19 +307,32 @@ fun ReaderScreen(
             ) { x, y, _, _ ->
                 val w = containerSize.width.toFloat()
                 val h = containerSize.height.toFloat()
-                when {
-                    w <= 0f || h <= 0f -> false
-                    y < h / 8f || y > h * 7f / 8f -> {
-                        chrome = !chrome
-                        true
+                if (w <= 0f || h <= 0f) {
+                    false
+                } else if (y < h / 8f || y > h * 7f / 8f) {
+                    chrome = !chrome
+                    true
+                } else {
+                    // Remappable zones. E-ink zones make the forward
+                    // area large: right 60% turns forward.
+                    val action = if (readerSettings.einkZones) {
+                        when {
+                            x < w * 0.2f -> TapAction.BACK
+                            x > w * 0.4f -> TapAction.FORWARD
+                            else -> TapAction.BARS
+                        }
+                    } else when {
+                        x < w / 4f -> readerSettings.tapLeft
+                        x > w * 3f / 4f -> readerSettings.tapRight
+                        else -> readerSettings.tapCentre
                     }
-                    x < w / 4f -> { turn(false); true }
-                    x > w * 3f / 4f -> { turn(true); true }
-                    else -> {
-                        // Centre tap: show or hide chrome, like Moon+.
-                        chrome = !chrome
-                        true
+                    when (action) {
+                        TapAction.BACK -> turn(false)
+                        TapAction.FORWARD -> turn(true)
+                        TapAction.BARS -> chrome = !chrome
+                        TapAction.OFF -> Unit
                     }
+                    true
                 }
             }
             fragment = nav
@@ -769,10 +818,43 @@ fun ReaderScreen(
                     }
                 }
             }
+            // Reading ruler: a guide band. Drag it down the page.
+            if (readerSettings.ruler && book != null) {
+                val rulerHeight = with(density) {
+                    (lineHeightPx() * 2).toDp()
+                }
+                Box(
+                    Modifier.fillMaxWidth().height(rulerHeight)
+                        .align(Alignment.TopCenter)
+                        .padding(
+                            top = (56.dp + stripBand) +
+                                (containerSize.height.dp *
+                                    readerSettings.rulerPos) -
+                                rulerHeight / 2,
+                        )
+                        .background(colors.accent.copy(alpha = 0.12f))
+                        .border(1.dp, colors.accent.copy(alpha = 0.5f))
+                        .pointerInput(Unit) {
+                            detectVerticalDragGestures { change, dragAmount ->
+                                change.consume()
+                                val h = containerSize.height.toFloat()
+                                if (h > 0) {
+                                    val next = (readerSettings.rulerPos +
+                                        dragAmount / h).coerceIn(0f, 1f)
+                                    app.settings.update {
+                                        it.copy(reader = it.reader.copy(
+                                            rulerPos = next))
+                                    }
+                                }
+                            }
+                        },
+                )
+            }
+
             // Warm blue-light filter over page and chrome. A plain
             // overlay; touches pass through because it has no pointer
             // input. Never in e-ink mode.
-            if (readerSettings.blueLight && !eink && book != null) {
+            if (warmOn && !eink && book != null) {
                 Box(
                     Modifier.fillMaxSize().background(
                         Color(0xFFFF8C2E).copy(
@@ -1169,6 +1251,185 @@ private fun TextSettingsSheet(
             "Volume keys turn pages", settings.volumeKeys,
             textColor, accentColor, panelColor, mutedColor,
         ) { onChange(settings.copy(volumeKeys = it)) }
+
+        Spacer(Modifier.height(16.dp))
+        Text("Tap zones", style = MaterialTheme.typography.bodyLarge, color = textColor)
+        Text(
+            "Tap a row to change what that part of the page does.",
+            style = MaterialTheme.typography.bodyMedium, color = mutedColor,
+        )
+        fun nextAction(a: TapAction): TapAction = when (a) {
+            TapAction.BACK -> TapAction.FORWARD
+            TapAction.FORWARD -> TapAction.BARS
+            TapAction.BARS -> TapAction.OFF
+            TapAction.OFF -> TapAction.BACK
+        }
+        fun actionLabel(a: TapAction): String = when (a) {
+            TapAction.BACK -> "Previous page"
+            TapAction.FORWARD -> "Next page"
+            TapAction.BARS -> "Show or hide bars"
+            TapAction.OFF -> "Nothing"
+        }
+        listOf(
+            Triple("Left tap", settings.tapLeft) { a: TapAction ->
+                onChange(settings.copy(tapLeft = a)) },
+            Triple("Centre tap", settings.tapCentre) { a: TapAction ->
+                onChange(settings.copy(tapCentre = a)) },
+            Triple("Right tap", settings.tapRight) { a: TapAction ->
+                onChange(settings.copy(tapRight = a)) },
+        ).forEach { (label, action, apply) ->
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                    .clickable { apply(nextAction(action)) },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(label, style = MaterialTheme.typography.bodyLarge,
+                    color = textColor, modifier = Modifier.weight(1f))
+                Text(actionLabel(action),
+                    style = MaterialTheme.typography.bodyLarge, color = accentColor)
+            }
+        }
+        SwitchLine(
+            "Large next-page zone (for e-ink)", settings.einkZones,
+            textColor, accentColor, panelColor, mutedColor,
+        ) { onChange(settings.copy(einkZones = it)) }
+
+        Spacer(Modifier.height(16.dp))
+        Text("Page background", style = MaterialTheme.typography.bodyLarge, color = textColor)
+        Row(Modifier.fillMaxWidth()) {
+            listOf(
+                PageBackground.THEME to "Theme",
+                PageBackground.PAPER to "Paper",
+                PageBackground.CREAM to "Cream",
+            ).forEach { (bg, label) ->
+                TextButton(
+                    onClick = { onChange(settings.copy(background = bg)) },
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                ) {
+                    Text(
+                        if (settings.background == bg) "● $label" else label,
+                        color = if (settings.background == bg) accentColor
+                        else mutedColor,
+                    )
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth()) {
+            listOf(
+                PageBackground.SAND to "Sand",
+                PageBackground.SLATE to "Slate",
+                PageBackground.BLACK to "Black",
+            ).forEach { (bg, label) ->
+                TextButton(
+                    onClick = { onChange(settings.copy(background = bg)) },
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                ) {
+                    Text(
+                        if (settings.background == bg) "● $label" else label,
+                        color = if (settings.background == bg) accentColor
+                        else mutedColor,
+                    )
+                }
+            }
+        }
+
+        Text("Pages side by side", style = MaterialTheme.typography.bodyLarge, color = textColor)
+        Row(Modifier.fillMaxWidth()) {
+            listOf(
+                PageColumns.AUTO to "Auto",
+                PageColumns.ONE to "One page",
+                PageColumns.TWO to "Two pages",
+            ).forEach { (cols, label) ->
+                TextButton(
+                    onClick = { onChange(settings.copy(columns = cols)) },
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                ) {
+                    Text(
+                        if (settings.columns == cols) "● $label" else label,
+                        color = if (settings.columns == cols) accentColor
+                        else mutedColor,
+                    )
+                }
+            }
+        }
+        Text(
+            "Two pages works best on a tablet in landscape.",
+            style = MaterialTheme.typography.bodyMedium, color = mutedColor,
+        )
+
+        SwitchLine(
+            "Reading ruler", settings.ruler,
+            textColor, accentColor, panelColor, mutedColor,
+        ) { onChange(settings.copy(ruler = it)) }
+        if (settings.ruler) {
+            Text(
+                "Drag the band down the page to follow the line.",
+                style = MaterialTheme.typography.bodyMedium, color = mutedColor,
+            )
+        }
+
+        SettingSlider(
+            label = "Auto page turn",
+            valueText = if (settings.autoTurnSeconds == 0) "Off"
+                else "Every ${settings.autoTurnSeconds} s",
+            value = settings.autoTurnSeconds.toFloat(), range = 0f..60f,
+            textColor = textColor, mutedColor = mutedColor,
+            accentColor = accentColor, trackColor = trackColor,
+        ) {
+            val seconds = it.toInt()
+            onChange(settings.copy(
+                autoTurnSeconds = if (seconds < 5) 0 else seconds))
+        }
+        Text(
+            "Auto turn pauses while the bars are open. " +
+                "In scroll mode it scrolls for you.",
+            style = MaterialTheme.typography.bodyMedium, color = mutedColor,
+        )
+
+        if (!eink) {
+            SwitchLine(
+                "Warm filter on a schedule", settings.warmSchedule,
+                textColor, accentColor, panelColor, mutedColor,
+            ) { onChange(settings.copy(warmSchedule = it)) }
+            if (settings.warmSchedule) {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Warm from", style = MaterialTheme.typography.bodyLarge,
+                        color = textColor, modifier = Modifier.weight(1f))
+                    TextButton(
+                        onClick = { onChange(settings.copy(
+                            warmStartHour = (settings.warmStartHour + 23) % 24)) },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text("− 1 h", color = accentColor) }
+                    Text("%02d:00".format(settings.warmStartHour), color = textColor)
+                    TextButton(
+                        onClick = { onChange(settings.copy(
+                            warmStartHour = (settings.warmStartHour + 1) % 24)) },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text("+ 1 h", color = accentColor) }
+                }
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Warm until", style = MaterialTheme.typography.bodyLarge,
+                        color = textColor, modifier = Modifier.weight(1f))
+                    TextButton(
+                        onClick = { onChange(settings.copy(
+                            warmEndHour = (settings.warmEndHour + 23) % 24)) },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text("− 1 h", color = accentColor) }
+                    Text("%02d:00".format(settings.warmEndHour), color = textColor)
+                    TextButton(
+                        onClick = { onChange(settings.copy(
+                            warmEndHour = (settings.warmEndHour + 1) % 24)) },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text("+ 1 h", color = accentColor) }
+                }
+            }
+        }
         Spacer(Modifier.height(24.dp))
     }
 }

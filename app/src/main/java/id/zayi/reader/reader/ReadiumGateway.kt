@@ -275,7 +275,7 @@ object ReadiumGateway {
     }
 
     fun preferences(settings: ReaderSettings): org.readium.r2.navigator.epub.EpubPreferences {
-        val colors = readerColors(settings.theme)
+        val colors = readerColors(settings.theme, settings.background)
         return org.readium.r2.navigator.epub.EpubPreferences(
             theme = when (settings.theme) {
                 ReaderTheme.DARK -> Theme.DARK
@@ -312,6 +312,14 @@ object ReadiumGateway {
             lineHeight = settings.lineHeight,
             pageMargins = settings.pageMargins,
             scroll = settings.scroll,
+            columnCount = when (settings.columns) {
+                id.zayi.reader.data.PageColumns.AUTO ->
+                    org.readium.r2.navigator.preferences.ColumnCount.AUTO
+                id.zayi.reader.data.PageColumns.ONE ->
+                    org.readium.r2.navigator.preferences.ColumnCount.ONE
+                id.zayi.reader.data.PageColumns.TWO ->
+                    org.readium.r2.navigator.preferences.ColumnCount.TWO
+            },
             publisherStyles = false,
             paragraphSpacing = settings.paragraphSpacing,
             paragraphIndent = settings.paragraphIndent,

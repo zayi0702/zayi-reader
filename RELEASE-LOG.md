@@ -36,3 +36,10 @@ Statistics, gentle streak, pace by genre (session log, DB v2 with
 proper migration), download search/sort, where-you-left-off,
 catch-up + finish planner, author shelf, series map numbering.
 Tests pass. Device proof pending.
+
+## 1.5.0 — 2026-12-07
+
+Remappable tap zones + e-ink large forward zone, page
+backgrounds, two-page tablet columns (Readium ColumnCount),
+reading ruler, auto page turn / auto-scroll, warm filter
+schedule. Tests pass. Device proof pending.
