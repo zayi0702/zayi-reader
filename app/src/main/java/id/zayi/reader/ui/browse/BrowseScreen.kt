@@ -1,7 +1,10 @@
 package id.zayi.reader.ui.browse
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -14,18 +17,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.LazyGridState
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -43,15 +47,23 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import id.zayi.reader.ZayiApp
 import id.zayi.reader.data.BookCard
 import id.zayi.reader.data.api.isAuthError
 import id.zayi.reader.data.api.plainErrorMessage
 import id.zayi.reader.ui.House
+import id.zayi.reader.ui.LocalEink
 import id.zayi.reader.ui.common.BookGridCard
 import id.zayi.reader.ui.common.EmptyState
 import id.zayi.reader.ui.common.ErrorState
@@ -208,6 +220,11 @@ fun BrowseScreen(
     }
 
     Column(Modifier.fillMaxSize()) {
+        // Compact persistent menu (Zen, 2026-12-07): search,
+        // genre, status, sort, and chapter range stay on screen
+        // and apply during search, but they take less height.
+        // Chip rows are 44dp tall, so every chip keeps a 44dp
+        // tap target. Search is 52dp. Chapter fields are 48dp.
         OutlinedTextField(
             value = query,
             onValueChange = { text ->
@@ -220,7 +237,7 @@ fun BrowseScreen(
                     loading = false
                 }
             },
-            label = { Text("Search title or author") },
+            placeholder = { Text("Search title or author") },
             leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
             trailingIcon = {
                 if (query.isNotEmpty()) {
@@ -230,8 +247,11 @@ fun BrowseScreen(
                 }
             },
             singleLine = true,
-            modifier = Modifier.fillMaxWidth().padding(16.dp)
-                .heightIn(min = 56.dp).focusRequester(searchFocus),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            modifier = Modifier.fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)
+                .height(52.dp).focusRequester(searchFocus)
+                .semantics { contentDescription = "Search title or author" },
         )
 
         // Filters stay visible while searching, and they apply.
@@ -239,82 +259,70 @@ fun BrowseScreen(
             if (genres.isNotEmpty()) {
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.height(44.dp),
                 ) {
-                    item {
-                        Text(
-                            "Genre", style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    item { FilterHeading("Genre") }
                     items(genres) { genre ->
-                        FilterChip(
-                            colors = chipColors(),
+                        CompactFilterChip(
+                            label = genre,
                             selected = genre in selectedGenres,
-                            onClick = {
-                                selectedGenres = if (genre in selectedGenres)
-                                    selectedGenres - genre else selectedGenres + genre
-                                reload()
-                            },
-                            label = { Text(genre) },
-                            modifier = Modifier.heightIn(min = House.MinTarget),
-                        )
+                            role = Role.Checkbox,
+                        ) {
+                            selectedGenres = if (genre in selectedGenres)
+                                selectedGenres - genre else selectedGenres + genre
+                            reload()
+                        }
                     }
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(4.dp))
             }
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.height(44.dp),
             ) {
+                item { FilterHeading("Status") }
                 item {
-                    Text(
-                        "Status", style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                item {
-                    FilterChip(status == null, { status = null; reload() },
-                        { Text("Any") }, Modifier.heightIn(min = House.MinTarget),
-                        colors = chipColors())
+                    CompactFilterChip("Any", status == null, Role.RadioButton) {
+                        status = null; reload()
+                    }
                 }
                 items(listOf("ongoing" to "Ongoing", "completed" to "Completed",
                     "unknown" to "Not known")) { (value, label) ->
-                    FilterChip(status == value, { status = value; reload() },
-                        { Text(label) }, Modifier.heightIn(min = House.MinTarget),
-                        colors = chipColors())
+                    CompactFilterChip(label, status == value, Role.RadioButton) {
+                        status = value; reload()
+                    }
                 }
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(4.dp))
             // Sort gets its own labelled row. It used to sit after the
             // status chips in one scroll row, where nobody found it.
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.height(44.dp),
             ) {
-                item {
-                    Text(
-                        "Sort by", style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                item { FilterHeading("Sort") }
                 items(listOf(
-                    "updated" to "Recently updated",
+                    "updated" to "Updated",
                     "chapters" to "Most chapters",
                     "title" to "Title A to Z",
                 )) { (value, label) ->
-                    FilterChip(sort == value, { sort = value; reload() },
-                        { Text(label) }, Modifier.heightIn(min = House.MinTarget),
-                        colors = chipColors())
+                    CompactFilterChip(label, sort == value, Role.RadioButton) {
+                        sort = value; reload()
+                    }
                 }
             }
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                Modifier.fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                FilterHeading("Chapters", widthDp = 68)
                 OutlinedTextField(
                     value = minCh,
                     onValueChange = {
@@ -326,10 +334,21 @@ fun BrowseScreen(
                             delay(600); reload()
                         }
                     },
-                    label = { Text("At least (chapters)") }, singleLine = true,
-                    modifier = Modifier.weight(1f).heightIn(min = 56.dp),
+                    placeholder = { Text("Min") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number,
+                        imeAction = ImeAction.Next),
+                    modifier = Modifier.weight(1f).height(48.dp)
+                        .semantics {
+                            contentDescription = "At least chapters"
+                        },
                 )
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "to", style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.width(8.dp))
                 OutlinedTextField(
                     value = maxCh,
                     onValueChange = {
@@ -339,8 +358,14 @@ fun BrowseScreen(
                             delay(600); reload()
                         }
                     },
-                    label = { Text("At most (chapters)") }, singleLine = true,
-                    modifier = Modifier.weight(1f).heightIn(min = 56.dp),
+                    placeholder = { Text("Max") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number,
+                        imeAction = ImeAction.Done),
+                    modifier = Modifier.weight(1f).height(48.dp)
+                        .semantics {
+                            contentDescription = "At most chapters"
+                        },
                 )
             }
         }
@@ -380,7 +405,7 @@ fun BrowseScreen(
                 if (filtersActive) {
                     TextButton(
                         onClick = { clearAll() },
-                        modifier = Modifier.heightIn(min = House.MinTarget),
+                        modifier = Modifier.heightIn(min = 44.dp),
                     ) { Text("Clear all") }
                 }
             }
@@ -400,50 +425,64 @@ fun BrowseScreen(
                     actionLabel = if (filtersActive) "Clear all" else null,
                     onAction = if (filtersActive) ({ clearAll() }) else null,
                 )
-                else -> LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 132.dp),
-                    contentPadding = PaddingValues(12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                    state = state.gridState,
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    items(books, key = { it.id }) { book ->
-                        BookGridCard(book) { onOpenBook(book.id) }
-                    }
-                    if (query.isBlank() && page < totalPages) {
-                        item {
-                            Column {
-                                if (loadMoreError != null) {
-                                    Text(
-                                        loadMoreError!!,
-                                        style = MaterialTheme.typography
-                                            .bodyLarge,
-                                        color = MaterialTheme.colorScheme
-                                            .error,
-                                    )
-                                    if (authError) {
-                                        TextButton(
-                                            onClick = onSignInAgain,
-                                            modifier = Modifier
-                                                .heightIn(min = 48.dp),
-                                        ) { Text("Sign in again") }
+                else -> BoxWithConstraints(Modifier.fillMaxSize()) {
+                    // 3 books per row on a phone (Zen, 2026-12-07).
+                    // Wider screens get more columns at the same
+                    // cover width. See browseColumnCount.
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(
+                            browseColumnCount(maxWidth.value.toInt())),
+                        contentPadding = PaddingValues(
+                            start = 12.dp, end = 12.dp,
+                            top = 8.dp, bottom = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        state = state.gridState,
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        items(books, key = { it.id }) { book ->
+                            BookGridCard(book) { onOpenBook(book.id) }
+                        }
+                        if (query.isBlank() && page < totalPages) {
+                            // Load more spans the full row. In one
+                            // 3-per-row cell it would be a stub.
+                            item(span = { GridItemSpan(maxLineSpan) }) {
+                                Column {
+                                    if (loadMoreError != null) {
+                                        Text(
+                                            loadMoreError!!,
+                                            style = MaterialTheme.typography
+                                                .bodyLarge,
+                                            color = MaterialTheme.colorScheme
+                                                .error,
+                                        )
+                                        if (authError) {
+                                            TextButton(
+                                                onClick = onSignInAgain,
+                                                modifier = Modifier
+                                                    .heightIn(min = 48.dp),
+                                            ) { Text("Sign in again") }
+                                        }
+                                        Spacer(Modifier.height(8.dp))
                                     }
-                                    Spacer(Modifier.height(8.dp))
+                                    Button(
+                                        onClick = {
+                                            scope.launch {
+                                                loadingMore = true
+                                                loadPage(page + 1, append = true)
+                                                loadingMore = false
+                                            }
+                                        },
+                                        enabled = !loadingMore,
+                                        shape = houseButtonShape(),
+                                        modifier = Modifier.fillMaxWidth()
+                                            .heightIn(min = House.MinTarget),
+                                    ) {
+                                        Text(
+                                            if (loadingMore) "Loading"
+                                            else "Load more")
+                                    }
                                 }
-                            Button(
-                                onClick = {
-                                    scope.launch {
-                                        loadingMore = true
-                                        loadPage(page + 1, append = true)
-                                        loadingMore = false
-                                    }
-                                },
-                                enabled = !loadingMore,
-                                shape = houseButtonShape(),
-                                modifier = Modifier.fillMaxWidth()
-                                    .heightIn(min = House.MinTarget),
-                            ) { Text(if (loadingMore) "Loading" else "Load more") }
                             }
                         }
                     }
@@ -454,17 +493,64 @@ fun BrowseScreen(
 }
 
 
-/** Selected chip is solid accent (black in e-ink). No lavender default. */
-@OptIn(ExperimentalMaterial3Api::class)
-@androidx.compose.runtime.Composable
-private fun chipColors() = FilterChipDefaults.filterChipColors(
-    containerColor = MaterialTheme.colorScheme.surface,
-    labelColor = MaterialTheme.colorScheme.onSurface,
-    iconColor = MaterialTheme.colorScheme.onSurface,
-    selectedContainerColor = MaterialTheme.colorScheme.primary,
-    selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary,
-)
+/** Row heading in the compact filter menu. One width, so the
+ *  chips in every row start at the same place. */
+@Composable
+private fun FilterHeading(text: String, widthDp: Int = 56) {
+    Text(
+        text, style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1, softWrap = false,
+        modifier = Modifier.width(widthDp.dp),
+    )
+}
+
+/**
+ * Compact filter chip: 44dp tall, so the tap target stays 44dp
+ * while the row takes less height than the old 48dp chip plus
+ * spacer. Selected is solid accent (black in e-ink). No
+ * lavender default. Genre chips are checkboxes. Status and
+ * sort chips are radio buttons. A screen reader hears the
+ * selected state and the role.
+ */
+@Composable
+private fun CompactFilterChip(
+    label: String, selected: Boolean, role: Role, onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(
+        if (LocalEink.current) 0.dp else House.Radius)
+    Box(
+        Modifier.height(44.dp).clip(shape)
+            .background(
+                if (selected) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.surface)
+            .border(
+                1.dp,
+                if (selected) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.outline,
+                shape)
+            .selectable(selected = selected, role = role, onClick = onClick)
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label, style = MaterialTheme.typography.labelLarge,
+            color = if (selected) MaterialTheme.colorScheme.onPrimary
+                else MaterialTheme.colorScheme.onSurface,
+            maxLines = 1, softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/**
+ * Browse columns for the width on offer. A phone gets 3 books
+ * per row (Zen, 2026-12-07), even a narrow one. Wider screens
+ * add columns so a cover stays near the phone width instead
+ * of growing: about 5 at 600dp, 7 at 840dp, 9 at 1024dp.
+ */
+fun browseColumnCount(widthDp: Int): Int =
+    maxOf(3, (widthDp - 16) / 112)
 
 /**
  * Search results narrowed by the Browse filters, so a filter set

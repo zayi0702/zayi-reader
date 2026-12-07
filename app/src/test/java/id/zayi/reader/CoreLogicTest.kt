@@ -47,6 +47,7 @@ import id.zayi.reader.ui.common.formatChapters
 import id.zayi.reader.ui.common.formatChaptersShort
 import id.zayi.reader.ui.common.formatPercent
 import id.zayi.reader.ui.common.formatSize
+import id.zayi.reader.ui.browse.browseColumnCount
 import id.zayi.reader.ui.browse.filterSearchResults
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -517,6 +518,44 @@ class CoreLogicTest {
         // Neither qualifies: no badge, even with votes under 10.
         assertNull(formatCoverBadge(4.5, 9, 0))
         assertNull(formatCoverBadge(null, 9, null))
+    }
+
+    @Test
+    fun browseGridIsThreePerRowOnAPhone() {
+        // Zen, 2026-12-07: 3 books per row in Browse. Narrow
+        // and wide phones alike. Wider screens add columns so
+        // covers stay near the phone width.
+        assertEquals(3, browseColumnCount(320))
+        assertEquals(3, browseColumnCount(360))
+        assertEquals(3, browseColumnCount(412))
+        assertEquals(3, browseColumnCount(448))
+        assertEquals(4, browseColumnCount(480))
+        assertEquals(5, browseColumnCount(600))
+        assertEquals(7, browseColumnCount(840))
+        assertEquals(9, browseColumnCount(1024))
+    }
+
+    @Test
+    fun compactCoverBadgeKeepsStarGateAndFitsNarrowCover() {
+        // 3-per-row covers are about 90-105dp. The unit word
+        // drops beside a star so 12sp text does not clip.
+        assertEquals("★4.6 · 62M",
+            formatCoverBadge(4.6, 2914, 62_100_000, compact = true))
+        assertEquals("★4.5 · 930",
+            formatCoverBadge(4.5, 930, null, compact = true))
+        assertEquals("★4.5 · 10",
+            formatCoverBadge(4.5, 10, null, compact = true))
+        // Reads alone keep the word. A bare number means nothing.
+        assertEquals("62M reads",
+            formatCoverBadge(null, 0, 62_100_000, compact = true))
+        // The 10-vote star gate holds in compact form too.
+        assertNull(formatCoverBadge(4.5, 9, null, compact = true))
+        assertEquals("62M reads",
+            formatCoverBadge(4.5, 9, 62_100_000, compact = true))
+        assertNull(formatCoverBadge(null, 0, null, compact = true))
+        // Full form is unchanged for wide covers and text lines.
+        assertEquals("★4.6 · 62M reads",
+            formatCoverBadge(4.6, 2914, 62_100_000))
     }
 
     @Test

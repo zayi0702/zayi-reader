@@ -100,6 +100,15 @@ novels. Main job: resume reading fast, then find the next book.
 - Cover star gate (1.13.1): the cover star rating shows only
   with 10 or more votes. Reads still show on their own. If
   neither qualifies, there is no badge bar.
+- Browse density (1.13.2): 3 books per row on a phone, more
+  columns on wider screens at the same cover width. The
+  persistent filter menu is compact: 52dp search, 44dp chip
+  rows (44dp tap targets), one 48dp Chapters Min-to-Max row.
+  Narrow covers use the compact badge words (star plus count,
+  10-vote gate unchanged) at 12sp. Cover badge backs are
+  see-through: rating bar black at 45% with a text shadow,
+  plain New the same scrim, "N new" copper at 72%. E-ink
+  badges stay solid black and white.
 
 ## Design choices, with reasons
 

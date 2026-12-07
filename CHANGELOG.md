@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.13.2 — 2026-12-07
+
+Browse shows more books. Filters take less room.
+
+- Browse shows 3 books per row on a phone. Wider screens
+  show more per row, at about the same cover size.
+- The filter menu is smaller. Search, genre, status, sort,
+  and chapter range stay on screen, but each row is shorter.
+  Every chip is still easy to tap.
+- Chapter range is one short row: Chapters, Min, to, Max.
+  The number keyboard opens for it.
+- Book titles fit the narrower cards. Long titles end
+  cleanly instead of pushing the facts down.
+- The rating bar on covers is more see-through, and so is
+  the New badge. The words stay easy to read.
+- The rating still shows only with 10 or more votes.
+
 ## 1.13.1 — 2026-12-07
 
 Cover star needs votes behind it.

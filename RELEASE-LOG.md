@@ -358,6 +358,50 @@ Cover star badge only with 10+ votes (Zen approved
 - Device proof is a separate slice; no device install in
   this slice.
 
+## 1.13.2 — 2026-12-07
+
+Browse 3 per row, compact persistent filters, see-through
+cover badges (Zen screenshot + addition, 2026-12-07).
+
+- Grid: GridCells.Fixed(browseColumnCount(width)). Phone
+  widths 320-448dp get 3 columns. Wider screens add columns
+  at the same cover width (5 at 600dp, 7 at 840dp, 9 at
+  1024dp). Load more spans the full row.
+- Filter menu stays persistent and applies during search,
+  but shorter: search 52dp with placeholder, genre/status/
+  sort chip rows 44dp with 44dp tap targets and 4dp gaps
+  (was 48dp chips with 8dp gaps), Chapters Min-to-Max fields
+  48dp in one row with number keyboard (was two 56dp fields
+  with long labels), Clear all 44dp. Code-geometry estimate:
+  menu about 290-310dp tall, down from about 360dp. Not
+  device-measured in this slice.
+- Compact chips are house-shaped (radius 12, square in
+  e-ink), selected solid accent, with checkbox role for
+  genre and radio role for status/sort.
+- Grid card: titleSmall, two lines reserved (40dp), ellipsis
+  truncation, 2dp side padding so the cover keeps width.
+- Cover badge: bar now shows from 80dp cover width (was
+  96dp) so 3-per-row covers (about 90-105dp) keep it.
+  Narrow covers use compact words ("★4.6 · 62M") at the
+  same 12sp. Reads alone keep "62M reads". The 10-vote star
+  gate is unchanged in both forms.
+- Badge backs see-through (Zen addition): rating bar black
+  45% (was 78%) with white text and a small shadow; plain
+  New the same scrim with a light border; "N new" copper
+  72% with dark text and a light shadow. Applies wherever
+  BookCover shows (Browse, Home rows, Detail). E-ink badges
+  stay solid black and white.
+- Tests: 33 pass, 0 failures (2 new: column count at phone
+  and wide widths; compact badge star gate and words).
+- Build on the PC: EXIT=0, BUILD SUCCESSFUL in 29 s,
+  versionCode 21, versionName 1.13.2. APK 19,303,163 bytes,
+  SHA-256
+  9a87ef4c22916352772690b83e90f18122cae5450265f115e28c55b4cac5d60f.
+  Secret scan and GitHub digest are checked by ship.py at
+  ship time.
+- Device proof is a separate slice; no device install in
+  this slice.
+
 ## Backlog disposition (2026-12-07, after 1.9.0)
 
 Done: audit ranked 1-9 (Continue one-tap, text preview, chapter

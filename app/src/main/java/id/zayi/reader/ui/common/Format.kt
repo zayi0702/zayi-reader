@@ -116,16 +116,30 @@ fun formatCompactCount(count: Long): String {
  * "★4.6 · 62M reads" when reads are known, else votes:
  * "★4.6 · 930 votes". Reads alone, with no qualifying star,
  * is "62M reads". Neither qualifies, no badge.
+ *
+ * Compact form is for narrow covers in the 3-per-row Browse
+ * grid (about 90-105dp wide). The full words would clip at a
+ * legible 12sp, so the unit word drops beside a star:
+ * "★4.6 · 62M". Reads alone keep the word, because a bare
+ * number means nothing: "62M reads" still fits. The 10-vote
+ * star gate is the same in both forms.
  */
-fun formatCoverBadge(rating: Double?, ratingVotes: Long, readCount: Long?): String? {
+fun formatCoverBadge(
+    rating: Double?, ratingVotes: Long, readCount: Long?,
+    compact: Boolean = false,
+): String? {
     val star = rating?.takeIf { it > 0 && ratingVotes >= 10 }
         ?.let { "★%.1f".format(Locale.US, it) }
-    val reads = readCount?.takeIf { it > 0 }
-        ?.let { "${formatCompactCount(it)} reads" }
+    val readsCount = readCount?.takeIf { it > 0 }
+    val reads = readsCount?.let { "${formatCompactCount(it)} reads" }
     val votes = ratingVotes.takeIf { it > 0 }
         ?.let { "${formatCompactCount(it)} votes" }
     return when {
+        star != null && readsCount != null && compact ->
+            "$star · ${formatCompactCount(readsCount)}"
         star != null && reads != null -> "$star · $reads"
+        star != null && ratingVotes > 0 && compact ->
+            "$star · ${formatCompactCount(ratingVotes)}"
         star != null && votes != null -> "$star · $votes"
         star != null -> star
         reads != null -> reads

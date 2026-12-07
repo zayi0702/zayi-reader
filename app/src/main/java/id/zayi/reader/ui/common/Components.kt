@@ -40,7 +40,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -67,12 +69,16 @@ fun BookCover(book: BookCard, modifier: Modifier = Modifier) {
     val app = context.applicationContext as? ZayiApp
     BoxWithConstraints(modifier = modifier) {
         // Radius scales with cover size. 12dp on a 48dp cover is a
-        // squircle, not a book. E-ink stays square.
+        // squircle, not a book. E-ink stays square. The 3-per-row
+        // Browse grid gives covers about 90-105dp, so that band
+        // gets 8dp and tighter placeholder padding below.
         val coverWidth = maxWidth
+        val narrowCover = coverWidth < 112.dp
         val coverShape = RoundedCornerShape(
             when {
                 LocalEink.current -> 0.dp
                 coverWidth < 80.dp -> 6.dp
+                narrowCover -> 8.dp
                 else -> House.Radius
             })
         Box(
@@ -85,10 +91,14 @@ fun BookCover(book: BookCard, modifier: Modifier = Modifier) {
         // below the image layer and never paints over a cover.
         Column(
             modifier = Modifier.align(Alignment.TopStart)
-                .fillMaxWidth().padding(12.dp),
+                .fillMaxWidth()
+                .padding(if (narrowCover) 8.dp else 12.dp),
         ) {
             Text(
-                book.title, style = MaterialTheme.typography.titleMedium,
+                book.title,
+                style = if (narrowCover) {
+                    MaterialTheme.typography.titleSmall
+                } else MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 4, overflow = TextOverflow.Ellipsis,
             )
@@ -110,7 +120,7 @@ fun BookCover(book: BookCard, modifier: Modifier = Modifier) {
             Icons.AutoMirrored.Filled.MenuBook, contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.align(Alignment.BottomStart)
-                .padding(12.dp).size(20.dp),
+                .padding(if (narrowCover) 8.dp else 12.dp).size(20.dp),
         )
         if (!book.coverUrl.isNullOrBlank()) {
             val request = ImageRequest.Builder(context)
@@ -132,46 +142,91 @@ fun BookCover(book: BookCard, modifier: Modifier = Modifier) {
         // "N new" keeps copper: the number is the news. Plain
         // "New" is neutral. Small covers skip the badge; the
         // words would wrap and crowd the art.
+        // Badge backs are see-through (Zen, 2026-12-07): a light
+        // dark scrim for plain New, copper at 72% for "N new".
+        // White or dark text plus a small shadow keeps the words
+        // legible on light and dark cover art. E-ink stays
+        // solid black and white. A see-through grey would ghost
+        // and the words would fade there.
+        val badgeTextShadow = if (LocalEink.current) null else Shadow(
+            color = Color.Black.copy(alpha = 0.85f),
+            offset = Offset(0f, 1f), blurRadius = 2f)
         if (coverWidth >= 80.dp &&
             (book.isNew || book.newChapters > 0 || isRecent(book.updatedAt))) {
             val hasCount = book.newChapters > 0
             Box(
-                Modifier.align(Alignment.TopStart).padding(8.dp)
+                Modifier.align(Alignment.TopStart)
+                    .padding(if (narrowCover) 6.dp else 8.dp)
                     .clip(RoundedCornerShape(if (LocalEink.current) 0.dp else 6.dp))
                     .background(
-                        if (hasCount) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.surface)
+                        when {
+                            LocalEink.current && hasCount ->
+                                MaterialTheme.colorScheme.primary
+                            LocalEink.current ->
+                                MaterialTheme.colorScheme.surface
+                            hasCount -> MaterialTheme.colorScheme.primary
+                                .copy(alpha = 0.72f)
+                            else -> Color.Black.copy(alpha = 0.45f)
+                        })
                     .border(
-                        1.dp, MaterialTheme.colorScheme.outline,
+                        1.dp,
+                        when {
+                            LocalEink.current ->
+                                MaterialTheme.colorScheme.outline
+                            hasCount -> MaterialTheme.colorScheme.primary
+                                .copy(alpha = 0.72f)
+                            else -> Color.White.copy(alpha = 0.35f)
+                        },
                         RoundedCornerShape(if (LocalEink.current) 0.dp else 6.dp))
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(
+                        horizontal = if (narrowCover) 6.dp else 8.dp,
+                        vertical = 4.dp),
             ) {
                 Text(
                     if (hasCount) "${book.newChapters} new" else "New",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (hasCount) {
-                        MaterialTheme.colorScheme.onPrimary
-                    } else MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        shadow = if (hasCount && !LocalEink.current) {
+                            // Dark text on copper: a light shadow
+                            // lifts it if the art darkens the copper.
+                            Shadow(
+                                color = Color.White.copy(alpha = 0.45f),
+                                offset = Offset(0f, 1f), blurRadius = 2f)
+                        } else badgeTextShadow),
+                    color = when {
+                        hasCount -> MaterialTheme.colorScheme.onPrimary
+                        LocalEink.current ->
+                            MaterialTheme.colorScheme.onSurface
+                        else -> Color.White
+                    },
                     maxLines = 1, softWrap = false,
                 )
             }
         }
-        // Rating badge on a solid bottom bar. No gradient: e-ink
-        // bans gradients, and a solid bar reads on any cover art.
+        // Rating badge on a see-through bottom bar (Zen,
+        // 2026-12-07): black at 45%, down from 78%, so more of
+        // the cover shows. White text with a small shadow stays
+        // legible on light art. No gradient: e-ink bans
+        // gradients, and e-ink keeps a solid black bar.
         // Small covers (Library rows, 48dp) skip it. The words
         // would crowd the cover and no one could read them there.
-        val badge = formatCoverBadge(book.rating, book.ratingVotes, book.readCount)
-        if (badge != null && coverWidth >= 96.dp) {
+        // Browse at 3 per row gives about 90-105dp covers, so the
+        // bar shows from 80dp with the compact badge words. The
+        // text stays 12sp. Smaller text would not be legible.
+        val badge = formatCoverBadge(
+            book.rating, book.ratingVotes, book.readCount,
+            compact = narrowCover)
+        if (badge != null && coverWidth >= 80.dp) {
             Box(
                 Modifier.align(Alignment.BottomStart).fillMaxWidth()
                     .background(
                         if (LocalEink.current) Color.Black
-                        else Color.Black.copy(alpha = 0.78f))
+                        else Color.Black.copy(alpha = 0.45f))
                     .padding(horizontal = 6.dp, vertical = 3.dp),
             ) {
                 Text(
                     badge,
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        shadow = badgeTextShadow),
                     color = Color.White,
                     maxLines = 1, softWrap = false,
                     overflow = TextOverflow.Ellipsis,
@@ -290,16 +345,26 @@ fun BookRowCard(
     }
 }
 
-/** Grid card for Browse and Search. Series collapse shows a volume count. */
+/**
+ * Grid card for Browse and Search. Series collapse shows a volume
+ * count. Browse is 3 per row on a phone, so the card is narrow:
+ * side padding is 2dp so the cover keeps its width, the title is
+ * titleSmall with two lines reserved, and long titles end with
+ * an ellipsis instead of pushing the facts down.
+ */
 @Composable
 fun BookGridCard(book: BookCard, onClick: () -> Unit) {
-    Column(Modifier.clickable(onClick = onClick).padding(4.dp)) {
+    Column(
+        Modifier.clickable(onClick = onClick)
+            .padding(horizontal = 2.dp, vertical = 4.dp),
+    ) {
         BookCover(book, Modifier.fillMaxWidth().aspectRatio(2f / 3f))
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
         Text(
-            book.seriesTitle ?: book.title, style = MaterialTheme.typography.titleMedium,
+            book.seriesTitle ?: book.title,
+            style = MaterialTheme.typography.titleSmall,
             maxLines = 2, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.heightIn(min = 48.dp),
+            modifier = Modifier.heightIn(min = 40.dp),
         )
         CardFact(
             when {
