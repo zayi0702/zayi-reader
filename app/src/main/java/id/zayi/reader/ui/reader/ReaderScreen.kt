@@ -1772,6 +1772,46 @@ private fun TextSettingsSheet(
                 }
             }
         }
+        Row(Modifier.fillMaxWidth()) {
+            TextButton(
+                onClick = {
+                    if (settings.presetFontScale > 0) {
+                        onChange(settings.copy(
+                            fontScale = settings.presetFontScale,
+                            lineHeight = settings.presetLineHeight,
+                            pageMargins = settings.presetMargins,
+                            paragraphSpacing = settings.presetSpacing,
+                            paragraphIndent = settings.presetIndent,
+                            alignment = settings.presetAlignment,
+                            background = settings.presetBackground,
+                        ))
+                    }
+                },
+                enabled = settings.presetFontScale > 0,
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+            ) {
+                Text(
+                    if (settings.presetFontScale > 0) "My preset"
+                    else "My preset (none saved)",
+                    color = if (settings.presetFontScale > 0) accentColor
+                    else mutedColor,
+                )
+            }
+            TextButton(
+                onClick = {
+                    onChange(settings.copy(
+                        presetFontScale = settings.fontScale,
+                        presetLineHeight = settings.lineHeight,
+                        presetMargins = settings.pageMargins,
+                        presetSpacing = settings.paragraphSpacing,
+                        presetIndent = settings.paragraphIndent,
+                        presetAlignment = settings.alignment,
+                        presetBackground = settings.background,
+                    ))
+                },
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+            ) { Text("Save mine", color = accentColor) }
+        }
         Spacer(Modifier.height(8.dp))
 
         Text("Theme", style = MaterialTheme.typography.bodyLarge, color = textColor)

@@ -7,7 +7,7 @@ The server is the source of truth. This app is a client.
 Design read: a personal library and reader for one reader with 4,000+ long
 novels. Main job: resume reading fast, then find the next book.
 
-## What V1 does
+## What it does
 
 - Login with an ID and password plus a server address (1.2.0), or with a
   per-device token as a fallback ("Use token instead"). Nothing is
@@ -48,8 +48,23 @@ novels. Main job: resume reading fast, then find the next book.
   state one as `SHA-256: <64 hex chars>`.
 - E-ink basic mode for the Bigme B6: pure black on white, no animation,
   56dp rows, paged reading. Dedicated e-ink polish is V2.
-- No read-aloud in V1. `reader/ReadAloud.kt` is a stub interface for V2.
-  There is no TTS button.
+- Continue cards resume in one tap (1.2.1). Details are the info
+  button or a long press. Search sits at the top of Home. Browse has
+  a labelled sort row, a result count, and Clear all.
+- Reader depth (1.3.0-1.5.0): text settings live preview, Novel /
+  Compact / Comfort presets plus a saved personal preset, chapter
+  go-to, keep-last-line strip with bars on, remappable tap zones,
+  large e-ink forward zone, page backgrounds, two-page tablet
+  layout, reading ruler, auto page turn, warm filter schedule.
+- Statistics (1.4.0): today, week, all time, gentle streak, pace
+  by genre. Finish planner and catch-up count on book details.
+  Author shelf and numbered series map.
+- Bookmarks and quotes (1.6.0): save a paragraph with a colour and
+  note, search, share, jump back. Dictionary and translate look-up.
+- Read-aloud (1.7.0): device voice, chapter auto-advance, speed,
+  pitch, sleep timer. Offline, no account.
+- Recap and arcs (1.8.0): end of last chapter, spoiler-safe name
+  list from chapters already read, story arc map. On-device only.
 
 ## Design choices, with reasons
 

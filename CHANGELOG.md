@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.9.0 — 2026-12-07
+
+Polish.
+
+- Save your own text preset. "Save mine" stores size, spacing,
+  margins, indent, alignment, and background. "My preset"
+  applies it in one tap.
+- Search with no exact match now says so, and labels the books
+  below as the closest matches. Gibberish no longer pretends.
+
 ## 1.8.0 — 2026-12-07
 
 Recap, names, and story arcs.

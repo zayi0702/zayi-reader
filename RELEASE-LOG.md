@@ -63,3 +63,39 @@ proof pending (voice quality needs the phone).
 Where-was-I recap (end of last chapter), spoiler-safe name
 glossary from read chapters, story arc map. Local extraction,
 no server change. Tests pass. Device proof pending.
+
+## 1.9.0 — 2026-12-07
+
+Personal preset save/apply, search no-exact-match label, README
+brought current. Tests pass. Device proof pending.
+
+## Backlog disposition (2026-12-07, after 1.9.0)
+
+Done: audit ranked 1-9 (Continue one-tap, text preview, chapter
+jump/go-to, Browse sort/count/clear-all, Home search + Continue
+order, detail rating space, keep-line with chrome, Library
+search/sort + guidance, bigger opening indicator). Moon+ V2:
+annotations/quotes, dictionary/translate, TTS, statistics,
+tap zones, auto-scroll/turn, dual-page, backgrounds, ruler.
+Design section 11: presets, quote capture, warm schedule,
+series map, streaks, e-ink zones, arc map, finish planner,
+author shelf, speed calibration (pace + genre pace). V2 core:
+recap, name glossary, catch-up, daily digest (already live).
+
+Deferred with reasons:
+- Tap-a-word server glossary: no API contract found in the
+  workspace from the content-index lane. Local name glossary
+  and dictionary look-up cover the need today.
+- Quote send direct to Bookmarks site: that site needs its own
+  login. Share sheet sends quotes anywhere, Bookmarks included.
+- Fingerprint lock: Moon+ study said only if Zen wants it.
+- Focused/bionic text: needs Readium text rewriting; ruler
+  covers the reading-aid need at lower risk.
+- OPDS, PDF/other formats, page-curl, shake/tilt: skip by
+  design in the Moon+ study.
+- Server recap/glossary endpoints: local extraction works and
+  avoids touching the shared server and DB during other lanes.
+
+Blocker for full proof: Realme wireless debugging is off.
+ADB connect refused on every check on 2026-12-07. Zen turns
+it on, then install, updater, and screenshot audit can run.

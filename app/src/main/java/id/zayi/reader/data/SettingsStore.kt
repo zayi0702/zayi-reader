@@ -84,6 +84,14 @@ data class ReaderSettings(
     val ttsPitch: Float = 1.0f,
     /** Read-aloud sleep timer in minutes. 0 is off. */
     val ttsSleepMinutes: Int = 0,
+    /** Saved personal preset. Font scale 0 means none saved yet. */
+    val presetFontScale: Double = 0.0,
+    val presetLineHeight: Double = 1.5,
+    val presetMargins: Double = 1.0,
+    val presetSpacing: Double = 0.6,
+    val presetIndent: Double = 1.0,
+    val presetAlignment: ReaderAlignment = ReaderAlignment.LEFT,
+    val presetBackground: PageBackground = PageBackground.THEME,
 )
 
 data class AppSettings(
@@ -154,6 +162,13 @@ class SettingsStore(context: Context) {
                 ttsRate = prefs.getFloat("tts_rate", 1.0f),
                 ttsPitch = prefs.getFloat("tts_pitch", 1.0f),
                 ttsSleepMinutes = prefs.getInt("tts_sleep_minutes", 0),
+                presetFontScale = prefs.getFloat("preset_font_scale", 0f).toDouble(),
+                presetLineHeight = prefs.getFloat("preset_line_height", 1.5f).toDouble(),
+                presetMargins = prefs.getFloat("preset_margins", 1.0f).toDouble(),
+                presetSpacing = prefs.getFloat("preset_spacing", 0.6f).toDouble(),
+                presetIndent = prefs.getFloat("preset_indent", 1.0f).toDouble(),
+                presetAlignment = enumOr("preset_alignment", ReaderAlignment.LEFT),
+                presetBackground = enumOr("preset_background", PageBackground.THEME),
             ),
             wifiOnlyDownloads = prefs.getBoolean("wifi_only", true),
             dailyDigest = prefs.getBoolean("daily_digest", true),
@@ -211,6 +226,13 @@ class SettingsStore(context: Context) {
             .putFloat("tts_rate", next.reader.ttsRate)
             .putFloat("tts_pitch", next.reader.ttsPitch)
             .putInt("tts_sleep_minutes", next.reader.ttsSleepMinutes)
+            .putFloat("preset_font_scale", next.reader.presetFontScale.toFloat())
+            .putFloat("preset_line_height", next.reader.presetLineHeight.toFloat())
+            .putFloat("preset_margins", next.reader.presetMargins.toFloat())
+            .putFloat("preset_spacing", next.reader.presetSpacing.toFloat())
+            .putFloat("preset_indent", next.reader.presetIndent.toFloat())
+            .putString("preset_alignment", next.reader.presetAlignment.name)
+            .putString("preset_background", next.reader.presetBackground.name)
             .putBoolean("wifi_only", next.wifiOnlyDownloads)
             .putBoolean("daily_digest", next.dailyDigest)
             .putString("updates_repo", next.updatesRepo)

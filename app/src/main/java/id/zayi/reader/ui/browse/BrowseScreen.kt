@@ -289,6 +289,21 @@ fun BrowseScreen(state: BrowseState, onOpenBook: (Long) -> Unit) {
             ) {
                 Text(
                     when {
+                        // Fuzzy search can return unrelated books for
+                        // gibberish. Say so plainly.
+                        query.isNotBlank() && books.isNotEmpty() &&
+                            books.none { book ->
+                                query.trim().split(Regex("\\s+"))
+                                    .filter { it.length > 2 }
+                                    .any { word ->
+                                        book.title.contains(
+                                            word, ignoreCase = true) ||
+                                            (book.author?.contains(
+                                                word, ignoreCase = true)
+                                                == true)
+                                    }
+                            } ->
+                            "No exact matches. Closest books below."
                         total <= 0L -> "No books"
                         books.size.toLong() < total ->
                             "Showing %,d of %,d books".format(books.size, total)
