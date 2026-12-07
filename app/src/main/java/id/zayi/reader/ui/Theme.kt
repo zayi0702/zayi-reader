@@ -1,5 +1,13 @@
 package id.zayi.reader.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.IndicationNodeFactory
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.LocalOverscrollConfiguration
+import androidx.compose.foundation.gestures.FlingBehavior
+import androidx.compose.foundation.gestures.ScrollableDefaults
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.gestures.ScrollScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -183,12 +191,61 @@ private val houseTypography = Typography(
     labelSmall = houseStyle(FontFamily.SansSerif, 11, 16, FontWeight.Medium),
 )
 
+/**
+ * Fling with no momentum. On e-ink a flick must not keep the
+ * list moving on its own: the drag moves the list, then it
+ * stops where the finger leaves it. Smooth scrolling ghosts.
+ */
+object NoMomentumFling : FlingBehavior {
+    override suspend fun ScrollScope.performFling(
+        initialVelocity: Float,
+    ): Float = 0f
+}
+
+/** No-momentum fling in e-ink mode, the system fling otherwise. */
+@Composable
+fun einkFlingBehavior(): FlingBehavior =
+    if (LocalEink.current) NoMomentumFling
+    else ScrollableDefaults.flingBehavior()
+
+/** Press indication that draws nothing. E-ink has no ripple. */
+private object NoIndication : IndicationNodeFactory {
+    override fun create(
+        interactionSource: InteractionSource,
+    ): androidx.compose.ui.node.DelegatableNode =
+        object : androidx.compose.ui.Modifier.Node(),
+            androidx.compose.ui.node.DrawModifierNode {
+            override fun androidx.compose.ui.graphics.drawscope
+                .ContentDrawScope.draw() {
+                drawContent()
+            }
+        }
+
+    override fun equals(other: Any?): Boolean = other === this
+    override fun hashCode(): Int = System.identityHashCode(this)
+}
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ZayiTheme(theme: AppTheme, content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalEink provides (theme == AppTheme.EINK)) {
+    val eink = theme == AppTheme.EINK
+    CompositionLocalProvider(
+        LocalEink provides eink,
+        // E-ink: no ripple wash and no overscroll glow anywhere.
+        // Both are animation, and both ghost. Press feedback is
+        // the state change itself, in one frame.
+        LocalIndication provides
+            if (eink) NoIndication else LocalIndication.current,
+        LocalOverscrollConfiguration provides
+            if (eink) null else LocalOverscrollConfiguration.current,
+    ) {
         MaterialTheme(
             colorScheme = schemeFor(theme),
-            typography = houseTypography,
+            // E-ink captions never go under 12sp (design skill).
+            typography = if (eink) houseTypography.copy(
+                labelSmall = houseStyle(
+                    FontFamily.SansSerif, 12, 16, FontWeight.Medium),
+            ) else houseTypography,
             // E-ink: square corners and solid borders, no soft shapes.
             // All five shapes: dialogs and sheets use extraLarge,
             // chips and buttons use small. Radius 12, square in e-ink.

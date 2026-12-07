@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.14.4 — 2026-12-07
+
+E-ink mode, audited and fixed.
+
+- Ghosting clears itself: every 6 page turns the page
+  flashes black, then white. Change it in Settings,
+  "Clear ghosting while reading": off, or every 3, 6,
+  or 10 pages.
+- No animation in e-ink colours: no ripple, no
+  overscroll, menus and dialogs open in one frame,
+  the tab bar changes in one frame, sheets and the
+  chapter list do not slide, sliders move in steps.
+- Browse pages by button in e-ink colours: Previous
+  page and Next page replace the whole page. Nothing
+  loads on its own; Load more is a button.
+- Reading always uses pages in e-ink colours, with
+  most of the page turning to the next page. Scroll
+  mode and edge slide return with colour themes.
+- Book images show in grey in e-ink colours, covers
+  included. Progress moves in 5% steps, so the panel
+  does not repaint for nothing.
+- Home gets a Refresh button in e-ink colours instead
+  of pull-to-refresh.
+
 ## 1.14.3 — 2026-12-07
 
 Reading settings in the order you use them.

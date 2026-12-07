@@ -4,7 +4,14 @@ import android.os.Bundle
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -22,7 +29,6 @@ import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
@@ -51,6 +57,9 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -66,6 +75,7 @@ import id.zayi.reader.data.sync.UPDATE_CHECK_INTERVAL_MS
 import id.zayi.reader.data.sync.updateBadgeVersion
 import id.zayi.reader.data.sync.updateCheckDue
 import id.zayi.reader.ui.AppTheme
+import id.zayi.reader.ui.LocalEink
 import id.zayi.reader.ui.ReaderTheme
 import id.zayi.reader.ui.ZayiTheme
 import id.zayi.reader.ui.browse.BrowseScreen
@@ -82,6 +92,7 @@ import id.zayi.reader.ui.reader.VolumeKeyBus
 import id.zayi.reader.ui.settings.SettingsScreen
 import id.zayi.reader.ui.settings.SettingsState
 import id.zayi.reader.ui.common.ContinueFloatingButton
+import id.zayi.reader.ui.common.HouseAlertDialog
 import id.zayi.reader.ui.common.HouseTextButton
 import id.zayi.reader.ui.common.continueButtonVisible
 
@@ -124,11 +135,15 @@ private enum class Tab(val label: String, val icon: ImageVector) {
 
 /** Tab icon. Settings gets a plain red dot when an update waits. */
 @Composable
-private fun TabIcon(entry: Tab, showUpdateDot: Boolean) {
+private fun TabIcon(
+    entry: Tab, showUpdateDot: Boolean,
+    tint: Color = Color.Unspecified,
+    badgeColor: Color = MaterialTheme.colorScheme.error,
+) {
     BadgedBox(
         badge = {
             if (showUpdateDot) {
-                Badge(containerColor = MaterialTheme.colorScheme.error)
+                Badge(containerColor = badgeColor)
             }
         },
     ) {
@@ -137,7 +152,111 @@ private fun TabIcon(entry: Tab, showUpdateDot: Boolean) {
             contentDescription = if (showUpdateDot) {
                 "${entry.label}, update available"
             } else entry.label,
+            tint = tint,
         )
+    }
+}
+
+/**
+ * E-ink tab bar. Material's bar animates its indicator pill
+ * between tabs. This bar changes in one frame: the picked tab
+ * is solid black with white words, the rest plain. Rows are
+ * 64dp, targets are the whole tab.
+ */
+@Composable
+private fun EinkTabBar(
+    tab: Tab, showUpdateDot: Boolean, onTabClick: (Tab) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().height(64.dp)
+            .background(MaterialTheme.colorScheme.surface)
+            .border(2.dp, MaterialTheme.colorScheme.outline),
+    ) {
+        Tab.entries.forEach { entry ->
+            val selected = tab == entry
+            Column(
+                Modifier.weight(1f).height(64.dp)
+                    .background(
+                        if (selected) {
+                            MaterialTheme.colorScheme.primary
+                        } else MaterialTheme.colorScheme.surface)
+                    .selectable(selected = selected, role = Role.Tab) {
+                        onTabClick(entry)
+                    },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement =
+                    androidx.compose.foundation.layout.Arrangement.Center,
+            ) {
+                TabIcon(
+                    entry,
+                    showUpdateDot = entry == Tab.SETTINGS && showUpdateDot,
+                    tint = if (selected) {
+                        MaterialTheme.colorScheme.onPrimary
+                    } else MaterialTheme.colorScheme.onSurface,
+                    badgeColor = if (selected) {
+                        MaterialTheme.colorScheme.onPrimary
+                    } else MaterialTheme.colorScheme.error,
+                )
+                Text(
+                    entry.label,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = if (selected) FontWeight.Bold
+                            else FontWeight.Medium),
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.onPrimary
+                    } else MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+    }
+}
+
+/** E-ink navigation rail for wide screens. Same rules as the bar. */
+@Composable
+private fun EinkTabRail(
+    tab: Tab, showUpdateDot: Boolean, onTabClick: (Tab) -> Unit,
+) {
+    Column(
+        Modifier.width(88.dp)
+            .background(MaterialTheme.colorScheme.surface)
+            .border(2.dp, MaterialTheme.colorScheme.outline),
+    ) {
+        Tab.entries.forEach { entry ->
+            val selected = tab == entry
+            Column(
+                Modifier.width(88.dp).height(72.dp)
+                    .background(
+                        if (selected) {
+                            MaterialTheme.colorScheme.primary
+                        } else MaterialTheme.colorScheme.surface)
+                    .selectable(selected = selected, role = Role.Tab) {
+                        onTabClick(entry)
+                    },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement =
+                    androidx.compose.foundation.layout.Arrangement.Center,
+            ) {
+                TabIcon(
+                    entry,
+                    showUpdateDot = entry == Tab.SETTINGS && showUpdateDot,
+                    tint = if (selected) {
+                        MaterialTheme.colorScheme.onPrimary
+                    } else MaterialTheme.colorScheme.onSurface,
+                    badgeColor = if (selected) {
+                        MaterialTheme.colorScheme.onPrimary
+                    } else MaterialTheme.colorScheme.error,
+                )
+                Text(
+                    entry.label,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = if (selected) FontWeight.Bold
+                            else FontWeight.Medium),
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.onPrimary
+                    } else MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
     }
 }
 
@@ -311,8 +430,11 @@ private fun ZayiRoot() {
         mutableStateOf(java.util.Calendar.getInstance()
             .get(java.util.Calendar.HOUR_OF_DAY))
     }
-    LaunchedEffect(settings.autoTheme) {
-        while (settings.autoTheme == AutoTheme.SCHEDULE) {
+    LaunchedEffect(settings.autoTheme, settings.appTheme) {
+        // E-ink always wins over auto, so the minute clock
+        // would only wake the panel for nothing there.
+        while (settings.autoTheme == AutoTheme.SCHEDULE &&
+            settings.appTheme != AppTheme.EINK) {
             nowHour = java.util.Calendar.getInstance()
                 .get(java.util.Calendar.HOUR_OF_DAY)
             kotlinx.coroutines.delay(60_000)
@@ -393,19 +515,34 @@ private fun ZayiRoot() {
             }
 
             val navScope = rememberCoroutineScope()
+            val einkNav = LocalEink.current
             fun onTabClick(entry: Tab) {
                 if (tab == entry) {
                     // Re-tap: back to the top of that tab.
+                    // E-ink jumps in one frame; no smooth scroll.
                     navScope.launch {
-                        when (entry) {
-                            Tab.HOME -> homeState.listState
-                                .animateScrollToItem(0)
-                            Tab.BROWSE -> browseState.gridState
-                                .animateScrollToItem(0)
-                            Tab.LIBRARY -> libraryState.listState
-                                .animateScrollToItem(0)
-                            Tab.SETTINGS -> settingsState.scrollState
-                                .animateScrollTo(0)
+                        if (einkNav) {
+                            when (entry) {
+                                Tab.HOME -> homeState.listState
+                                    .scrollToItem(0)
+                                Tab.BROWSE -> browseState.gridState
+                                    .scrollToItem(0)
+                                Tab.LIBRARY -> libraryState.listState
+                                    .scrollToItem(0)
+                                Tab.SETTINGS -> settingsState.scrollState
+                                    .scrollTo(0)
+                            }
+                        } else {
+                            when (entry) {
+                                Tab.HOME -> homeState.listState
+                                    .animateScrollToItem(0)
+                                Tab.BROWSE -> browseState.gridState
+                                    .animateScrollToItem(0)
+                                Tab.LIBRARY -> libraryState.listState
+                                    .animateScrollToItem(0)
+                                Tab.SETTINGS -> settingsState.scrollState
+                                    .animateScrollTo(0)
+                            }
                         }
                     }
                 } else {
@@ -452,7 +589,14 @@ private fun ZayiRoot() {
                         val useRail = maxWidth >= 600.dp
                         Scaffold(
                             bottomBar = {
-                                if (!useRail) {
+                                if (!useRail && LocalEink.current) {
+                                    EinkTabBar(
+                                        tab = tab,
+                                        showUpdateDot =
+                                            availableUpdateVersion != null,
+                                        onTabClick = { onTabClick(it) },
+                                    )
+                                } else if (!useRail) {
                                     NavigationBar(
                                         containerColor = MaterialTheme.colorScheme.surface,
                                         contentColor = MaterialTheme.colorScheme.onSurface,
@@ -491,7 +635,14 @@ private fun ZayiRoot() {
                             },
                         ) { padding ->
                             Row(Modifier.fillMaxSize().padding(padding)) {
-                                if (useRail) {
+                                if (useRail && LocalEink.current) {
+                                    EinkTabRail(
+                                        tab = tab,
+                                        showUpdateDot =
+                                            availableUpdateVersion != null,
+                                        onTabClick = { onTabClick(it) },
+                                    )
+                                } else if (useRail) {
                                     NavigationRail(
                                         containerColor = MaterialTheme.colorScheme.surface,
                                         contentColor = MaterialTheme.colorScheme.onSurface,
@@ -626,7 +777,10 @@ private fun ZayiRoot() {
         if (isEinkDevice() && settings.appTheme != AppTheme.EINK &&
             !settings.einkPromptAnswered
         ) {
-            AlertDialog(
+            HouseAlertDialog(
+                // This prompt shows before e-ink colours are on,
+                // on an e-ink reader. No animation either way.
+                eink = true,
                 onDismissRequest = {
                     app.settings.update { it.copy(einkPromptAnswered = true) }
                 },

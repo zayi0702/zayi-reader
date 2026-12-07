@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -23,14 +24,19 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -57,7 +63,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
+import id.zayi.reader.ui.einkFlingBehavior
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
@@ -282,10 +292,15 @@ fun ThinProgressBar(
     trackColor: Color = if (LocalEink.current) Color(0xFF8C8C8C)
         else MaterialTheme.colorScheme.surfaceVariant,
 ) {
+    // E-ink: move in 5% steps. A bar that creeps every chunk
+    // repaints the panel for nothing.
+    val shown = if (LocalEink.current) {
+        (fraction.coerceIn(0f, 1f) * 20).toInt() / 20f
+    } else fraction.coerceIn(0f, 1f)
     Box(modifier.fillMaxWidth().height(3.dp).background(trackColor)) {
         Box(
             Modifier.fillMaxHeight()
-                .fillMaxWidth(fraction.coerceIn(0f, 1f))
+                .fillMaxWidth(shown)
                 .background(color),
         )
     }
@@ -363,16 +378,26 @@ fun BookRowCard(
                 IconButton(
                     onClick = onInfoClick,
                     modifier = Modifier.align(Alignment.TopEnd)
-                        .padding(2.dp).size(House.MinTarget),
+                        .padding(2.dp).size(
+                            if (LocalEink.current) 52.dp
+                            else House.MinTarget),
                 ) {
+                    val infoShape = if (LocalEink.current) {
+                        RoundedCornerShape(0.dp)
+                    } else CircleShape
                     Box(
-                        Modifier.size(32.dp).clip(CircleShape)
+                        Modifier.size(32.dp).clip(infoShape)
                             .background(
-                                MaterialTheme.colorScheme.surface
-                                    .copy(alpha = 0.92f))
+                                if (LocalEink.current) {
+                                    MaterialTheme.colorScheme.surface
+                                } else {
+                                    MaterialTheme.colorScheme.surface
+                                        .copy(alpha = 0.92f)
+                                })
                             .border(
-                                1.dp, MaterialTheme.colorScheme.outline,
-                                CircleShape),
+                                if (LocalEink.current) 2.dp else 1.dp,
+                                MaterialTheme.colorScheme.outline,
+                                infoShape),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
@@ -607,7 +632,8 @@ fun PrimaryAction(
 ) {
     Button(
         onClick = onClick, enabled = enabled,
-        modifier = modifier.heightIn(min = House.MinTarget),
+        modifier = modifier.heightIn(
+            min = if (LocalEink.current) 56.dp else House.MinTarget),
         shape = RoundedCornerShape(if (LocalEink.current) 0.dp else House.Radius),
     ) { Text(text, style = MaterialTheme.typography.labelLarge) }
 }
@@ -623,9 +649,12 @@ fun SecondaryAction(
     // for the primary action and the selected state only.
     OutlinedButton(
         onClick = onClick, enabled = enabled,
-        modifier = modifier.heightIn(min = House.MinTarget),
+        modifier = modifier.heightIn(
+            min = if (LocalEink.current) 56.dp else House.MinTarget),
         shape = RoundedCornerShape(if (LocalEink.current) 0.dp else House.Radius),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        border = BorderStroke(
+            if (LocalEink.current) 2.dp else 1.dp,
+            MaterialTheme.colorScheme.outline),
         colors = androidx.compose.material3.ButtonDefaults
             .outlinedButtonColors(
                 contentColor = MaterialTheme.colorScheme.onSurface),
@@ -647,9 +676,12 @@ fun HouseTextButton(
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.heightIn(min = House.MinTarget),
+        modifier = modifier.heightIn(
+            min = if (LocalEink.current) 52.dp else House.MinTarget),
         shape = RoundedCornerShape(if (LocalEink.current) 0.dp else House.Radius),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        border = BorderStroke(
+            if (LocalEink.current) 2.dp else 1.dp,
+            MaterialTheme.colorScheme.outline),
         colors = androidx.compose.material3.ButtonDefaults
             .outlinedButtonColors(
                 containerColor = MaterialTheme.colorScheme.surfaceVariant,
@@ -721,3 +753,139 @@ fun SegmentedChoice(
 }
 
 val Transparent: Color = Color.Transparent
+
+/**
+ * Percent words for progress. E-ink moves in 5% steps, so the
+ * number does not repaint the panel on every chunk. 100 always
+ * shows as 100.
+ */
+fun displayPercent(fraction: Float, eink: Boolean): Int {
+    val percent = (fraction.coerceIn(0f, 1f) * 100).toInt()
+    return if (eink && percent < 100) percent / 5 * 5 else percent
+}
+
+/**
+ * Menu with no animation in e-ink mode. Material's dropdown
+ * fades and scales in; on e-ink that is ghosting for nothing.
+ * E-ink gets a plain popup panel in one frame, square, with a
+ * hard border. Colour themes keep the Material menu.
+ */
+@Composable
+fun HouseMenu(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceVariant,
+    eink: Boolean = LocalEink.current,
+    alignEnd: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    if (!eink) {
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = onDismissRequest,
+            modifier = modifier,
+            shape = RoundedCornerShape(House.Radius),
+            containerColor = containerColor,
+            content = content,
+        )
+        return
+    }
+    if (!expanded) return
+    val density = LocalDensity.current
+    Popup(
+        alignment = if (alignEnd) Alignment.TopEnd else Alignment.TopStart,
+        offset = IntOffset(0, with(density) { 56.dp.roundToPx() }),
+        onDismissRequest = onDismissRequest,
+        properties = PopupProperties(focusable = true),
+    ) {
+        Column(
+            Modifier.widthIn(min = 220.dp, max = 320.dp)
+                .heightIn(max = 520.dp)
+                .background(containerColor)
+                .border(2.dp, MaterialTheme.colorScheme.outline)
+                .verticalScroll(
+                    rememberScrollState(),
+                    flingBehavior = einkFlingBehavior(),
+                )
+                .padding(vertical = 4.dp),
+            content = content,
+        )
+    }
+}
+
+/**
+ * Confirm dialog with no animation in e-ink mode. Material's
+ * dialog fades and scales in. E-ink gets the whole page in
+ * white with a bordered panel, in one frame. Colour themes
+ * keep the Material dialog.
+ */
+@Composable
+fun HouseAlertDialog(
+    onDismissRequest: () -> Unit,
+    title: @Composable () -> Unit,
+    text: @Composable () -> Unit,
+    confirmButton: @Composable () -> Unit,
+    dismissButton: (@Composable () -> Unit)? = null,
+    eink: Boolean = LocalEink.current,
+) {
+    if (!eink) {
+        AlertDialog(
+            onDismissRequest = onDismissRequest,
+            title = title,
+            text = text,
+            confirmButton = confirmButton,
+            dismissButton = dismissButton,
+        )
+        return
+    }
+    Popup(
+        alignment = Alignment.Center,
+        onDismissRequest = onDismissRequest,
+        properties = PopupProperties(focusable = true),
+    ) {
+        Box(
+            Modifier.fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .clickable(
+                    interactionSource = remember {
+                        androidx.compose.foundation.interaction
+                            .MutableInteractionSource()
+                    },
+                    indication = null,
+                ) { onDismissRequest() }
+                .padding(24.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                Modifier.fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(2.dp, MaterialTheme.colorScheme.outline)
+                    .clickable(
+                        interactionSource = remember {
+                            androidx.compose.foundation.interaction
+                                .MutableInteractionSource()
+                        },
+                        indication = null,
+                    ) {}
+                    .padding(20.dp),
+            ) {
+                title()
+                Spacer(Modifier.height(12.dp))
+                text()
+                Spacer(Modifier.height(20.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    dismissButton?.invoke()
+                    if (dismissButton != null) {
+                        Spacer(Modifier.width(12.dp))
+                    }
+                    confirmButton()
+                }
+            }
+        }
+    }
+}

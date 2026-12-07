@@ -74,6 +74,12 @@ data class ReaderSettings(
     val doubleTapCentreBars: Boolean = true,
     /** Large forward zone for e-ink: right 60% turns forward. */
     val einkZones: Boolean = false,
+    /**
+     * Clear ghosting with a full black-white flash every N page
+     * turns in e-ink colours. 0 is off. Default 6, the design
+     * skill interval. The flash is expected; do not hide it.
+     */
+    val einkRefreshEvery: Int = 6,
     val background: PageBackground = PageBackground.THEME,
     val columns: PageColumns = PageColumns.AUTO,
     /** Reading ruler: a guide band you drag down the page. */
@@ -187,6 +193,8 @@ class SettingsStore(context: Context) {
                 tapRight = enumOr("tap_right", TapAction.FORWARD),
                 doubleTapCentreBars = prefs.getBoolean("double_tap_centre_bars", true),
                 einkZones = prefs.getBoolean("eink_zones", false),
+                einkRefreshEvery = prefs.getInt("eink_refresh_every", 6)
+                    .coerceIn(0, 50),
                 background = enumOr("page_background", PageBackground.THEME),
                 columns = enumOr("page_columns", PageColumns.AUTO),
                 ruler = prefs.getBoolean("ruler", false),
@@ -275,6 +283,7 @@ class SettingsStore(context: Context) {
             .putString("tap_right", next.reader.tapRight.name)
             .putBoolean("double_tap_centre_bars", next.reader.doubleTapCentreBars)
             .putBoolean("eink_zones", next.reader.einkZones)
+            .putInt("eink_refresh_every", next.reader.einkRefreshEvery)
             .putString("page_background", next.reader.background.name)
             .putString("page_columns", next.reader.columns.name)
             .putBoolean("ruler", next.reader.ruler)
@@ -314,6 +323,20 @@ class SettingsStore(context: Context) {
 
 /** Disk-write delay that coalesces slider drags. */
 const val SETTINGS_WRITE_DELAY_MS = 400L
+
+/**
+ * The reader settings that actually apply. E-ink colours force
+ * paged reading (never smooth scroll) and the large forward tap
+ * zone, whatever was saved for colour themes. The saved choices
+ * are kept, so leaving e-ink colours restores them.
+ */
+fun ReaderSettings.forEink(): ReaderSettings =
+    if (theme == ReaderTheme.EINK) copy(scroll = false, einkZones = true)
+    else this
+
+/** True when a ghosting full refresh is due after [turns] turns. */
+fun fullRefreshDue(turns: Int, every: Int): Boolean =
+    every > 0 && turns >= every
 
 /**
  * True when the day theme applies. Schedule wraps past midnight when the

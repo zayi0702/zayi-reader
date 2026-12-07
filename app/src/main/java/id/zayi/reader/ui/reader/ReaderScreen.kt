@@ -62,8 +62,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetState
@@ -125,6 +123,8 @@ import id.zayi.reader.data.arcGroups
 import id.zayi.reader.data.bookmarksAtPlace
 import id.zayi.reader.data.extractNames
 import id.zayi.reader.data.recapChapterPlan
+import id.zayi.reader.data.forEink
+import id.zayi.reader.data.fullRefreshDue
 import id.zayi.reader.data.warmActive
 import id.zayi.reader.data.formatRemaining
 import id.zayi.reader.data.findGlossaryInText
@@ -141,7 +141,12 @@ import id.zayi.reader.reader.OpenedBook
 import id.zayi.reader.reader.TtsController
 import id.zayi.reader.reader.ReaderPosition
 import id.zayi.reader.reader.ReadiumGateway
+import id.zayi.reader.ui.LocalEink
 import id.zayi.reader.ui.ReaderTheme
+import id.zayi.reader.ui.einkFlingBehavior
+import id.zayi.reader.ui.common.HouseAlertDialog
+import id.zayi.reader.ui.common.HouseMenu
+import id.zayi.reader.ui.common.displayPercent
 import id.zayi.reader.ui.common.ErrorState
 import id.zayi.reader.ui.common.LoadingState
 import id.zayi.reader.ui.common.SegmentedChoice
@@ -207,9 +212,12 @@ fun ReaderScreen(
     val scope = rememberCoroutineScope()
     val settings by app.settings.state.collectAsState()
     val storedReader = settings.reader
-    val readerSettings = if (autoReaderTheme != null &&
+    val readerSettings = (if (autoReaderTheme != null &&
         storedReader.theme != ReaderTheme.EINK
-    ) storedReader.copy(theme = autoReaderTheme) else storedReader
+    ) storedReader.copy(theme = autoReaderTheme) else storedReader)
+        // E-ink colours: paged reading and the large forward
+        // tap zone always, whatever colour themes saved.
+        .forEink()
     val colors = readerColors(readerSettings.theme, readerSettings.background)
     val eink = readerSettings.theme == ReaderTheme.EINK
     val density = LocalDensity.current
@@ -243,6 +251,8 @@ fun ReaderScreen(
     var position by remember(bookId) { mutableStateOf<ReaderPosition?>(null) }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
     var pageTurns by remember { mutableIntStateOf(0) }
+    // Ghosting full refresh: null, then black, then white.
+    var refreshFlash by remember { mutableStateOf<Color?>(null) }
     var hudText by remember { mutableStateOf<String?>(null) }
     var wordCounts by remember(bookId) { mutableStateOf<List<Long>?>(null) }
     // Keep-one-line context: bitmap of the line just left behind.
@@ -313,8 +323,11 @@ fun ReaderScreen(
         mutableIntStateOf(java.util.Calendar.getInstance()
             .get(java.util.Calendar.HOUR_OF_DAY))
     }
-    LaunchedEffect(Unit) {
-        while (true) {
+    // The minute clock feeds the warm schedule only. In e-ink
+    // colours the warm filter never runs, so no timer wakes
+    // the panel every minute for nothing.
+    LaunchedEffect(readerSettings.warmSchedule, eink) {
+        while (readerSettings.warmSchedule && !eink) {
             nowHour = java.util.Calendar.getInstance()
                 .get(java.util.Calendar.HOUR_OF_DAY)
             kotlinx.coroutines.delay(60_000)
@@ -347,6 +360,27 @@ fun ReaderScreen(
      * reserved top band keeps that line visible instead. The strip
      * clears on the next turn or when chrome opens.
      */
+    /**
+     * Count a page turn. In e-ink colours, every N turns the
+     * page flashes black then white over the new page. That
+     * full update clears ghosting. The interval is a setting
+     * (Settings, Clear ghosting while reading). 0 is off.
+     */
+    fun notePageTurn() {
+        pageTurns++
+        if (eink && fullRefreshDue(
+                pageTurns, readerSettings.einkRefreshEvery)) {
+            pageTurns = 0
+            scope.launch {
+                refreshFlash = Color.Black
+                kotlinx.coroutines.delay(160)
+                refreshFlash = Color.White
+                kotlinx.coroutines.delay(160)
+                refreshFlash = null
+            }
+        }
+    }
+
     fun turn(forward: Boolean) {
         val frag = fragment ?: return
         val view = containerView
@@ -356,7 +390,7 @@ fun ReaderScreen(
             contextStrip = null
             if (forward) ReadiumGateway.goForward(frag, animated = !eink)
             else ReadiumGateway.goBackward(frag, animated = !eink)
-            pageTurns++
+            notePageTurn()
             return
         }
         val loc = IntArray(2)
@@ -386,12 +420,10 @@ fun ReaderScreen(
                 }
                 if (forward) ReadiumGateway.goForward(frag, animated = !eink)
                 else ReadiumGateway.goBackward(frag, animated = !eink)
-                pageTurns++
+                notePageTurn()
             },
             Handler(Looper.getMainLooper()),
         )
-        // E-ink full refresh every 5-6 turns is a device setting on B6;
-        // the flash is expected. Nothing to force from the app in V1-basic.
     }
 
     // Auto page turn. Pauses while bars, sheet, or drawer are open.
@@ -819,7 +851,9 @@ fun ReaderScreen(
 
     ModalNavigationDrawer(
         drawerState = drawerState,
-        gesturesEnabled = drawerState.isOpen,
+        // E-ink: no swipe drag. The Close button and chapter
+        // taps close it in one frame.
+        gesturesEnabled = drawerState.isOpen && !eink,
         // E-ink: no grey scrim wash over the page.
         scrimColor = if (eink) Color.Transparent
             else MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f),
@@ -830,13 +864,25 @@ fun ReaderScreen(
                 drawerContentColor = colors.text,
                 drawerShape = RoundedCornerShape(if (eink) 0.dp else 12.dp),
             ) {
-                Text(
-                    book?.title ?: "Chapters",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = colors.text,
-                    modifier = Modifier.padding(16.dp),
-                    maxLines = 2, overflow = TextOverflow.Ellipsis,
-                )
+                Row(
+                    Modifier.fillMaxWidth().padding(
+                        start = 16.dp, end = 8.dp, top = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        book?.title ?: "Chapters",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = colors.text,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
+                    if (eink) {
+                        HouseTextButton(
+                            onClick = { scope.launch { closeDrawer() } },
+                        ) { Text("Close", color = colors.text) }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
                 // Long books need a direct jump, not a long scroll.
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp),
@@ -986,6 +1032,7 @@ fun ReaderScreen(
                 Spacer(Modifier.height(8.dp))
                 LazyColumn(
                     Modifier.fillMaxHeight(), state = chapterListState,
+                    flingBehavior = einkFlingBehavior(),
                     contentPadding = PaddingValues(bottom = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -1066,7 +1113,7 @@ fun ReaderScreen(
                             trackColor = if (eink) Color(0xFF8C8C8C) else colors.line,
                         )
                         Spacer(Modifier.height(8.dp))
-                        Text("${(downloadProgress * 100).toInt()}%",
+                        Text("${displayPercent(downloadProgress, eink)}%",
                             color = colors.muted,
                             style = MaterialTheme.typography.bodyMedium)
                     }
@@ -1090,6 +1137,24 @@ fun ReaderScreen(
                     val remainderDp = if (readerSettings.scroll) 0f
                         else pageGridRemainderDp(availableDp, lineDp)
                     AndroidView(
+                        update = { view ->
+                            // E-ink: the whole page renders grey,
+                            // book images included. Text is already
+                            // black on white, so nothing else moves.
+                            if (eink) {
+                                val paint = android.graphics.Paint()
+                                paint.colorFilter =
+                                    android.graphics.ColorMatrixColorFilter(
+                                        android.graphics.ColorMatrix()
+                                            .apply { setSaturation(0f) })
+                                view.setLayerType(
+                                    android.view.View.LAYER_TYPE_HARDWARE,
+                                    paint)
+                            } else {
+                                view.setLayerType(
+                                    android.view.View.LAYER_TYPE_NONE, null)
+                            }
+                        },
                         factory = { ctx ->
                             FragmentContainerView(ctx).apply {
                                 id = containerId
@@ -1114,6 +1179,12 @@ fun ReaderScreen(
                         ),
                     )
                 }
+            }
+
+            // Ghosting flash. Solid black, then solid white,
+            // over the new page. See notePageTurn.
+            refreshFlash?.let { flash ->
+                Box(Modifier.fillMaxSize().background(flash))
             }
 
             // Loading and error states keep an on-screen way back.
@@ -1156,7 +1227,7 @@ fun ReaderScreen(
                                 (lineHeightPx() * 1.05f).toInt().toDp()
                             }),
                         contentScale = ContentScale.FillBounds,
-                        alpha = 0.75f,
+                        alpha = if (eink) 1f else 0.75f,
                     )
                     Spacer(Modifier.height(4.dp))
                     Box(Modifier.fillMaxWidth().height(1.dp)
@@ -1166,7 +1237,7 @@ fun ReaderScreen(
 
             // Edge slide: left edge brightness, right edge font size.
             // Drag only; plain taps still reach the page tap zones.
-            if (readerSettings.edgeSlide && book != null) {
+            if (readerSettings.edgeSlide && !eink && book != null) {
                 EdgeStrip(
                     modifier = Modifier.align(Alignment.CenterStart),
                     onDrag = { dyPx ->
@@ -1209,7 +1280,9 @@ fun ReaderScreen(
             hudText?.let { text ->
                 Box(
                     Modifier.align(Alignment.Center)
-                        .background(colors.panel, RoundedCornerShape(12.dp))
+                        .background(
+                            colors.panel,
+                            RoundedCornerShape(if (eink) 0.dp else 12.dp))
                         .padding(horizontal = 20.dp, vertical = 12.dp),
                 ) {
                     Text(text, color = colors.text,
@@ -1263,10 +1336,12 @@ fun ReaderScreen(
                                 tint = if (ttsPlaying) colors.accent
                                     else colors.text)
                         }
-                        DropdownMenu(
+                        HouseMenu(
                             expanded = showMoreMenu,
                             onDismissRequest = { showMoreMenu = false },
                             containerColor = colors.panel,
+                            eink = eink,
+                            alignEnd = true,
                         ) {
                             DropdownMenuItem(
                                 text = {
@@ -1554,6 +1629,10 @@ fun ReaderScreen(
             // Open fully. The half-open sheet hid the toggles below the
             // fold with no clear scroll cue (defect 7).
             sheetState = readerSheetState(eink),
+            dragHandle = if (eink) null else {
+                { androidx.compose.material3.BottomSheetDefaults
+                    .DragHandle() }
+            },
             containerColor = colors.panel, contentColor = colors.text,
             scrimColor = if (eink) Color.Transparent
                 else MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f),
@@ -1587,6 +1666,10 @@ fun ReaderScreen(
         ModalBottomSheet(
             onDismissRequest = { showRecapSheet = false },
             sheetState = readerSheetState(eink),
+            dragHandle = if (eink) null else {
+                { androidx.compose.material3.BottomSheetDefaults
+                    .DragHandle() }
+            },
             containerColor = colors.panel, contentColor = colors.text,
             scrimColor = if (eink) Color.Transparent
                 else MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f),
@@ -1595,7 +1678,10 @@ fun ReaderScreen(
                 topEnd = if (eink) 0.dp else 12.dp),
         ) {
             Column(
-                Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                Modifier.fillMaxWidth().verticalScroll(
+                    rememberScrollState(),
+                    flingBehavior = einkFlingBehavior(),
+                )
                     .padding(horizontal = 16.dp, vertical = 8.dp),
             ) {
                 Text("Where was I?", style = MaterialTheme.typography.titleLarge,
@@ -1747,6 +1833,10 @@ fun ReaderScreen(
         ModalBottomSheet(
             onDismissRequest = { showListenSheet = false },
             sheetState = readerSheetState(eink),
+            dragHandle = if (eink) null else {
+                { androidx.compose.material3.BottomSheetDefaults
+                    .DragHandle() }
+            },
             containerColor = colors.panel, contentColor = colors.text,
             scrimColor = if (eink) Color.Transparent
                 else MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f),
@@ -1755,7 +1845,10 @@ fun ReaderScreen(
                 topEnd = if (eink) 0.dp else 12.dp),
         ) {
             Column(
-                Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                Modifier.fillMaxWidth().verticalScroll(
+                    rememberScrollState(),
+                    flingBehavior = einkFlingBehavior(),
+                )
                     .padding(horizontal = 16.dp, vertical = 8.dp),
             ) {
                 Text("Listen", style = MaterialTheme.typography.titleLarge,
@@ -1854,6 +1947,10 @@ fun ReaderScreen(
         ModalBottomSheet(
             onDismissRequest = { showNotesSheet = false },
             sheetState = readerSheetState(eink),
+            dragHandle = if (eink) null else {
+                { androidx.compose.material3.BottomSheetDefaults
+                    .DragHandle() }
+            },
             containerColor = colors.panel, contentColor = colors.text,
             scrimColor = if (eink) Color.Transparent
                 else MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f),
@@ -2050,6 +2147,7 @@ private fun NotesSheet(
         Modifier.fillMaxWidth()
             .heightIn(max = 640.dp)
             .padding(horizontal = 16.dp),
+        flingBehavior = einkFlingBehavior(),
         contentPadding = androidx.compose.foundation.layout
             .PaddingValues(vertical = 8.dp),
     ) {
@@ -2159,12 +2257,14 @@ private fun NotesSheet(
                             modifier = Modifier.heightIn(min = 48.dp),
                         ) {
                             if (sendingKey == key) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    color = accentColor,
-                                    strokeWidth = 2.dp,
-                                )
-                                Spacer(Modifier.width(8.dp))
+                                if (!eink) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        color = accentColor,
+                                        strokeWidth = 2.dp,
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                }
                                 Text("Saving...", color = accentColor)
                             } else {
                                 Text("Send to Bookmarks",
@@ -2443,11 +2543,13 @@ private fun NotesSheet(
                         modifier = Modifier.heightIn(min = 48.dp),
                     ) {
                         if (sendingKey == key) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                            )
-                            Spacer(Modifier.width(8.dp))
+                            if (!eink) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                )
+                                Spacer(Modifier.width(8.dp))
+                            }
                             Text("Saving...")
                         } else {
                             Text("Save to Bookmarks")
@@ -2475,7 +2577,8 @@ private fun NotesSheet(
 
     pendingDelete?.let { item ->
         val isBookmark = item.text == "Bookmark"
-        AlertDialog(
+        HouseAlertDialog(
+            eink = eink,
             onDismissRequest = { pendingDelete = null },
             title = {
                 Text(if (isBookmark) "Delete this bookmark?"
@@ -2587,7 +2690,10 @@ private fun TextSettingsSheet(
     }
 
     Column(
-        Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+        Modifier.fillMaxWidth().verticalScroll(
+            rememberScrollState(),
+            flingBehavior = einkFlingBehavior(),
+        )
             .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
         Text("Reading settings", style = MaterialTheme.typography.titleLarge, color = textColor)
@@ -2650,8 +2756,12 @@ private fun TextSettingsSheet(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                "Slide on the left edge for brightness. " +
-                    "Slide on the right edge for font size.",
+                if (eink) {
+                    "Brightness is the front light on this reader."
+                } else {
+                    "Slide on the left edge for brightness. " +
+                        "Slide on the right edge for font size."
+                },
                 style = MaterialTheme.typography.bodyMedium, color = mutedColor,
                 modifier = Modifier.weight(1f),
             )
@@ -2786,18 +2896,23 @@ private fun TextSettingsSheet(
             "Double-tap centre for reading mode", settings.doubleTapCentreBars,
             textColor, accentColor, panelColor, mutedColor, eink,
         ) { onChange(settings.copy(doubleTapCentreBars = it)) }
-        SwitchLine(
-            "Slide on the page edge", settings.edgeSlide,
-            textColor, accentColor, panelColor, mutedColor, eink,
-        ) { onChange(settings.copy(edgeSlide = it)) }
+        if (!eink) {
+            SwitchLine(
+                "Slide on the page edge", settings.edgeSlide,
+                textColor, accentColor, panelColor, mutedColor, eink,
+            ) { onChange(settings.copy(edgeSlide = it)) }
+        }
         SwitchLine(
             "Show time left in chapter and book", settings.showRemainingTime,
             textColor, accentColor, panelColor, mutedColor, eink,
         ) { onChange(settings.copy(showRemainingTime = it)) }
-        SwitchLine(
-            "Scroll instead of pages", settings.scroll,
-            textColor, accentColor, panelColor, mutedColor, eink,
-        ) { onChange(settings.copy(scroll = it)) }
+        if (!eink) {
+            // E-ink always reads in pages. Smooth scroll ghosts.
+            SwitchLine(
+                "Scroll instead of pages", settings.scroll,
+                textColor, accentColor, panelColor, mutedColor, eink,
+            ) { onChange(settings.copy(scroll = it)) }
+        }
         SwitchLine(
             "Volume keys turn pages", settings.volumeKeys,
             textColor, accentColor, panelColor, mutedColor, eink,
@@ -2947,7 +3062,13 @@ private fun TextSettingsSheet(
         Spacer(Modifier.height(16.dp))
         Text("Page tap areas", style = MaterialTheme.typography.bodyLarge, color = textColor)
         Text(
-            "Tap a row to change what that part of the page does.",
+            if (eink) {
+                "Most of the page turns to the next page. " +
+                    "The left edge goes back. The middle shows " +
+                    "or hides the bars."
+            } else {
+                "Tap a row to change what that part of the page does."
+            },
             style = MaterialTheme.typography.bodyMedium, color = mutedColor,
         )
         Spacer(Modifier.height(8.dp))
@@ -2963,7 +3084,7 @@ private fun TextSettingsSheet(
             TapAction.BARS -> "Show or hide bars"
             TapAction.OFF -> "Nothing"
         }
-        listOf(
+        if (!eink) listOf(
             Triple("Left tap", settings.tapLeft) { a: TapAction ->
                 onChange(settings.copy(tapLeft = a)) },
             Triple("Centre tap", settings.tapCentre) { a: TapAction ->
@@ -2991,13 +3112,16 @@ private fun TextSettingsSheet(
                     style = MaterialTheme.typography.bodyLarge, color = accentColor)
             }
         }
-        SwitchLine(
-            "Large next-page zone (for e-ink)", settings.einkZones,
-            textColor, accentColor, panelColor, mutedColor, eink,
-        ) { onChange(settings.copy(einkZones = it)) }
+        if (!eink) {
+            SwitchLine(
+                "Large next-page zone (for e-ink)", settings.einkZones,
+                textColor, accentColor, panelColor, mutedColor, eink,
+            ) { onChange(settings.copy(einkZones = it)) }
+        }
 
         Spacer(Modifier.height(16.dp))
         SheetGroup("Page", textColor)
+        if (!eink) {
         Text("Page background", style = MaterialTheme.typography.bodyLarge, color = textColor)
         Spacer(Modifier.height(8.dp))
         SegmentedChoice(
@@ -3021,6 +3145,7 @@ private fun TextSettingsSheet(
             selectedTextColor = bgColor, textColor = mutedColor,
             borderColor = trackColor,
         )
+        }
         Spacer(Modifier.height(8.dp))
         Text("Pages side by side", style = MaterialTheme.typography.bodyLarge, color = textColor)
         Spacer(Modifier.height(8.dp))
@@ -3067,8 +3192,12 @@ private fun TextSettingsSheet(
                 autoTurnSeconds = if (seconds < 5) 0 else seconds))
         }
         Text(
-            "It pauses while the bars are open. " +
-                "In scroll mode it scrolls for you.",
+            if (eink) {
+                "It pauses while the bars are open."
+            } else {
+                "It pauses while the bars are open. " +
+                    "In scroll mode it scrolls for you."
+            },
             style = MaterialTheme.typography.bodyMedium, color = mutedColor,
         )
 
@@ -3146,6 +3275,9 @@ private fun SettingSlider(
     val sliderContext = LocalContext.current
     Slider(
         value = value, onValueChange = onValue, valueRange = range,
+        // E-ink: fixed steps, so a drag redraws a few times,
+        // not on every pixel.
+        steps = if (LocalEink.current) 19 else 0,
         onValueChangeFinished = {
             // Drag ended: write the coalesced setting now.
             (sliderContext.applicationContext as? ZayiApp)

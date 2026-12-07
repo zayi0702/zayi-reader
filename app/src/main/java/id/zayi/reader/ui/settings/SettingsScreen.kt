@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -65,6 +64,9 @@ import id.zayi.reader.data.sync.updateButtonLabel
 import id.zayi.reader.ui.AppTheme
 import id.zayi.reader.ui.ReaderTheme
 import id.zayi.reader.ui.LocalEink
+import id.zayi.reader.ui.einkFlingBehavior
+import id.zayi.reader.ui.common.HouseAlertDialog
+import id.zayi.reader.ui.common.displayPercent
 import id.zayi.reader.ui.common.PrimaryAction
 import id.zayi.reader.ui.common.cleanParagraphs
 import id.zayi.reader.ui.common.SegmentedChoice
@@ -179,7 +181,14 @@ fun SettingsScreen(
         }
     }
 
-    Column(Modifier.fillMaxSize().verticalScroll(state.scrollState).padding(16.dp)) {
+    Column(
+        Modifier.fillMaxSize()
+            .verticalScroll(
+                state.scrollState,
+                flingBehavior = einkFlingBehavior(),
+            )
+            .padding(16.dp),
+    ) {
         Text("Settings", style = MaterialTheme.typography.headlineMedium)
 
         Section("Account")
@@ -303,6 +312,27 @@ fun SettingsScreen(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        if (settings.appTheme == AppTheme.EINK ||
+            settings.reader.theme == ReaderTheme.EINK) {
+            Spacer(Modifier.height(12.dp))
+            ChoiceRow("Clear ghosting while reading", listOf(
+                0 to "Off", 3 to "Every 3 pages",
+                6 to "Every 6 pages", 10 to "Every 10 pages",
+            ), settings.reader.einkRefreshEvery) { chosen ->
+                app.settings.update {
+                    it.copy(reader = it.reader.copy(
+                        einkRefreshEvery = chosen))
+                }
+            }
+            Text(
+                "Every few page turns the page flashes black, " +
+                    "then white. That clears the faint old words " +
+                    "e-ink leaves behind. Off never flashes.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(8.dp))
+        }
         ChoiceRow("Auto day and night", listOf(
             AutoTheme.OFF to "Off", AutoTheme.SYSTEM to "Follow the device",
             AutoTheme.SCHEDULE to "Follow the clock",
@@ -436,16 +466,20 @@ fun SettingsScreen(
             NoticeText(readingNotice!!)
             Spacer(Modifier.height(8.dp))
         }
-        SwitchRow("Slide on the page edge", settings.reader.edgeSlide) { value ->
-            app.settings.update { it.copy(reader = it.reader.copy(edgeSlide = value)) }
+        if (settings.appTheme != AppTheme.EINK &&
+            settings.reader.theme != ReaderTheme.EINK) {
+            SwitchRow("Slide on the page edge", settings.reader.edgeSlide) { value ->
+                app.settings.update { it.copy(reader = it.reader.copy(edgeSlide = value)) }
+            }
+            Text(
+                "In the reader, slide on the left edge for brightness and " +
+                    "on the right edge for font size.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
-        Text(
-            "In the reader, slide on the left edge for brightness and " +
-                "on the right edge for font size.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        if (settings.appTheme != AppTheme.EINK) {
+        if (settings.appTheme != AppTheme.EINK &&
+            settings.reader.theme != ReaderTheme.EINK) {
             SwitchRow("Warm filter (less blue light)", settings.reader.blueLight) { value ->
                 app.settings.update { it.copy(reader = it.reader.copy(blueLight = value)) }
             }
@@ -474,8 +508,14 @@ fun SettingsScreen(
                 it.copy(reader = it.reader.copy(showRemainingTime = value))
             }
         }
-        SwitchRow("Scroll instead of pages", settings.reader.scroll) { value ->
-            app.settings.update { it.copy(reader = it.reader.copy(scroll = value)) }
+        // E-ink always reads in pages. Smooth scroll ghosts,
+        // so the switch is not offered there. The saved choice
+        // returns with colour themes.
+        if (settings.appTheme != AppTheme.EINK &&
+            settings.reader.theme != ReaderTheme.EINK) {
+            SwitchRow("Scroll instead of pages", settings.reader.scroll) { value ->
+                app.settings.update { it.copy(reader = it.reader.copy(scroll = value)) }
+            }
         }
         SwitchRow("Volume keys turn pages", settings.reader.volumeKeys) { value ->
             app.settings.update { it.copy(reader = it.reader.copy(volumeKeys = value)) }
@@ -603,7 +643,8 @@ fun SettingsScreen(
         if (updateProgress != null) {
             ThinProgressBar(updateProgress ?: 0f)
             Spacer(Modifier.height(8.dp))
-            Text("Downloading update. ${((updateProgress ?: 0f) * 100).toInt()}%",
+            Text("Downloading update. ${displayPercent(
+                updateProgress ?: 0f, LocalEink.current)}%",
                 style = MaterialTheme.typography.bodyMedium)
             Spacer(Modifier.height(12.dp))
         }
@@ -666,7 +707,7 @@ fun SettingsScreen(
     }
 
     if (confirmSignOut) {
-        AlertDialog(
+        HouseAlertDialog(
             onDismissRequest = { confirmSignOut = false },
             title = { Text("Sign out on this device?") },
             text = {
@@ -692,7 +733,7 @@ fun SettingsScreen(
     }
 
     update?.let { info ->
-        AlertDialog(
+        HouseAlertDialog(
             onDismissRequest = { update = null },
             title = { Text("Update to ${info.version}?") },
             text = {
@@ -769,7 +810,7 @@ fun SettingsScreen(
                     .use { parseChangelog(it.readText()) }
             }.getOrDefault(emptyList())
         }
-        AlertDialog(
+        HouseAlertDialog(
             onDismissRequest = { showChangelog = false },
             title = { Text("What changed") },
             text = {

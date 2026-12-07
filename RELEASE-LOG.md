@@ -841,3 +841,47 @@ false-positive suppressed on volume-key override.
 Dependency upgrades pinned deliberately. Tests pass.
 APK 19,427,168 bytes, SHA-256
 bb45ba96f812accf8e3ba656559954ecc5d114e87ac77099130b1027def973ed.
+
+## 1.14.4 — 2026-12-08
+
+E-ink mode audit and fix (Zen order 2026-12-07). Audit
+against the design skill e-ink rules found: no ghosting
+full refresh (a comment said the device setting owned
+it), animated tab pill, menu and dialog fades, ripple
+and overscroll everywhere, tab re-tap animated scroll,
+reader spinners ungated, scroll mode and edge slide
+re-enableable in e-ink, large tap zone not automatic,
+Browse smooth infinite scroll, EPUB images in colour,
+minute clock timers running in e-ink, progress
+repainting per chunk.
+
+- Ghosting: black-then-white full flash every 6 page
+  turns by default; Settings "Clear ghosting while
+  reading" Off/3/6/10, persisted.
+- No animation in e-ink: LocalIndication no-op +
+  overscroll off in theme; HouseMenu/HouseAlertDialog
+  plain popups in e-ink (Material in colour); plain
+  e-ink tab bar/rail; drawer swipe off with Close
+  button; sheet drag handle hidden; sliders step;
+  Library sort chips replaced by segmented choice;
+  pull-to-refresh indicator gone, Refresh button on
+  Home; spinners gated everywhere; tab re-tap jumps.
+- Paging: reader forced paged + large forward zone in
+  e-ink colours (saved colour choices kept); Browse
+  drag scroll off in e-ink with Previous/Next page
+  buttons, auto-load off, Load more manual; no-fling
+  momentum on all lists and scroll columns.
+- Colour/contrast: covers already grey; reader page
+  now renders grey as a whole, book images included;
+  e-ink captions at least 12sp; shared actions 52-56dp
+  in e-ink; info/arrow buttons square and solid.
+- Redraw: progress in 5% steps; warm/auto minute
+  clocks do not run in e-ink.
+- Tests: 68 pass, 0 failures (4 new: e-ink forced
+  settings, refresh interval, Browse page jump,
+  percent steps). Lint release clean. Build on the PC:
+  EXIT=0, BUILD SUCCESSFUL, versionCode 44,
+  versionName 1.14.4. APK 19,444,156 bytes, SHA-256
+  2b5d16f5a9c53ea72c83b1dae556b645b30570310ea684b8bac513a51cd2a649
+  (lowercase in the release notes). Secret scan and
+  GitHub digest are checked by ship.py at ship time.

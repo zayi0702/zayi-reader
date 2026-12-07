@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -22,10 +23,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.draw.clip
@@ -52,6 +51,9 @@ import id.zayi.reader.data.ReadingStats
 import id.zayi.reader.data.formatMinutes
 import id.zayi.reader.data.summarizeSessions
 import id.zayi.reader.ui.LocalEink
+import id.zayi.reader.ui.einkFlingBehavior
+import id.zayi.reader.ui.common.HouseAlertDialog
+import id.zayi.reader.ui.common.SegmentedChoice
 import id.zayi.reader.ui.common.BookCover
 import id.zayi.reader.ui.common.EmptyState
 import id.zayi.reader.ui.common.LoadingState
@@ -213,19 +215,17 @@ fun LibraryScreen(
                     .padding(horizontal = 16.dp, vertical = 8.dp)
                     .heightIn(min = 56.dp),
             )
-            Row(Modifier.padding(horizontal = 16.dp)) {
-                listOf(
-                    "recent" to "Recent", "title" to "Title",
-                    "progress" to "Progress",
-                ).forEach { (value, label) ->
-                    FilterChip(
-                        selected = sort == value,
-                        onClick = { sort = value },
-                        label = { Text(label) },
-                        modifier = Modifier.heightIn(min = 48.dp)
-                            .padding(end = 8.dp),
-                    )
-                }
+            // Segmented choice, not chips: chips animate their
+            // check mark, which ghosts on e-ink.
+            Box(Modifier.padding(horizontal = 16.dp)) {
+                SegmentedChoice(
+                    labels = listOf("Recent", "Title", "Progress"),
+                    selectedIndex = listOf("recent", "title", "progress")
+                        .indexOf(sort).coerceAtLeast(0),
+                    onSelect = { index ->
+                        sort = listOf("recent", "title", "progress")[index]
+                    },
+                )
             }
             Spacer(Modifier.height(8.dp))
         }
@@ -269,6 +269,7 @@ fun LibraryScreen(
             // last row keep the same gap from the edges.
             LazyColumn(
                 Modifier.fillMaxSize(), state = state.listState,
+                flingBehavior = einkFlingBehavior(),
                 // Bottom space clears the floating button.
                 contentPadding = PaddingValues(
                     top = 4.dp, bottom = 96.dp),
@@ -340,7 +341,7 @@ fun LibraryScreen(
     }
 
     confirmDelete?.let { bookId ->
-        AlertDialog(
+        HouseAlertDialog(
             onDismissRequest = { confirmDelete = null },
             title = { Text("Delete this download?") },
             text = {

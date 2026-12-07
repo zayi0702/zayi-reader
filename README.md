@@ -50,8 +50,14 @@ novels. Main job: resume reading fast, then find the next book.
   present, else against a `SHA-256: <64 hex chars>` line in the
   notes. The update dialog shows the notes as plain words, with
   markdown marks and the hash line removed.
-- E-ink basic mode for the Bigme B6: pure black on white, no animation,
-  56dp rows, paged reading. Dedicated e-ink polish is V2.
+- E-ink mode for the Bigme B6 (audited 1.14.4): pure black on
+  white everywhere, no animation (no ripple, overscroll, menu or
+  dialog fades, animated tab pill, sheet or drawer slides, or
+  spinners), 56dp rows, paged reading with a large forward tap
+  zone, Browse paging by button, grey covers and book images,
+  and a ghosting full-refresh flash every 6 page turns by
+  default (Settings: off, 3, 6, or 10). E-ink devices are
+  detected on first run; the manual theme choice always wins.
 - Continue cards resume in one tap (1.2.1). Details are the info
   button or a long press. Search sits at the top of Home. Browse has
   a labelled sort row, a result count, and Clear all.

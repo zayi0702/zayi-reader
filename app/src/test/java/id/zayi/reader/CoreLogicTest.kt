@@ -8,6 +8,12 @@ import id.zayi.reader.data.bookmarksAtPlace
 import id.zayi.reader.data.isValidEpubFile
 import id.zayi.reader.data.parseChangelog
 import id.zayi.reader.data.isEinkDevice
+import id.zayi.reader.data.ReaderSettings
+import id.zayi.reader.data.forEink
+import id.zayi.reader.data.fullRefreshDue
+import id.zayi.reader.ui.ReaderTheme
+import id.zayi.reader.ui.browse.browsePageTarget
+import id.zayi.reader.ui.common.displayPercent
 import id.zayi.reader.data.cleanServerInput
 import id.zayi.reader.data.resolveServerUrl
 import id.zayi.reader.data.FontStore
@@ -90,7 +96,6 @@ import id.zayi.reader.ui.browse.browseRetryDelayMs
 import id.zayi.reader.ui.browse.shouldRetryBrowse
 import id.zayi.reader.ui.common.continueButtonVisible
 import id.zayi.reader.data.AppSettings
-import id.zayi.reader.data.ReaderSettings
 import id.zayi.reader.data.RowArrowsMode
 import id.zayi.reader.data.recapChapterPlan
 import id.zayi.reader.ui.home.rowArrowsVisible
@@ -1210,6 +1215,46 @@ class CoreLogicTest {
         assertTrue(noticeIsError("Add your font first."))
         assertFalse(noticeIsError("Connected. Settings saved."))
         assertFalse(noticeIsError("This is the latest version."))
+    }
+
+    @Test
+    fun einkForcesPagesAndLargeForwardZone() {
+        val saved = ReaderSettings(
+            theme = ReaderTheme.EINK, scroll = true, einkZones = false)
+        val effective = saved.forEink()
+        assertFalse(effective.scroll)
+        assertTrue(effective.einkZones)
+        // Colour themes keep the saved choices untouched.
+        val colour = ReaderSettings(
+            theme = ReaderTheme.DARK, scroll = true, einkZones = false)
+        assertEquals(colour, colour.forEink())
+    }
+
+    @Test
+    fun ghostingRefreshDueAtIntervalOnly() {
+        assertFalse(fullRefreshDue(5, 6))
+        assertTrue(fullRefreshDue(6, 6))
+        assertTrue(fullRefreshDue(3, 3))
+        assertFalse(fullRefreshDue(100, 0))
+    }
+
+    @Test
+    fun browsePageJumpSkipsNothingAndStopsAtEnds() {
+        assertEquals(12, browsePageTarget(0, 12, 100, forward = true))
+        assertEquals(24, browsePageTarget(12, 12, 100, forward = true))
+        assertEquals(0, browsePageTarget(12, 12, 100, forward = false))
+        assertEquals(0, browsePageTarget(5, 12, 100, forward = false))
+        assertEquals(99, browsePageTarget(95, 12, 100, forward = true))
+        assertEquals(0, browsePageTarget(0, 12, 0, forward = true))
+    }
+
+    @Test
+    fun einkPercentMovesInFivePercentSteps() {
+        assertEquals(0, displayPercent(0.04f, eink = true))
+        assertEquals(35, displayPercent(0.37f, eink = true))
+        assertEquals(95, displayPercent(0.99f, eink = true))
+        assertEquals(100, displayPercent(1f, eink = true))
+        assertEquals(37, displayPercent(0.37f, eink = false))
     }
 
     @Test

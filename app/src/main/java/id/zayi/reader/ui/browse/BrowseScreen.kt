@@ -33,7 +33,6 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -82,6 +81,8 @@ import id.zayi.reader.data.api.isAuthError
 import id.zayi.reader.data.api.plainErrorMessage
 import id.zayi.reader.ui.House
 import id.zayi.reader.ui.LocalEink
+import id.zayi.reader.ui.einkFlingBehavior
+import id.zayi.reader.ui.common.HouseMenu
 import id.zayi.reader.ui.common.BookGridCard
 import id.zayi.reader.ui.common.EmptyState
 import id.zayi.reader.ui.common.ErrorState
@@ -469,10 +470,13 @@ fun BrowseScreen(
     // a button. The footer keeps a button as a fallback
     // and shows the loading state in a fixed-height row,
     // so the grid does not jump when a page lands.
-    val shouldLoadMore by remember(appSettings.autoLoadMore) {
+    val einkBrowse = LocalEink.current
+    val shouldLoadMore by remember(appSettings.autoLoadMore, einkBrowse) {
         derivedStateOf {
             shouldLoadMore(
-                autoLoad = appSettings.autoLoadMore,
+                // E-ink pages by button. Nothing loads on its own
+                // while paging; the Load more button stays.
+                autoLoad = appSettings.autoLoadMore && !einkBrowse,
                 lastVisibleIndex = state.gridState.layoutInfo
                     .visibleItemsInfo.lastOrNull()?.index ?: -1,
                 itemCount = books.size,
@@ -820,6 +824,11 @@ fun BrowseScreen(
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(
                             browseColumnCount(maxWidth.value.toInt())),
+                        // E-ink: no drag scroll and no momentum.
+                        // The Previous/Next page buttons below
+                        // replace the whole page in one update.
+                        userScrollEnabled = !LocalEink.current,
+                        flingBehavior = einkFlingBehavior(),
                         contentPadding = PaddingValues(
                             start = 12.dp, end = 12.dp,
                             // Bottom space clears the floating
@@ -980,6 +989,57 @@ fun BrowseScreen(
                 }
             }
         }
+        if (LocalEink.current && books.isNotEmpty()) {
+            val gridState = state.gridState
+            val canBack by remember {
+                derivedStateOf { gridState.canScrollBackward }
+            }
+            val canForward by remember {
+                derivedStateOf { gridState.canScrollForward }
+            }
+            Row(
+                Modifier.fillMaxWidth()
+                    // End space clears the floating continue button.
+                    .padding(start = 12.dp, end = 92.dp, top = 8.dp,
+                        bottom = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                HouseTextButton(
+                    onClick = {
+                        scope.launch {
+                            gridState.scrollToItem(
+                                browsePageTarget(
+                                    firstVisible =
+                                        gridState.firstVisibleItemIndex,
+                                    visibleCount = gridState.layoutInfo
+                                        .visibleItemsInfo.size,
+                                    itemCount = books.size,
+                                    forward = false,
+                                ))
+                        }
+                    },
+                    enabled = canBack,
+                    modifier = Modifier.weight(1f),
+                ) { Text("Previous page") }
+                HouseTextButton(
+                    onClick = {
+                        scope.launch {
+                            gridState.scrollToItem(
+                                browsePageTarget(
+                                    firstVisible =
+                                        gridState.firstVisibleItemIndex,
+                                    visibleCount = gridState.layoutInfo
+                                        .visibleItemsInfo.size,
+                                    itemCount = books.size,
+                                    forward = true,
+                                ))
+                        }
+                    },
+                    enabled = canForward,
+                    modifier = Modifier.weight(1f),
+                ) { Text("Next page") }
+            }
+        }
     }
 }
 
@@ -1050,14 +1110,13 @@ private fun FilterDropdown(
                 modifier = Modifier.size(18.dp),
             )
         }
-        DropdownMenu(
+        HouseMenu(
             expanded = expanded,
             onDismissRequest = { onExpandedChange(false) },
             // Cap the height so a long genre list opens under
             // its dropdown and scrolls, instead of covering
             // the search row (seen on the Realme, 1.13.5).
             modifier = Modifier.heightIn(max = 520.dp),
-            shape = shape,
             containerColor = MaterialTheme.colorScheme.surfaceVariant,
             content = menu,
         )
@@ -1103,7 +1162,7 @@ private fun MenuChoice(
         // above and below, so rows never touch.
         modifier = Modifier
             .padding(horizontal = 8.dp, vertical = 4.dp)
-            .heightIn(min = 48.dp)
+            .heightIn(min = if (LocalEink.current) 56.dp else 48.dp)
             .semantics {
                 this.role = role
                 selected = picked
@@ -1123,8 +1182,26 @@ private fun ClearFiltersItem(onClick: () -> Unit) {
         ),
         modifier = Modifier
             .padding(horizontal = 8.dp, vertical = 4.dp)
-            .heightIn(min = 48.dp),
+            .heightIn(min = if (LocalEink.current) 56.dp else 48.dp),
     )
+}
+
+/**
+ * Where an e-ink Browse page jump lands. One jump moves by the
+ * number of books on screen, so no book is skipped and none is
+ * shown twice, and it never lands past either end.
+ */
+fun browsePageTarget(
+    firstVisible: Int, visibleCount: Int, itemCount: Int,
+    forward: Boolean,
+): Int {
+    if (itemCount <= 0) return 0
+    val step = visibleCount.coerceAtLeast(1)
+    return if (forward) {
+        (firstVisible + step).coerceAtMost(itemCount - 1)
+    } else {
+        (firstVisible - step).coerceAtLeast(0)
+    }
 }
 
 /** Waits between Browse retries. Three tries in all. */

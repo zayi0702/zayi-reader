@@ -26,7 +26,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.draw.clip
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -49,6 +48,9 @@ import id.zayi.reader.data.api.BookDetailDto
 import id.zayi.reader.data.api.isAuthError
 import id.zayi.reader.data.api.plainErrorMessage
 import id.zayi.reader.ui.LocalEink
+import id.zayi.reader.ui.einkFlingBehavior
+import id.zayi.reader.ui.common.HouseAlertDialog
+import id.zayi.reader.ui.common.displayPercent
 import id.zayi.reader.ui.common.BookCover
 import id.zayi.reader.ui.common.ErrorState
 import id.zayi.reader.ui.common.LoadingState
@@ -145,7 +147,10 @@ fun DetailScreen(
     val title = d?.title ?: cached?.title
     Column(
         Modifier.fillMaxSize().safeDrawingPadding()
-            .verticalScroll(rememberScrollState()),
+            .verticalScroll(
+                rememberScrollState(),
+                flingBehavior = einkFlingBehavior(),
+            ),
     ) {
         Row(
             Modifier.fillMaxWidth()
@@ -306,7 +311,9 @@ fun DetailScreen(
                     if (downloadProgress != null) {
                         ThinProgressBar(downloadProgress ?: 0f)
                         Spacer(Modifier.height(8.dp))
-                        Text("Downloading. ${((downloadProgress ?: 0f) * 100).toInt()}%",
+                        Text("Downloading. ${displayPercent(
+                            downloadProgress ?: 0f,
+                            LocalEink.current)}%",
                             style = MaterialTheme.typography.bodyMedium)
                     } else if (downloaded) {
                         if (pendingChapters > 0) {
@@ -604,7 +611,7 @@ fun DetailScreen(
     }
 
     if (confirmDeleteDownload) {
-        AlertDialog(
+        HouseAlertDialog(
             onDismissRequest = { confirmDeleteDownload = false },
             title = { Text("Delete this download?") },
             text = {

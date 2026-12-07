@@ -50,6 +50,7 @@ import id.zayi.reader.data.cleanServerInput
 import id.zayi.reader.data.api.ApiException
 import id.zayi.reader.data.sync.SyncScheduler
 import id.zayi.reader.ui.LocalEink
+import id.zayi.reader.ui.einkFlingBehavior
 import id.zayi.reader.ui.common.PrimaryAction
 import id.zayi.reader.ui.common.HouseTextButton
 import java.io.IOException
@@ -204,7 +205,10 @@ fun LoginScreen(onLoggedIn: () -> Unit) {
 
     Column(
         Modifier.fillMaxSize().safeDrawingPadding()
-            .verticalScroll(rememberScrollState()).padding(24.dp),
+            .verticalScroll(
+                rememberScrollState(),
+                flingBehavior = einkFlingBehavior(),
+            ).padding(24.dp),
     ) {
         Spacer(Modifier.height(48.dp))
         Text("Zayi Reader", style = MaterialTheme.typography.headlineMedium)
@@ -394,14 +398,17 @@ fun LoginScreen(onLoggedIn: () -> Unit) {
         }
 
         Spacer(Modifier.height(24.dp))
-        if (busy && !LocalEink.current) {
+        if (busy) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(20.dp),
-                    strokeWidth = 2.dp,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                Spacer(Modifier.width(12.dp))
+                // E-ink: plain words only. No spinner.
+                if (!LocalEink.current) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Spacer(Modifier.width(12.dp))
+                }
                 Text(
                     if (useToken) "Connecting" else "Signing in",
                     style = MaterialTheme.typography.bodyLarge,

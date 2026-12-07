@@ -28,7 +28,6 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -71,6 +70,8 @@ import id.zayi.reader.data.api.isAuthError
 import id.zayi.reader.data.api.plainErrorMessage
 import id.zayi.reader.ui.House
 import id.zayi.reader.ui.LocalEink
+import id.zayi.reader.ui.einkFlingBehavior
+import id.zayi.reader.ui.common.HouseMenu
 import id.zayi.reader.ui.common.BookRowCard
 import id.zayi.reader.ui.common.EmptyState
 import id.zayi.reader.ui.common.ErrorState
@@ -201,10 +202,26 @@ fun HomeScreen(
         }
     }
 
+    val pullState = androidx.compose.material3.pulltorefresh
+        .rememberPullToRefreshState()
     PullToRefreshBox(
         isRefreshing = refreshing && !LocalEink.current,
         onRefresh = {
             scope.launch { refreshing = true; refresh(); refreshing = false }
+        },
+        // E-ink: no pull indicator at all. It follows the finger
+        // and spins, which ghosts. The Refresh button at the top
+        // of the list is the e-ink way, with plain words.
+        state = pullState,
+        indicator = {
+            if (!LocalEink.current) {
+                androidx.compose.material3.pulltorefresh
+                    .PullToRefreshDefaults.Indicator(
+                        state = pullState,
+                        isRefreshing = refreshing,
+                        modifier = Modifier.align(Alignment.TopCenter),
+                    )
+            }
         },
         modifier = Modifier.fillMaxSize().pointerInput(Unit) {
             // Watch only, never consume. Initial pass sees the
@@ -223,7 +240,35 @@ fun HomeScreen(
     ) {
         // LazyColumn: only rows near the screen compose, so
         // ~120 covers no longer load up front on Home.
-        LazyColumn(Modifier.fillMaxSize(), state = state.listState) {
+        val einkHome = LocalEink.current
+        LazyColumn(
+            Modifier.fillMaxSize(), state = state.listState,
+            flingBehavior = einkFlingBehavior(),
+        ) {
+            if (einkHome) {
+                item(key = "eink-refresh") {
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .padding(start = 16.dp, end = 16.dp, top = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        HouseTextButton(
+                            onClick = {
+                                scope.launch {
+                                    refreshing = true
+                                    refresh()
+                                    refreshing = false
+                                }
+                            },
+                            enabled = !refreshing,
+                        ) {
+                            Text(
+                                if (refreshing) "Updating books"
+                                else "Refresh")
+                        }
+                    }
+                }
+            }
             item(key = "search") { SearchEntry(onOpenSearch) }
             when {
                 loading -> item(key = "loading") {
@@ -248,7 +293,11 @@ fun HomeScreen(
                 rows.isEmpty -> item(key = "empty") {
                     EmptyState(
                         "No books yet",
-                        "No books were found. Pull down to try again.",
+                        if (LocalEink.current) {
+                            "No books were found. Tap Refresh to try again."
+                        } else {
+                            "No books were found. Pull down to try again."
+                        },
                         actionLabel = "Browse books",
                         onAction = onBrowse,
                     )
@@ -454,10 +503,9 @@ private fun RankingSelector(kind: String, onPick: (String) -> Unit) {
                 modifier = Modifier.size(18.dp),
             )
         }
-        DropdownMenu(
+        HouseMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
-            shape = shape,
             containerColor = MaterialTheme.colorScheme.surfaceVariant,
         ) {
             RANKING_KINDS.forEach { (value, label) ->
@@ -539,6 +587,7 @@ private fun BookRow(
     Box(Modifier.fillMaxWidth()) {
         LazyRow(
             state = state,
+            flingBehavior = einkFlingBehavior(),
             contentPadding = PaddingValues(horizontal = 12.dp),
             // Cards are boxes. They must not stick to each
             // other (Zen, 2026-12-07). Same 12dp as skeletons.
@@ -578,17 +627,24 @@ private fun BookRow(
 @Composable
 private fun RowArrow(modifier: Modifier, forward: Boolean, onClick: () -> Unit) {
     val size = if (LocalEink.current) 56.dp else 52.dp
+    val arrowShape = if (LocalEink.current) {
+        RoundedCornerShape(0.dp)
+    } else CircleShape
     Box(
         modifier = modifier.padding(horizontal = 4.dp).size(size)
-            .clip(CircleShape)
+            .clip(arrowShape)
             .background(
-                MaterialTheme.colorScheme.surface.copy(alpha = 0.92f))
+                if (LocalEink.current) {
+                    MaterialTheme.colorScheme.surface
+                } else {
+                    MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)
+                })
             .border(
                 if (LocalEink.current) 2.dp else 1.dp,
                 if (LocalEink.current) {
                     MaterialTheme.colorScheme.onSurface
                 } else MaterialTheme.colorScheme.outline,
-                CircleShape)
+                arrowShape)
             .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
