@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
@@ -53,12 +54,26 @@ import id.zayi.reader.ui.common.formatSize
 import kotlinx.coroutines.launch
 
 /**
+ * Library state lives in the root. Search, sort, and scroll
+ * survive a tab switch or a book visit.
+ */
+class LibraryState {
+    var query by mutableStateOf("")
+    var sort by mutableStateOf("recent")
+    val listState = LazyListState()
+}
+
+/**
  * Downloaded books. Works fully offline: this screen reads Room only.
  * Shows each size, the storage total, and a delete action per book.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LibraryScreen(onOpenBook: (Long) -> Unit, onRead: (Long) -> Unit) {
+fun LibraryScreen(
+    onOpenBook: (Long) -> Unit, onRead: (Long) -> Unit,
+    onBrowse: () -> Unit = {},
+    state: LibraryState = remember { LibraryState() },
+) {
     val context = LocalContext.current
     val app = context.applicationContext as ZayiApp
     val scope = rememberCoroutineScope()
@@ -68,8 +83,8 @@ fun LibraryScreen(onOpenBook: (Long) -> Unit, onRead: (Long) -> Unit) {
     var confirmDelete by remember { mutableStateOf<Long?>(null) }
     var stats by remember { mutableStateOf<ReadingStats?>(null) }
     var pace by remember { mutableStateOf(0.0) }
-    var query by remember { mutableStateOf("") }
-    var sort by remember { mutableStateOf("recent") }
+    var query by state::query
+    var sort by state::sort
 
     LaunchedEffect(Unit) {
         stats = runCatching {
@@ -169,6 +184,8 @@ fun LibraryScreen(onOpenBook: (Long) -> Unit, onRead: (Long) -> Unit) {
                 "No downloads yet",
                 "Open a book and tap Download for offline. " +
                     "Downloaded books open with no network.",
+                actionLabel = "Browse books",
+                onAction = onBrowse,
             )
         } else {
             val visible = downloads
@@ -191,7 +208,7 @@ fun LibraryScreen(onOpenBook: (Long) -> Unit, onRead: (Long) -> Unit) {
             if (visible.isEmpty()) {
                 EmptyState("No downloads match", "Try a different search.")
             }
-            LazyColumn(Modifier.fillMaxSize()) {
+            LazyColumn(Modifier.fillMaxSize(), state = state.listState) {
                 items(visible, key = { it.bookId }) { download ->
                     val card = cards[download.bookId]
                     Row(
@@ -231,7 +248,10 @@ fun LibraryScreen(onOpenBook: (Long) -> Unit, onRead: (Long) -> Unit) {
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        TextButton(onClick = { onOpenBook(download.bookId) }) {
+                        TextButton(
+                            onClick = { onOpenBook(download.bookId) },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
                             Text("Details")
                         }
                         IconButton(onClick = { confirmDelete = download.bookId }) {

@@ -41,6 +41,9 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.FormatQuote
 import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -48,7 +51,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetState
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -125,7 +132,9 @@ import id.zayi.reader.reader.ReadiumGateway
 import id.zayi.reader.ui.ReaderTheme
 import id.zayi.reader.ui.common.ErrorState
 import id.zayi.reader.ui.common.LoadingState
+import id.zayi.reader.ui.common.SegmentedChoice
 import id.zayi.reader.ui.common.ThinProgressBar
+import id.zayi.reader.ui.common.houseButtonShape
 import id.zayi.reader.ui.common.formatChapterLabel
 import id.zayi.reader.ui.common.formatPercent
 import id.zayi.reader.ui.readerColors
@@ -206,6 +215,8 @@ fun ReaderScreen(
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val chapterListState = rememberLazyListState()
     var goToChapter by remember { mutableStateOf("") }
+    var goToError by remember { mutableStateOf<String?>(null) }
+    var showMoreMenu by remember { mutableStateOf(false) }
     val sessionStartMs = remember(bookId) { System.currentTimeMillis() }
     // Book glossary, fetched once per book at the chapter being read
     // and kept in memory. Reading past that chapter refetches, so
@@ -403,7 +414,7 @@ fun ReaderScreen(
             kotlinx.coroutines.delay(minutes * 60_000L)
             ttsController?.stop()
             ttsPlaying = false
-            hudText = "Sleep timer stopped read-aloud"
+            hudText = "Listening stopped. Time is up."
         }
     }
     fun startListening() {
@@ -637,7 +648,7 @@ fun ReaderScreen(
 
     fun remainingText(): String? {
         if (!readerSettings.showRemainingTime) return null
-        val counts = wordCounts ?: return "Counting words for time estimate"
+        val counts = wordCounts ?: return null
         val pos = position ?: return null
         val idx = pos.chapterIndex.toInt()
         if (idx !in counts.indices) return null
@@ -646,6 +657,15 @@ fun ReaderScreen(
         val bookLeft = (counts.drop(idx + 1).sum() +
             counts[idx] * (1.0 - pos.positionInChapter)) / pace
         return formatRemaining(chapterLeft, bookLeft) + " (estimate)"
+    }
+
+    // E-ink: the drawer snaps, it does not slide.
+    suspend fun openDrawer() {
+        if (eink) drawerState.snapTo(DrawerValue.Open) else drawerState.open()
+    }
+    suspend fun closeDrawer() {
+        if (eink) drawerState.snapTo(DrawerValue.Closed)
+        else closeDrawer()
     }
 
     ModalNavigationDrawer(
@@ -675,7 +695,10 @@ fun ReaderScreen(
                 ) {
                     OutlinedTextField(
                         value = goToChapter,
-                        onValueChange = { goToChapter = it.filter(Char::isDigit) },
+                        onValueChange = {
+                            goToChapter = it.filter(Char::isDigit)
+                            goToError = null
+                        },
                         label = { Text("Go to chapter") },
                         singleLine = true,
                         modifier = Modifier.weight(1f).heightIn(min = 56.dp),
@@ -686,7 +709,9 @@ fun ReaderScreen(
                             val opened = book
                             val frag = fragment
                             val target = goToChapter.toLongOrNull()
-                            if (opened != null && frag != null && target != null &&
+                            if (target == null) {
+                                goToError = "Type a chapter number first."
+                            } else if (opened != null && frag != null &&
                                 opened.chapters.isNotEmpty()
                             ) {
                                 val index = (target - 1)
@@ -699,12 +724,21 @@ fun ReaderScreen(
                                         index.toDouble() / opened.chapters.size,
                                         null, explicit = true,
                                     )
-                                    drawerState.close()
+                                    closeDrawer()
                                 }
                             }
                         },
+                        shape = houseButtonShape(),
                         modifier = Modifier.heightIn(min = 48.dp),
-                    ) { Text("Go") }
+                    ) { Text("Go to chapter") }
+                }
+                goToError?.let { message ->
+                    Text(
+                        message, color = colors.accent,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(
+                            horizontal = 16.dp, vertical = 4.dp),
+                    )
                 }
                 TextButton(
                     onClick = {
@@ -718,7 +752,7 @@ fun ReaderScreen(
                     },
                     modifier = Modifier.padding(horizontal = 8.dp)
                         .heightIn(min = 48.dp),
-                ) { Text("Jump to current chapter", color = colors.accent) }
+                ) { Text("Go to the chapter I am reading", color = colors.accent) }
                 val chapterCount = book?.chapters?.size ?: 0
                 if (chapterCount > 0) {
                     Text(
@@ -730,6 +764,8 @@ fun ReaderScreen(
                 }
                 TextButton(
                     onClick = {
+                        // Recap opens on the page, not over the drawer.
+                        scope.launch { closeDrawer() }
                         showRecapSheet = true
                         recapLoading = true
                         scope.launch {
@@ -763,7 +799,7 @@ fun ReaderScreen(
                     modifier = Modifier.padding(horizontal = 8.dp)
                         .heightIn(min = 48.dp),
                 ) {
-                    Text("Where was I? Names and story arcs",
+                    Text("Where was I? Names and story parts",
                         color = colors.accent)
                 }
                 LazyColumn(Modifier.fillMaxHeight(), state = chapterListState) {
@@ -793,7 +829,7 @@ fun ReaderScreen(
                                                     opened.chapters.size,
                                                 null, explicit = true,
                                             )
-                                            drawerState.close()
+                                            closeDrawer()
                                         }
                                     }
                                 }
@@ -801,33 +837,16 @@ fun ReaderScreen(
                                 .padding(horizontal = 16.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            if (current) {
-                                Box(
-                                    Modifier.width(4.dp).heightIn(min = 32.dp)
-                                        .background(
-                                            if (eink) Color.White else colors.accent))
-                                Spacer(Modifier.width(12.dp))
-                            }
                             Text(
                                 chapter.title,
                                 style = MaterialTheme.typography.bodyLarge.copy(
                                     fontWeight = if (current) FontWeight.Bold
                                         else FontWeight.Normal),
-                                color = when {
-                                    current && eink -> Color.White
-                                    current -> colors.accent
-                                    else -> colors.text
-                                },
+                                color = if (current && eink) Color.White
+                                    else colors.text,
                                 maxLines = 2, overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
-                            if (current) {
-                                Text(
-                                    "Reading",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (eink) Color.White else colors.accent,
-                                )
-                            }
                         }
                     }
                 }
@@ -852,7 +871,7 @@ fun ReaderScreen(
                         ThinProgressBar(
                             fraction = downloadProgress,
                             color = colors.accent,
-                            trackColor = if (eink) Color(0xFFE8E8E8) else colors.line,
+                            trackColor = if (eink) Color(0xFF8C8C8C) else colors.line,
                         )
                         Spacer(Modifier.height(8.dp))
                         Text("${(downloadProgress * 100).toInt()}%",
@@ -983,10 +1002,17 @@ fun ReaderScreen(
             }
 
             if (chrome && book != null) {
-                // Top chrome: back, title, chapters, text settings.
+                // Top bar: back, title, chapters, reading settings,
+                // and one labelled More menu. Six icons crowded the
+                // title out at 360dp. Listen, Bookmark, and Quotes
+                // live in the menu with words, not icons to learn.
+                Column(
+                    Modifier.align(Alignment.TopCenter).fillMaxWidth()
+                        .height(56.dp).background(colors.panel),
+                ) {
                 Row(
-                    Modifier.align(Alignment.TopCenter).fillMaxWidth().height(56.dp)
-                        .background(colors.panel).padding(horizontal = 8.dp, vertical = 4.dp),
+                    Modifier.fillMaxWidth().height(55.dp)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(onClick = onBack) {
@@ -999,96 +1025,163 @@ fun ReaderScreen(
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
-                    IconButton(onClick = { scope.launch { drawerState.open() } }) {
+                    IconButton(onClick = { scope.launch { openDrawer() } }) {
                         Icon(Icons.AutoMirrored.Filled.List,
                             contentDescription = "Chapter list", tint = colors.text)
                     }
-                    IconButton(onClick = { showListenSheet = true }) {
-                        Icon(Icons.Filled.Headphones,
-                            contentDescription = "Listen to this book",
-                            tint = colors.text)
+                    IconButton(onClick = { showTextSheet = true }) {
+                        Icon(Icons.Filled.TextFields,
+                            contentDescription = "Reading settings", tint = colors.text)
                     }
-                    // Toggle: filled when this place is bookmarked.
-                    // A second tap removes it. No copies.
                     val bookmarkedHere = bookmarksAtPlace(
                         annotations, position?.chapterIndex ?: 0,
                         position?.locatorJson,
                     ).isNotEmpty()
-                    IconButton(onClick = {
-                        val pos = position
-                        scope.launch {
-                            val here = bookmarksAtPlace(
-                                app.repository.annotations(bookId),
-                                pos?.chapterIndex ?: 0, pos?.locatorJson,
+                    Box {
+                        IconButton(onClick = { showMoreMenu = true }) {
+                            Icon(Icons.Filled.MoreVert,
+                                contentDescription = if (ttsPlaying) {
+                                    "More. Listening now"
+                                } else "More",
+                                tint = if (ttsPlaying) colors.accent
+                                    else colors.text)
+                        }
+                        DropdownMenu(
+                            expanded = showMoreMenu,
+                            onDismissRequest = { showMoreMenu = false },
+                            containerColor = colors.panel,
+                        ) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        if (ttsPlaying) {
+                                            "Listen (playing)"
+                                        } else "Listen",
+                                        color = colors.text)
+                                },
+                                leadingIcon = {
+                                    Icon(Icons.Filled.Headphones,
+                                        contentDescription = null,
+                                        tint = if (ttsPlaying) {
+                                            colors.accent
+                                        } else colors.text)
+                                },
+                                onClick = {
+                                    showMoreMenu = false
+                                    showListenSheet = true
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp),
                             )
-                            if (here.isNotEmpty()) {
-                                here.forEach {
-                                    app.repository.deleteAnnotation(it.id)
-                                }
-                                hudText = "Bookmark removed"
-                            } else {
-                                app.repository.addAnnotation(
-                                    AnnotationEntity(
-                                        bookId = bookId,
-                                        chapterIndex = pos?.chapterIndex ?: 0,
-                                        chapterTitle = pos?.chapterTitle,
-                                        text = "Bookmark",
-                                        note = null, colour = "copper",
-                                        locatorJson = pos?.locatorJson,
-                                        createdAtMs =
-                                            System.currentTimeMillis(),
-                                    ))
-                                hudText = "Bookmark saved"
-                            }
-                            annotations = app.repository.annotations(bookId)
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        if (bookmarkedHere) {
+                                            "Remove bookmark from this place"
+                                        } else "Bookmark this place",
+                                        color = colors.text)
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        if (bookmarkedHere) {
+                                            Icons.Filled.Bookmark
+                                        } else Icons.Filled.BookmarkBorder,
+                                        contentDescription = null,
+                                        tint = if (bookmarkedHere) {
+                                            colors.accent
+                                        } else colors.text)
+                                },
+                                onClick = {
+                                    showMoreMenu = false
+                                    // Toggle: a second tap removes
+                                    // it. No copies.
+                                    val pos = position
+                                    scope.launch {
+                                        val here = bookmarksAtPlace(
+                                            app.repository.annotations(bookId),
+                                            pos?.chapterIndex ?: 0,
+                                            pos?.locatorJson,
+                                        )
+                                        if (here.isNotEmpty()) {
+                                            here.forEach {
+                                                app.repository
+                                                    .deleteAnnotation(it.id)
+                                            }
+                                            hudText = "Bookmark removed"
+                                        } else {
+                                            app.repository.addAnnotation(
+                                                AnnotationEntity(
+                                                    bookId = bookId,
+                                                    chapterIndex =
+                                                        pos?.chapterIndex ?: 0,
+                                                    chapterTitle =
+                                                        pos?.chapterTitle,
+                                                    text = "Bookmark",
+                                                    note = null,
+                                                    colour = "copper",
+                                                    locatorJson =
+                                                        pos?.locatorJson,
+                                                    createdAtMs =
+                                                        System.currentTimeMillis(),
+                                                ))
+                                            hudText = "Bookmark saved"
+                                        }
+                                        annotations =
+                                            app.repository.annotations(bookId)
+                                    }
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text("Quotes and notes",
+                                        color = colors.text)
+                                },
+                                leadingIcon = {
+                                    Icon(Icons.Filled.FormatQuote,
+                                        contentDescription = null,
+                                        tint = colors.text)
+                                },
+                                onClick = {
+                                    showMoreMenu = false
+                                    showNotesSheet = true
+                                    scope.launch {
+                                        annotations =
+                                            app.repository.annotations(bookId)
+                                        val opened = book
+                                        val chapter =
+                                            position?.chapterIndex ?: 0
+                                        if (opened != null) {
+                                            paragraphs =
+                                                withContext(Dispatchers.IO) {
+                                                    ReadiumGateway
+                                                        .chapterParagraphs(
+                                                            opened, chapter)
+                                                }
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            )
                         }
-                    }) {
-                        Icon(
-                            if (bookmarkedHere) Icons.Filled.Bookmark
-                            else Icons.Filled.BookmarkBorder,
-                            contentDescription = if (bookmarkedHere) {
-                                "Remove bookmark from this place"
-                            } else {
-                                "Bookmark this place"
-                            },
-                            tint = if (bookmarkedHere) colors.accent
-                            else colors.text,
-                        )
                     }
-                    IconButton(onClick = {
-                        showNotesSheet = true
-                        scope.launch {
-                            annotations = app.repository.annotations(bookId)
-                            val opened = book
-                            val chapter = position?.chapterIndex ?: 0
-                            if (opened != null) {
-                                paragraphs = withContext(Dispatchers.IO) {
-                                    ReadiumGateway.chapterParagraphs(
-                                        opened, chapter)
-                                }
-                            }
-                        }
-                    }) {
-                        Icon(Icons.Filled.FormatQuote,
-                            contentDescription = "Quotes and notes",
-                            tint = colors.text)
-                    }
-                    IconButton(onClick = { showTextSheet = true }) {
-                        Icon(Icons.Filled.TextFields,
-                            contentDescription = "Text settings", tint = colors.text)
-                    }
+                }
+                Box(Modifier.fillMaxWidth().height(1.dp)
+                    .background(colors.line))
                 }
                 // Bottom chrome: thin progress bar, chapter position,
                 // and the remaining-time estimate when it is on.
                 Column(
                     Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                         .height(bottomBand)
-                        .background(colors.panel).padding(horizontal = 16.dp, vertical = 8.dp),
+                        .background(colors.panel),
                 ) {
+                    Box(Modifier.fillMaxWidth().height(1.dp)
+                        .background(colors.line))
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                     ThinProgressBar(
                         fraction = (position?.percent ?: 0.0).toFloat(),
                         color = colors.accent,
-                        trackColor = if (eink) Color(0xFFE8E8E8) else colors.line,
+                        trackColor = if (eink) Color(0xFF8C8C8C) else colors.line,
                     )
                     Spacer(Modifier.height(6.dp))
                     Row(Modifier.fillMaxWidth()) {
@@ -1115,6 +1208,66 @@ fun ReaderScreen(
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                     }
+                    }
+                }
+            }
+            // Listen mini bar: while the voice plays or is paused,
+            // pause and stop are one tap away. No sheet needed.
+            if (book != null && (ttsPlaying || ttsChapter >= 0)) {
+                Row(
+                    Modifier.align(Alignment.BottomCenter)
+                        .padding(
+                            start = 16.dp, end = 16.dp,
+                            bottom = if (chrome) bottomBand + 8.dp else 16.dp)
+                        .fillMaxWidth().heightIn(min = 56.dp)
+                        .background(
+                            colors.panel,
+                            RoundedCornerShape(if (eink) 0.dp else 12.dp))
+                        .border(
+                            1.dp, colors.line,
+                            RoundedCornerShape(if (eink) 0.dp else 12.dp))
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.Filled.Headphones, contentDescription = null,
+                        tint = if (ttsPlaying) colors.accent else colors.text,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        if (ttsPlaying) "Listening" else "Paused",
+                        color = colors.text,
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(onClick = {
+                        if (ttsPlaying) {
+                            ttsController?.pause()
+                            ttsPlaying = false
+                        } else if (paragraphs.isNotEmpty() && ttsChapter >= 0) {
+                            ttsPlaying = true
+                            controller().resume()
+                        } else {
+                            startListening()
+                        }
+                    }) {
+                        Icon(
+                            if (ttsPlaying) Icons.Filled.Pause
+                                else Icons.Filled.PlayArrow,
+                            contentDescription = if (ttsPlaying) {
+                                "Pause listening"
+                            } else "Keep listening",
+                            tint = colors.text,
+                        )
+                    }
+                    TextButton(
+                        onClick = {
+                            ttsController?.stop()
+                            ttsPlaying = false
+                            ttsChapter = -1
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text("Stop", color = colors.text) }
                 }
             }
             // Reading ruler: a guide band. Drag it down the page.
@@ -1132,7 +1285,7 @@ fun ReaderScreen(
                                 rulerHeight / 2,
                         )
                         .background(colors.accent.copy(alpha = 0.12f))
-                        .border(1.dp, colors.accent.copy(alpha = 0.5f))
+                        .border(2.dp, colors.accent)
                         .pointerInput(Unit) {
                             detectVerticalDragGestures { change, dragAmount ->
                                 change.consume()
@@ -1156,7 +1309,7 @@ fun ReaderScreen(
             if (warmOn && !eink && book != null) {
                 Box(
                     Modifier.fillMaxSize().background(
-                        Color(0xFFFF8C2E).copy(
+                        Color(0xFFC47A3A).copy(
                             alpha = readerSettings.blueLightOpacity * 0.42f)),
                 )
             }
@@ -1168,7 +1321,7 @@ fun ReaderScreen(
             onDismissRequest = { showTextSheet = false },
             // Open fully. The half-open sheet hid the toggles below the
             // fold with no clear scroll cue (defect 7).
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            sheetState = readerSheetState(eink),
             containerColor = colors.panel, contentColor = colors.text,
             scrimColor = if (eink) Color.Transparent
                 else MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f),
@@ -1182,7 +1335,7 @@ fun ReaderScreen(
                 bgColor = colors.bg,
                 textColor = colors.text, mutedColor = colors.muted,
                 accentColor = colors.accent, panelColor = colors.panel,
-                trackColor = if (eink) Color(0xFFE8E8E8) else colors.line,
+                trackColor = if (eink) Color(0xFF8C8C8C) else colors.line,
                 onChange = { next ->
                     app.settings.update { it.copy(reader = next) }
                     fragment?.let {
@@ -1201,7 +1354,7 @@ fun ReaderScreen(
     if (showRecapSheet) {
         ModalBottomSheet(
             onDismissRequest = { showRecapSheet = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            sheetState = readerSheetState(eink),
             containerColor = colors.panel, contentColor = colors.text,
             scrimColor = if (eink) Color.Transparent
                 else MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f),
@@ -1211,7 +1364,7 @@ fun ReaderScreen(
         ) {
             Column(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-                    .padding(horizontal = 24.dp, vertical = 8.dp),
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
             ) {
                 Text("Where was I?", style = MaterialTheme.typography.titleLarge,
                     color = colors.text)
@@ -1275,7 +1428,7 @@ fun ReaderScreen(
                     }
                 }
                 Spacer(Modifier.height(16.dp))
-                Text("Story arcs", style = MaterialTheme.typography.titleLarge,
+                Text("Parts of the story", style = MaterialTheme.typography.titleLarge,
                     color = colors.text)
                 Spacer(Modifier.height(8.dp))
                 val arcs = arcGroups(book?.chapters?.map { it.title }
@@ -1293,6 +1446,17 @@ fun ReaderScreen(
                                     ReadiumGateway.goToChapter(
                                         frag, opened, arc.fromChapter.toLong())
                                     showRecapSheet = false
+                                    scope.launch {
+                                        closeDrawer()
+                                        app.repository.saveProgress(
+                                            bookId, arc.fromChapter.toLong(),
+                                            0.0,
+                                            if (opened.chapters.isEmpty()) 0.0
+                                            else arc.fromChapter.toDouble() /
+                                                opened.chapters.size,
+                                            null, explicit = true,
+                                        )
+                                    }
                                 }
                             }
                             .heightIn(min = 56.dp)
@@ -1327,7 +1491,7 @@ fun ReaderScreen(
     if (showListenSheet) {
         ModalBottomSheet(
             onDismissRequest = { showListenSheet = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            sheetState = readerSheetState(eink),
             containerColor = colors.panel, contentColor = colors.text,
             scrimColor = if (eink) Color.Transparent
                 else MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f),
@@ -1337,7 +1501,7 @@ fun ReaderScreen(
         ) {
             Column(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-                    .padding(horizontal = 24.dp, vertical = 8.dp),
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
             ) {
                 Text("Listen", style = MaterialTheme.typography.titleLarge,
                     color = colors.text)
@@ -1368,6 +1532,7 @@ fun ReaderScreen(
                                 startListening()
                             }
                         },
+                        shape = houseButtonShape(),
                         modifier = Modifier.heightIn(min = 56.dp).weight(1f),
                     ) { Text(if (ttsPlaying) "Pause" else "Play") }
                     Spacer(Modifier.width(12.dp))
@@ -1378,7 +1543,7 @@ fun ReaderScreen(
                             ttsChapter = -1
                         },
                         modifier = Modifier.heightIn(min = 56.dp),
-                    ) { Text("Stop", color = colors.accent) }
+                    ) { Text("Stop", color = colors.text) }
                 }
                 Spacer(Modifier.height(16.dp))
                 SettingSlider(
@@ -1394,7 +1559,7 @@ fun ReaderScreen(
                     ttsController?.setRate(value)
                 }
                 SettingSlider(
-                    label = "Pitch",
+                    label = "Voice height",
                     valueText = "%.1fx".format(readerSettings.ttsPitch),
                     value = readerSettings.ttsPitch, range = 0.5f..2.0f,
                     textColor = colors.text, mutedColor = colors.muted,
@@ -1405,31 +1570,26 @@ fun ReaderScreen(
                     }
                     ttsController?.setPitch(value)
                 }
-                Text("Sleep timer", style = MaterialTheme.typography.bodyLarge,
+                Text("Stop after", style = MaterialTheme.typography.bodyLarge,
                     color = colors.text)
-                Row(Modifier.fillMaxWidth()) {
-                    listOf(0 to "Off", 15 to "15 min", 30 to "30 min",
-                        60 to "60 min").forEach { (minutes, label) ->
-                        TextButton(
-                            onClick = {
-                                app.settings.update {
-                                    it.copy(reader = it.reader.copy(
-                                        ttsSleepMinutes = minutes))
-                                }
-                            },
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                        ) {
-                            Text(
-                                if (readerSettings.ttsSleepMinutes == minutes) {
-                                    "● $label"
-                                } else label,
-                                color = if (
-                                    readerSettings.ttsSleepMinutes == minutes
-                                ) colors.accent else colors.muted,
-                            )
+                Spacer(Modifier.height(8.dp))
+                SegmentedChoice(
+                    labels = listOf("Off", "15 min", "30 min", "60 min"),
+                    selectedIndex = listOf(0, 15, 30, 60)
+                        .indexOf(readerSettings.ttsSleepMinutes),
+                    onSelect = { index ->
+                        app.settings.update {
+                            it.copy(reader = it.reader.copy(
+                                ttsSleepMinutes =
+                                    listOf(0, 15, 30, 60)[index]))
                         }
-                    }
-                }
+                    },
+                    containerColor = colors.bg,
+                    selectedColor = colors.accent,
+                    selectedTextColor = colors.bg,
+                    textColor = colors.muted,
+                    borderColor = colors.line,
+                )
                 Spacer(Modifier.height(24.dp))
             }
         }
@@ -1438,7 +1598,7 @@ fun ReaderScreen(
     if (showNotesSheet) {
         ModalBottomSheet(
             onDismissRequest = { showNotesSheet = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            sheetState = readerSheetState(eink),
             containerColor = colors.panel, contentColor = colors.text,
             scrimColor = if (eink) Color.Transparent
                 else MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f),
@@ -1459,6 +1619,7 @@ fun ReaderScreen(
                 },
                 textColor = colors.text, mutedColor = colors.muted,
                 accentColor = colors.accent, panelColor = colors.panel,
+                eink = eink,
                 onSaveQuote = { text, colour, note, locator ->
                     scope.launch {
                         app.repository.addAnnotation(
@@ -1557,6 +1718,7 @@ private fun NotesSheet(
     glossary: List<GlossaryEntryDto> = emptyList(),
     textColor: Color, mutedColor: Color, accentColor: Color,
     panelColor: Color,
+    eink: Boolean = false,
     onSaveQuote: (String, String, String?, String) -> Unit,
     onSendToBookmarks: suspend (String, String?, String, String) -> String,
     onDelete: (Long) -> Unit,
@@ -1620,7 +1782,7 @@ private fun NotesSheet(
 
     Column(
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
         Text("Quotes and notes", style = MaterialTheme.typography.titleLarge,
             color = textColor)
@@ -1655,7 +1817,7 @@ private fun NotesSheet(
         shown.forEach { item ->
             Column(
                 Modifier.fillMaxWidth()
-                    .border(1.dp, accentColor.copy(alpha = 0.5f),
+                    .border(1.dp, accentColor,
                         RoundedCornerShape(12.dp))
                     .padding(12.dp),
             ) {
@@ -1682,7 +1844,7 @@ private fun NotesSheet(
                 FlowRow {
                     TextButton(onClick = { onJump(item.chapterIndex) },
                         modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text("Go there", color = accentColor)
+                        Text("Go to this place", color = accentColor)
                     }
                     if (item.text != "Bookmark") {
                         TextButton(onClick = { share(item.text) },
@@ -1799,7 +1961,7 @@ private fun NotesSheet(
             Spacer(Modifier.height(8.dp))
             Column(
                 Modifier.fillMaxWidth()
-                    .border(1.dp, accentColor.copy(alpha = 0.5f),
+                    .border(1.dp, accentColor,
                         RoundedCornerShape(12.dp))
                     .padding(12.dp),
             ) {
@@ -1872,20 +2034,55 @@ private fun NotesSheet(
                     color = textColor)
             }
             if (isSelected) {
-                Row {
-                    listOf("copper", "green", "blue", "pink").forEach { name ->
-                        TextButton(
-                            onClick = { colour = name },
-                            modifier = Modifier.heightIn(min = 48.dp),
+                // Colour swatches with names. In e-ink the name
+                // alone carries the meaning, so no swatch shows.
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement =
+                        androidx.compose.foundation.layout.Arrangement
+                            .spacedBy(8.dp),
+                ) {
+                    listOf(
+                        "copper" to Color(0xFFD08A4E),
+                        "green" to Color(0xFF6F7D5A),
+                        "blue" to Color(0xFF5A6E7D),
+                        "pink" to Color(0xFFA66A72),
+                    ).forEach { (name, swatch) ->
+                        val picked = colour == name
+                        Column(
+                            Modifier.weight(1f).heightIn(min = 56.dp)
+                                .border(
+                                    if (picked) 2.dp else 1.dp,
+                                    if (picked) accentColor else mutedColor,
+                                    RoundedCornerShape(
+                                        if (eink) 0.dp
+                                        else 12.dp))
+                                .clickable { colour = name }
+                                .padding(vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
+                            if (!eink) {
+                                Box(
+                                    Modifier.size(24.dp)
+                                        .background(
+                                            swatch,
+                                            RoundedCornerShape(6.dp))
+                                        .border(
+                                            1.dp, mutedColor,
+                                            RoundedCornerShape(6.dp)),
+                                )
+                                Spacer(Modifier.height(4.dp))
+                            }
                             Text(
-                                if (colour == name) "● $name" else name,
-                                color = if (colour == name) accentColor
-                                else mutedColor,
+                                name.replaceFirstChar { it.uppercase() },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (picked) accentColor
+                                    else mutedColor,
                             )
                         }
                     }
                 }
+                Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = note, onValueChange = { note = it },
                     label = { Text("Note (optional)") },
@@ -1900,6 +2097,7 @@ private fun NotesSheet(
                                 quoteLocator(chapterIndex, index))
                             selectedIndex = null; note = ""
                         },
+                        shape = houseButtonShape(),
                         modifier = Modifier.heightIn(min = 48.dp),
                     ) { Text("Save quote") }
                     Spacer(Modifier.width(8.dp))
@@ -1915,6 +2113,7 @@ private fun NotesSheet(
                                 quoteLocator(chapterIndex, index))
                         },
                         enabled = sendingKey == null,
+                        shape = houseButtonShape(),
                         modifier = Modifier.heightIn(min = 48.dp),
                     ) {
                         if (sendingKey == key) {
@@ -1969,6 +2168,27 @@ private fun NotesSheet(
                 }
             },
         )
+    }
+}
+
+/**
+ * Sheet state. E-ink starts expanded, so the sheet does not slide
+ * in. Closing removes it at once, so there is no slide out either.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun readerSheetState(eink: Boolean): SheetState {
+    val density = LocalDensity.current
+    return if (eink) {
+        remember {
+            SheetState(
+                skipPartiallyExpanded = true,
+                density = density,
+                initialValue = SheetValue.Expanded,
+            )
+        }
+    } else {
+        rememberModalBottomSheetState(skipPartiallyExpanded = true)
     }
 }
 
@@ -2032,7 +2252,7 @@ private fun TextSettingsSheet(
                         fontNotice = if (e is IllegalArgumentException) {
                             e.message
                         } else {
-                            "Could not import that font. Try again."
+                            "Could not add that font. Try again."
                         }
                     }
                 }
@@ -2042,9 +2262,9 @@ private fun TextSettingsSheet(
 
     Column(
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
-        Text("Text settings", style = MaterialTheme.typography.titleLarge, color = textColor)
+        Text("Reading settings", style = MaterialTheme.typography.titleLarge, color = textColor)
         Spacer(Modifier.height(12.dp))
 
         // Live preview. Sliders are no longer blind: this sample
@@ -2090,49 +2310,46 @@ private fun TextSettingsSheet(
         Spacer(Modifier.height(16.dp))
 
         // One-tap presets. Custom values stay available below.
-        Text("Presets", style = MaterialTheme.typography.bodyLarge, color = textColor)
-        Row(Modifier.fillMaxWidth()) {
-            listOf(
-                Triple("Novel", 1.19, 1.5),
-                Triple("Compact", 1.0, 1.35),
-                Triple("Comfort", 1.35, 1.7),
-            ).forEach { (label, scale, line) ->
-                val selected = kotlin.math.abs(settings.fontScale - scale) < 0.01 &&
-                    kotlin.math.abs(settings.lineHeight - line) < 0.01
+        SheetGroup("Text", textColor)
+        Text("Ready-made styles", style = MaterialTheme.typography.bodyLarge, color = textColor)
+        SegmentedChoice(
+            labels = listOf("Novel", "Compact", "Comfort"),
+            selectedIndex = listOf(1.19 to 1.5, 1.0 to 1.35, 1.35 to 1.7)
+                .indexOfFirst { (scale, line) ->
+                    kotlin.math.abs(settings.fontScale - scale) < 0.01 &&
+                        kotlin.math.abs(settings.lineHeight - line) < 0.01
+                },
+            onSelect = { index ->
+                onChange(
+                    when (index) {
+                        1 -> settings.copy(
+                            fontScale = 1.0, lineHeight = 1.35,
+                            pageMargins = 0.6, paragraphSpacing = 0.3,
+                            paragraphIndent = 0.0,
+                            alignment = ReaderAlignment.JUSTIFY)
+                        2 -> settings.copy(
+                            fontScale = 1.35, lineHeight = 1.7,
+                            pageMargins = 1.4, paragraphSpacing = 0.9,
+                            paragraphIndent = 1.2,
+                            alignment = ReaderAlignment.LEFT)
+                        else -> settings.copy(
+                            fontScale = 1.19, lineHeight = 1.5,
+                            pageMargins = 1.0, paragraphSpacing = 0.6,
+                            paragraphIndent = 1.0,
+                            alignment = ReaderAlignment.LEFT)
+                    })
+            },
+            containerColor = bgColor, selectedColor = accentColor,
+            selectedTextColor = bgColor, textColor = mutedColor,
+            borderColor = trackColor,
+        )
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (settings.presetFontScale > 0) {
                 TextButton(
                     onClick = {
-                        onChange(
-                            when (label) {
-                                "Compact" -> settings.copy(
-                                    fontScale = 1.0, lineHeight = 1.35,
-                                    pageMargins = 0.6, paragraphSpacing = 0.3,
-                                    paragraphIndent = 0.0,
-                                    alignment = ReaderAlignment.JUSTIFY)
-                                "Comfort" -> settings.copy(
-                                    fontScale = 1.35, lineHeight = 1.7,
-                                    pageMargins = 1.4, paragraphSpacing = 0.9,
-                                    paragraphIndent = 1.2,
-                                    alignment = ReaderAlignment.LEFT)
-                                else -> settings.copy(
-                                    fontScale = 1.19, lineHeight = 1.5,
-                                    pageMargins = 1.0, paragraphSpacing = 0.6,
-                                    paragraphIndent = 1.0,
-                                    alignment = ReaderAlignment.LEFT)
-                            })
-                    },
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                ) {
-                    Text(
-                        if (selected) "● $label" else label,
-                        color = if (selected) accentColor else mutedColor,
-                    )
-                }
-            }
-        }
-        Row(Modifier.fillMaxWidth()) {
-            TextButton(
-                onClick = {
-                    if (settings.presetFontScale > 0) {
                         onChange(settings.copy(
                             fontScale = settings.presetFontScale,
                             lineHeight = settings.presetLineHeight,
@@ -2142,16 +2359,17 @@ private fun TextSettingsSheet(
                             alignment = settings.presetAlignment,
                             background = settings.presetBackground,
                         ))
-                    }
-                },
-                enabled = settings.presetFontScale > 0,
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-            ) {
+                    },
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                ) { Text("My style", color = accentColor) }
+            } else {
+                // Plain text, not a dead button.
                 Text(
-                    if (settings.presetFontScale > 0) "My preset"
-                    else "My preset (none saved)",
-                    color = if (settings.presetFontScale > 0) accentColor
-                    else mutedColor,
+                    "No saved style yet",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = mutedColor,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f).padding(vertical = 12.dp),
                 )
             }
             TextButton(
@@ -2167,27 +2385,27 @@ private fun TextSettingsSheet(
                     ))
                 },
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-            ) { Text("Save mine", color = accentColor) }
+            ) { Text("Save my style", color = accentColor) }
         }
         Spacer(Modifier.height(8.dp))
 
-        Text("Theme", style = MaterialTheme.typography.bodyLarge, color = textColor)
-        Row(Modifier.fillMaxWidth()) {
-            listOf(
-                ReaderTheme.LIGHT to "Light", ReaderTheme.SEPIA to "Sepia",
-                ReaderTheme.DARK to "Dark", ReaderTheme.EINK to "E-ink",
-            ).forEach { (theme, label) ->
-                TextButton(
-                    onClick = { onChange(settings.copy(theme = theme)) },
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                ) {
-                    Text(
-                        if (settings.theme == theme) "● $label" else label,
-                        color = if (settings.theme == theme) accentColor else mutedColor,
-                    )
-                }
-            }
-        }
+        Text("Book colours", style = MaterialTheme.typography.bodyLarge, color = textColor)
+        SegmentedChoice(
+            labels = listOf("Light", "Sepia", "Dark", "E-ink"),
+            selectedIndex = listOf(
+                ReaderTheme.LIGHT, ReaderTheme.SEPIA,
+                ReaderTheme.DARK, ReaderTheme.EINK,
+            ).indexOf(settings.theme),
+            onSelect = { index ->
+                onChange(settings.copy(theme = listOf(
+                    ReaderTheme.LIGHT, ReaderTheme.SEPIA,
+                    ReaderTheme.DARK, ReaderTheme.EINK)[index]))
+            },
+            containerColor = bgColor, selectedColor = accentColor,
+            selectedTextColor = bgColor, textColor = mutedColor,
+            borderColor = trackColor,
+        )
+        Spacer(Modifier.height(8.dp))
 
         SettingSlider(
             label = "Font size", valueText = "${(settings.fontScale * 16).toInt()}",
@@ -2204,7 +2422,7 @@ private fun TextSettingsSheet(
         ) { onChange(settings.copy(lineHeight = it.toDouble())) }
 
         SettingSlider(
-            label = "Margins", valueText = "%.1f".format(settings.pageMargins),
+            label = "Side space", valueText = "%.1f".format(settings.pageMargins),
             value = settings.pageMargins.toFloat(), range = 0.5f..2.0f,
             textColor = textColor, mutedColor = mutedColor,
             accentColor = accentColor, trackColor = trackColor,
@@ -2219,7 +2437,7 @@ private fun TextSettingsSheet(
         ) { onChange(settings.copy(paragraphSpacing = it.toDouble())) }
 
         SettingSlider(
-            label = "First-line indent",
+            label = "First line pushed in",
             valueText = "%.1f".format(settings.paragraphIndent),
             value = settings.paragraphIndent.toFloat(), range = 0f..3f,
             textColor = textColor, mutedColor = mutedColor,
@@ -2227,64 +2445,59 @@ private fun TextSettingsSheet(
         ) { onChange(settings.copy(paragraphIndent = it.toDouble())) }
 
         Text("Alignment", style = MaterialTheme.typography.bodyLarge, color = textColor)
-        Row(Modifier.fillMaxWidth()) {
-            listOf(
-                ReaderAlignment.LEFT to "Left",
-                ReaderAlignment.JUSTIFY to "Justify",
-                ReaderAlignment.CENTER to "Centre",
-                ReaderAlignment.RIGHT to "Right",
-            ).forEach { (align, label) ->
-                TextButton(
-                    onClick = { onChange(settings.copy(alignment = align)) },
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                ) {
-                    Text(
-                        if (settings.alignment == align) "● $label" else label,
-                        color = if (settings.alignment == align) accentColor
-                        else mutedColor,
-                    )
-                }
-            }
-        }
+        Spacer(Modifier.height(8.dp))
+        SegmentedChoice(
+            labels = listOf(
+                "Left", "Spread to both edges", "Centre", "Right"),
+            selectedIndex = listOf(
+                ReaderAlignment.LEFT, ReaderAlignment.JUSTIFY,
+                ReaderAlignment.CENTER, ReaderAlignment.RIGHT,
+            ).indexOf(settings.alignment),
+            onSelect = { index ->
+                onChange(settings.copy(alignment = listOf(
+                    ReaderAlignment.LEFT, ReaderAlignment.JUSTIFY,
+                    ReaderAlignment.CENTER, ReaderAlignment.RIGHT)[index]))
+            },
+            containerColor = bgColor, selectedColor = accentColor,
+            selectedTextColor = bgColor, textColor = mutedColor,
+            borderColor = trackColor,
+        )
+        Spacer(Modifier.height(8.dp))
 
-        Text("Font", style = MaterialTheme.typography.bodyLarge, color = textColor)
-        Row(Modifier.fillMaxWidth()) {
-            listOf(
-                FontChoice.SERIF to "Serif",
-                FontChoice.SANS to "Sans",
-                FontChoice.CUSTOM to "Custom",
-            ).forEach { (choice, label) ->
-                TextButton(
-                    onClick = {
-                        if (choice == FontChoice.CUSTOM &&
-                            settings.customFontFile.isBlank()
-                        ) {
-                            fontNotice = "Import a font file first."
-                        } else {
-                            onChange(
-                                settings.copy(
-                                    fontChoice = choice,
-                                    serif = choice == FontChoice.SERIF,
-                                ))
-                        }
-                    },
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+        Text("Book font", style = MaterialTheme.typography.bodyLarge, color = textColor)
+        Spacer(Modifier.height(8.dp))
+        SegmentedChoice(
+            labels = listOf("Serif", "Sans", "My font"),
+            selectedIndex = listOf(
+                FontChoice.SERIF, FontChoice.SANS, FontChoice.CUSTOM,
+            ).indexOf(settings.fontChoice),
+            onSelect = { index ->
+                val choice = listOf(
+                    FontChoice.SERIF, FontChoice.SANS,
+                    FontChoice.CUSTOM)[index]
+                if (choice == FontChoice.CUSTOM &&
+                    settings.customFontFile.isBlank()
                 ) {
-                    Text(
-                        if (settings.fontChoice == choice) "● $label" else label,
-                        color = if (settings.fontChoice == choice) accentColor
-                        else mutedColor,
-                    )
+                    fontNotice = "Add your font first."
+                } else {
+                    onChange(
+                        settings.copy(
+                            fontChoice = choice,
+                            serif = choice == FontChoice.SERIF,
+                        ))
                 }
-            }
-        }
+            },
+            containerColor = bgColor, selectedColor = accentColor,
+            selectedTextColor = bgColor, textColor = mutedColor,
+            borderColor = trackColor,
+        )
         Row(
             Modifier.fillMaxWidth().heightIn(min = 56.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                if (settings.customFontName.isBlank()) "No custom font imported"
-                else "Custom font: ${settings.customFontName}",
+                if (settings.customFontName.isBlank()) "No font of yours yet"
+                else "My font: ${settings.customFontName}",
                 style = MaterialTheme.typography.bodyMedium, color = mutedColor,
                 modifier = Modifier.weight(1f),
                 maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -2299,13 +2512,14 @@ private fun TextSettingsSheet(
                         ))
                 },
                 modifier = Modifier.heightIn(min = 48.dp),
-            ) { Text("Import font", color = accentColor) }
+            ) { Text("Add my font", color = accentColor) }
         }
         fontNotice?.let {
             Text(it, style = MaterialTheme.typography.bodyMedium, color = accentColor)
             Spacer(Modifier.height(8.dp))
         }
 
+        SheetGroup("Comfort", textColor)
         SettingSlider(
             label = "Brightness",
             valueText = if (settings.brightness < 0f) "System"
@@ -2334,11 +2548,11 @@ private fun TextSettingsSheet(
         if (!eink) {
             SwitchLine(
                 "Warm filter (less blue light)", settings.blueLight,
-                textColor, accentColor, panelColor, mutedColor,
+                textColor, accentColor, panelColor, mutedColor, eink,
             ) { onChange(settings.copy(blueLight = it)) }
             if (settings.blueLight) {
                 SettingSlider(
-                    label = "Filter strength",
+                    label = "Warm strength",
                     valueText = "${(settings.blueLightOpacity * 100).toInt()}%",
                     value = settings.blueLightOpacity, range = 0f..1f,
                     textColor = textColor, mutedColor = mutedColor,
@@ -2347,29 +2561,30 @@ private fun TextSettingsSheet(
             }
         }
 
+        SheetGroup("Controls", textColor)
         SwitchLine(
-            "Edge slide controls", settings.edgeSlide,
-            textColor, accentColor, panelColor, mutedColor,
+            "Slide on the page edge", settings.edgeSlide,
+            textColor, accentColor, panelColor, mutedColor, eink,
         ) { onChange(settings.copy(edgeSlide = it)) }
         SwitchLine(
             "Keep last line after page turn", settings.keepOneLine,
-            textColor, accentColor, panelColor, mutedColor,
+            textColor, accentColor, panelColor, mutedColor, eink,
         ) { onChange(settings.copy(keepOneLine = it)) }
         SwitchLine(
             "Show time left in chapter and book", settings.showRemainingTime,
-            textColor, accentColor, panelColor, mutedColor,
+            textColor, accentColor, panelColor, mutedColor, eink,
         ) { onChange(settings.copy(showRemainingTime = it)) }
         SwitchLine(
             "Scroll instead of pages", settings.scroll,
-            textColor, accentColor, panelColor, mutedColor,
+            textColor, accentColor, panelColor, mutedColor, eink,
         ) { onChange(settings.copy(scroll = it)) }
         SwitchLine(
             "Volume keys turn pages", settings.volumeKeys,
-            textColor, accentColor, panelColor, mutedColor,
+            textColor, accentColor, panelColor, mutedColor, eink,
         ) { onChange(settings.copy(volumeKeys = it)) }
 
         Spacer(Modifier.height(16.dp))
-        Text("Tap zones", style = MaterialTheme.typography.bodyLarge, color = textColor)
+        Text("Page tap areas", style = MaterialTheme.typography.bodyLarge, color = textColor)
         Text(
             "Tap a row to change what that part of the page does.",
             style = MaterialTheme.typography.bodyMedium, color = mutedColor,
@@ -2407,67 +2622,51 @@ private fun TextSettingsSheet(
         }
         SwitchLine(
             "Large next-page zone (for e-ink)", settings.einkZones,
-            textColor, accentColor, panelColor, mutedColor,
+            textColor, accentColor, panelColor, mutedColor, eink,
         ) { onChange(settings.copy(einkZones = it)) }
 
         Spacer(Modifier.height(16.dp))
+        SheetGroup("Page", textColor)
         Text("Page background", style = MaterialTheme.typography.bodyLarge, color = textColor)
-        Row(Modifier.fillMaxWidth()) {
-            listOf(
-                PageBackground.THEME to "Theme",
-                PageBackground.PAPER to "Paper",
-                PageBackground.CREAM to "Cream",
-            ).forEach { (bg, label) ->
-                TextButton(
-                    onClick = { onChange(settings.copy(background = bg)) },
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                ) {
-                    Text(
-                        if (settings.background == bg) "● $label" else label,
-                        color = if (settings.background == bg) accentColor
-                        else mutedColor,
-                    )
-                }
-            }
-        }
-        Row(Modifier.fillMaxWidth()) {
-            listOf(
-                PageBackground.SAND to "Sand",
-                PageBackground.SLATE to "Slate",
-                PageBackground.BLACK to "Black",
-            ).forEach { (bg, label) ->
-                TextButton(
-                    onClick = { onChange(settings.copy(background = bg)) },
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                ) {
-                    Text(
-                        if (settings.background == bg) "● $label" else label,
-                        color = if (settings.background == bg) accentColor
-                        else mutedColor,
-                    )
-                }
-            }
-        }
-
+        Spacer(Modifier.height(8.dp))
+        SegmentedChoice(
+            labels = listOf("Theme", "Paper", "Cream"),
+            selectedIndex = listOf(PageBackground.THEME, PageBackground.PAPER, PageBackground.CREAM).indexOf(settings.background),
+            onSelect = { index ->
+                onChange(settings.copy(background = listOf(PageBackground.THEME, PageBackground.PAPER, PageBackground.CREAM)[index]))
+            },
+            containerColor = bgColor, selectedColor = accentColor,
+            selectedTextColor = bgColor, textColor = mutedColor,
+            borderColor = trackColor,
+        )
+        Spacer(Modifier.height(8.dp))
+        SegmentedChoice(
+            labels = listOf("Sand", "Slate", "Black"),
+            selectedIndex = listOf(PageBackground.SAND, PageBackground.SLATE, PageBackground.BLACK).indexOf(settings.background),
+            onSelect = { index ->
+                onChange(settings.copy(background = listOf(PageBackground.SAND, PageBackground.SLATE, PageBackground.BLACK)[index]))
+            },
+            containerColor = bgColor, selectedColor = accentColor,
+            selectedTextColor = bgColor, textColor = mutedColor,
+            borderColor = trackColor,
+        )
+        Spacer(Modifier.height(8.dp))
         Text("Pages side by side", style = MaterialTheme.typography.bodyLarge, color = textColor)
-        Row(Modifier.fillMaxWidth()) {
-            listOf(
-                PageColumns.AUTO to "Auto",
-                PageColumns.ONE to "One page",
-                PageColumns.TWO to "Two pages",
-            ).forEach { (cols, label) ->
-                TextButton(
-                    onClick = { onChange(settings.copy(columns = cols)) },
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                ) {
-                    Text(
-                        if (settings.columns == cols) "● $label" else label,
-                        color = if (settings.columns == cols) accentColor
-                        else mutedColor,
-                    )
-                }
-            }
-        }
+        Spacer(Modifier.height(8.dp))
+        SegmentedChoice(
+            labels = listOf("Auto", "One page", "Two pages"),
+            selectedIndex = listOf(
+                PageColumns.AUTO, PageColumns.ONE, PageColumns.TWO,
+            ).indexOf(settings.columns),
+            onSelect = { index ->
+                onChange(settings.copy(columns = listOf(
+                    PageColumns.AUTO, PageColumns.ONE,
+                    PageColumns.TWO)[index]))
+            },
+            containerColor = bgColor, selectedColor = accentColor,
+            selectedTextColor = bgColor, textColor = mutedColor,
+            borderColor = trackColor,
+        )
         Text(
             "Two pages works best on a tablet in landscape.",
             style = MaterialTheme.typography.bodyMedium, color = mutedColor,
@@ -2475,7 +2674,7 @@ private fun TextSettingsSheet(
 
         SwitchLine(
             "Reading ruler", settings.ruler,
-            textColor, accentColor, panelColor, mutedColor,
+            textColor, accentColor, panelColor, mutedColor, eink,
         ) { onChange(settings.copy(ruler = it)) }
         if (settings.ruler) {
             Text(
@@ -2485,9 +2684,9 @@ private fun TextSettingsSheet(
         }
 
         SettingSlider(
-            label = "Auto page turn",
+            label = "Turn pages for me",
             valueText = if (settings.autoTurnSeconds == 0) "Off"
-                else "Every ${settings.autoTurnSeconds} s",
+                else "every ${settings.autoTurnSeconds} seconds",
             value = settings.autoTurnSeconds.toFloat(), range = 0f..60f,
             textColor = textColor, mutedColor = mutedColor,
             accentColor = accentColor, trackColor = trackColor,
@@ -2497,7 +2696,7 @@ private fun TextSettingsSheet(
                 autoTurnSeconds = if (seconds < 5) 0 else seconds))
         }
         Text(
-            "Auto turn pauses while the bars are open. " +
+            "It pauses while the bars are open. " +
                 "In scroll mode it scrolls for you.",
             style = MaterialTheme.typography.bodyMedium, color = mutedColor,
         )
@@ -2505,7 +2704,7 @@ private fun TextSettingsSheet(
         if (!eink) {
             SwitchLine(
                 "Warm filter on a schedule", settings.warmSchedule,
-                textColor, accentColor, panelColor, mutedColor,
+                textColor, accentColor, panelColor, mutedColor, eink,
             ) { onChange(settings.copy(warmSchedule = it)) }
             if (settings.warmSchedule) {
                 Row(
@@ -2551,6 +2750,13 @@ private fun TextSettingsSheet(
 }
 
 @Composable
+private fun SheetGroup(title: String, textColor: Color) {
+    Spacer(Modifier.height(24.dp))
+    Text(title, style = MaterialTheme.typography.titleMedium, color = textColor)
+    Spacer(Modifier.height(8.dp))
+}
+
+@Composable
 private fun SettingSlider(
     label: String, valueText: String, value: Float, range: ClosedFloatingPointRange<Float>,
     textColor: Color, mutedColor: Color, accentColor: Color, trackColor: Color,
@@ -2566,11 +2772,12 @@ private fun SettingSlider(
         value = value, onValueChange = onValue, valueRange = range,
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
         colors = SliderDefaults.colors(
-            thumbColor = accentColor,
+            // One copper part: the active track. Thumb is text colour.
+            thumbColor = textColor,
             activeTrackColor = accentColor,
             inactiveTrackColor = trackColor,
-            activeTickColor = accentColor,
-            inactiveTickColor = mutedColor,
+            activeTickColor = Color.Transparent,
+            inactiveTickColor = Color.Transparent,
         ),
     )
 }
@@ -2578,7 +2785,8 @@ private fun SettingSlider(
 @Composable
 private fun SwitchLine(
     label: String, checked: Boolean, textColor: Color, accentColor: Color,
-    panelColor: Color, mutedColor: Color, onChange: (Boolean) -> Unit,
+    panelColor: Color, mutedColor: Color, eink: Boolean = false,
+    onChange: (Boolean) -> Unit,
 ) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp),
@@ -2586,16 +2794,37 @@ private fun SwitchLine(
     ) {
         Text(label, style = MaterialTheme.typography.bodyLarge, color = textColor,
             modifier = Modifier.weight(1f))
-        Switch(
-            checked = checked, onCheckedChange = onChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = panelColor,
-                checkedTrackColor = accentColor,
-                checkedBorderColor = accentColor,
-                uncheckedThumbColor = mutedColor,
-                uncheckedTrackColor = panelColor,
-                uncheckedBorderColor = mutedColor,
-            ),
-        )
+        if (eink) {
+            // No switch animation on e-ink: a plain On / Off button.
+            Box(
+                Modifier.heightIn(min = 52.dp)
+                    .border(2.dp, textColor, RoundedCornerShape(0.dp))
+                    .background(
+                        if (checked) textColor else panelColor,
+                        RoundedCornerShape(0.dp))
+                    .clickable { onChange(!checked) }
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    if (checked) "On" else "Off",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (checked) panelColor else textColor,
+                )
+            }
+        } else {
+            Switch(
+                checked = checked, onCheckedChange = onChange,
+                colors = SwitchDefaults.colors(
+                    // One copper part: the thumb. Track stays neutral.
+                    checkedThumbColor = accentColor,
+                    checkedTrackColor = mutedColor.copy(alpha = 0.35f),
+                    checkedBorderColor = mutedColor,
+                    uncheckedThumbColor = mutedColor,
+                    uncheckedTrackColor = panelColor,
+                    uncheckedBorderColor = mutedColor,
+                ),
+            )
+        }
     }
 }

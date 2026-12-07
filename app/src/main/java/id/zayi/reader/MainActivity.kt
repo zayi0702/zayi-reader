@@ -5,21 +5,25 @@ import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -45,6 +49,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import id.zayi.reader.data.AutoTheme
+import id.zayi.reader.data.isEinkDevice
 import id.zayi.reader.data.isDaytime
 import id.zayi.reader.data.sync.UpdateInfo
 import id.zayi.reader.data.sync.UPDATE_DOWNLOAD_FAILED_MESSAGE
@@ -56,11 +61,14 @@ import id.zayi.reader.ui.browse.BrowseScreen
 import id.zayi.reader.ui.browse.BrowseState
 import id.zayi.reader.ui.detail.DetailScreen
 import id.zayi.reader.ui.home.HomeScreen
+import id.zayi.reader.ui.home.HomeState
 import id.zayi.reader.ui.library.LibraryScreen
+import id.zayi.reader.ui.library.LibraryState
 import id.zayi.reader.ui.login.LoginScreen
 import id.zayi.reader.ui.reader.ReaderScreen
 import id.zayi.reader.ui.reader.VolumeKeyBus
 import id.zayi.reader.ui.settings.SettingsScreen
+import id.zayi.reader.ui.settings.SettingsState
 import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 
@@ -72,6 +80,12 @@ import java.util.concurrent.TimeUnit
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // First frame on an e-ink reader is white, never a black flash.
+        if (isEinkDevice()) {
+            window.setBackgroundDrawable(
+                android.graphics.drawable.ColorDrawable(
+                    android.graphics.Color.WHITE))
+        }
         setContent { ZayiRoot() }
     }
 
@@ -102,7 +116,13 @@ private fun ZayiRoot() {
     var tab by remember { mutableStateOf(Tab.HOME) }
     // Held here so Detail -> Back keeps the search (defect 8).
     val browseState = remember { BrowseState() }
+    val homeState = remember { HomeState() }
+    val libraryState = remember { LibraryState() }
+    val settingsState = remember { SettingsState() }
     var destination by remember { mutableStateOf<Destination>(Destination.Tabs) }
+    // Detail page stack: a volume tap pushes, Back returns to the
+    // first book page instead of losing it to the tabs.
+    var detailStack by remember { mutableStateOf<List<Long>>(emptyList()) }
     var update by remember { mutableStateOf<UpdateInfo?>(null) }
     var updateNotice by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -166,6 +186,13 @@ private fun ZayiRoot() {
                     is Destination.Reader ->
                         if (current.fromDetail) Destination.Detail(current.bookId)
                         else Destination.Tabs
+                    is Destination.Detail -> {
+                        val previous = detailStack.lastOrNull()
+                        if (previous != null) {
+                            detailStack = detailStack.dropLast(1)
+                            Destination.Detail(previous)
+                        } else Destination.Tabs
+                    }
                     else -> Destination.Tabs
                 }
             }
@@ -176,6 +203,7 @@ private fun ZayiRoot() {
                 app.secrets.token = ""
                 loggedIn = false
                 destination = Destination.Tabs
+                detailStack = emptyList()
                 tab = Tab.HOME
             }
 
@@ -192,13 +220,23 @@ private fun ZayiRoot() {
                 )
                 is Destination.Detail -> DetailScreen(
                     bookId = current.bookId,
-                    onBack = { destination = Destination.Tabs },
+                    onBack = {
+                        val previous = detailStack.lastOrNull()
+                        if (previous != null) {
+                            detailStack = detailStack.dropLast(1)
+                            destination = Destination.Detail(previous)
+                        } else destination = Destination.Tabs
+                    },
                     onRead = { destination = Destination.Reader(it) },
-                    onOpenBook = { destination = Destination.Detail(it) },
+                    onOpenBook = {
+                        detailStack = detailStack + current.bookId
+                        destination = Destination.Detail(it)
+                    },
                     onSignInAgain = signInAgain,
                     onSearchAuthor = { author ->
                         browseState.query = author
                         browseState.searchRequest++
+                        detailStack = emptyList()
                         tab = Tab.BROWSE
                         destination = Destination.Tabs
                     },
@@ -276,45 +314,83 @@ private fun ZayiRoot() {
                                 Box(Modifier.weight(1f)) {
                                     Column(Modifier.fillMaxSize()) {
                                         if (updateNotice != null) {
-                                            Text(
-                                                updateNotice!!,
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.padding(16.dp),
-                                            )
+                                            Row(
+                                                Modifier.fillMaxWidth()
+                                                    .background(
+                                                        MaterialTheme.colorScheme
+                                                            .surface)
+                                                    .padding(
+                                                        start = 16.dp, end = 8.dp),
+                                                verticalAlignment =
+                                                    androidx.compose.ui.Alignment
+                                                        .CenterVertically,
+                                            ) {
+                                                Text(
+                                                    updateNotice!!,
+                                                    style = MaterialTheme
+                                                        .typography.bodyMedium,
+                                                    color = MaterialTheme
+                                                        .colorScheme.onSurface,
+                                                    modifier = Modifier.weight(1f)
+                                                        .padding(vertical = 12.dp),
+                                                )
+                                                IconButton(
+                                                    onClick = {
+                                                        updateNotice = null
+                                                    },
+                                                ) {
+                                                    Icon(
+                                                        Icons.Filled.Close,
+                                                        contentDescription =
+                                                            "Close this note",
+                                                    )
+                                                }
+                                            }
                                         }
                                         Box(Modifier.weight(1f)) {
                                         when (tab) {
                                             Tab.HOME -> HomeScreen(
                                                 onOpenBook = {
+                                                    detailStack = emptyList()
                                                     destination = Destination.Detail(it)
                                                 },
                                                 onResumeBook = {
                                                     destination = Destination.Reader(
                                                         it, fromDetail = false)
                                                 },
-                                                onOpenSearch = { tab = Tab.BROWSE },
-                                                onSignInAgain = signInAgain)
+                                                onOpenSearch = {
+                                                    tab = Tab.BROWSE
+                                                    browseState.focusRequest++
+                                                },
+                                                onSignInAgain = signInAgain,
+                                                onBrowse = { tab = Tab.BROWSE },
+                                                state = homeState)
                                             Tab.BROWSE -> BrowseScreen(
                                                 state = browseState,
                                                 onOpenBook = {
+                                                    detailStack = emptyList()
                                                     destination = Destination.Detail(it)
                                                 },
                                                 onSignInAgain = signInAgain)
                                             Tab.LIBRARY -> LibraryScreen(
                                                 onOpenBook = {
+                                                    detailStack = emptyList()
                                                     destination = Destination.Detail(it)
                                                 },
                                                 onRead = {
                                                     destination = Destination.Reader(
                                                         it, fromDetail = false)
-                                                })
+                                                },
+                                                onBrowse = { tab = Tab.BROWSE },
+                                                state = libraryState)
                                             Tab.SETTINGS -> SettingsScreen(
                                                 onLoggedOut = {
                                                     loggedIn = false
                                                     destination = Destination.Tabs
+                                                    detailStack = emptyList()
                                                     tab = Tab.HOME
-                                                })
+                                                },
+                                                state = settingsState)
                                         }
                                         }
                                     }
@@ -324,6 +400,52 @@ private fun ZayiRoot() {
                     }
                 }
             }
+        }
+
+        // One-time prompt: an e-ink reader with saved dark colours
+        // stays dark after the update, and large black areas ghost.
+        // Ask once, in plain words. The answer is remembered.
+        if (isEinkDevice() && settings.appTheme != AppTheme.EINK &&
+            !settings.einkPromptAnswered
+        ) {
+            AlertDialog(
+                onDismissRequest = {
+                    app.settings.update { it.copy(einkPromptAnswered = true) }
+                },
+                title = { Text("Use e-ink colours?") },
+                text = {
+                    Text(
+                        "This looks like an e-ink reader. White pages " +
+                            "are easier to read here and leave less " +
+                            "ghosting. You can change this later in " +
+                            "Settings.",
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        app.settings.update {
+                            it.copy(
+                                appTheme = AppTheme.EINK,
+                                einkPromptAnswered = true,
+                                reader = it.reader.copy(
+                                    theme = ReaderTheme.EINK,
+                                    scroll = false,
+                                ),
+                            )
+                        }
+                    }) { Text("Use e-ink colours") }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        app.settings.update {
+                            it.copy(einkPromptAnswered = true)
+                        }
+                    }) {
+                        Text("Keep as is",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                },
+            )
         }
 
         update?.let { info ->
@@ -353,7 +475,13 @@ private fun ZayiRoot() {
                         scope.launch {
                             try {
                                 updateNotice = "Downloading update ${toInstall.version}."
-                                val apk = app.updateChecker.download(toInstall) { _, _ -> }
+                                val apk = app.updateChecker.download(toInstall) { done, total ->
+                                    if (total > 0) {
+                                        updateNotice = "Downloading update " +
+                                            "${toInstall.version}. " +
+                                            "${(done * 100 / total)}%"
+                                    }
+                                }
                                 if (app.updateChecker.canInstall()) {
                                     updateNotice =
                                         if (app.updateChecker.install(apk)) null
@@ -372,7 +500,10 @@ private fun ZayiRoot() {
                     }) { Text("Update now") }
                 },
                 dismissButton = {
-                    TextButton(onClick = { update = null }) { Text("Later") }
+                    TextButton(onClick = { update = null }) {
+                        Text("Later",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 },
             )
         }

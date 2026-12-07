@@ -112,6 +112,8 @@ data class AppSettings(
     /** Measured reading pace, words per minute. Starts at a plain guess
      *  and moves toward the real pace as reading sessions are measured. */
     val paceWpm: Double = 250.0,
+    /** The one-time e-ink colours prompt was answered. Never ask again. */
+    val einkPromptAnswered: Boolean = false,
 )
 
 class SettingsStore(context: Context) {
@@ -131,6 +133,7 @@ class SettingsStore(context: Context) {
                 .putString("app_theme", AppTheme.EINK.name)
                 .putString("reader_theme", ReaderTheme.EINK.name)
                 .putBoolean("eink_zones", true)
+                .putBoolean("eink_prompt_answered", true)
                 .apply()
         }
         val eink = prefs.getBoolean("eink", false)
@@ -192,6 +195,7 @@ class SettingsStore(context: Context) {
             dayStartHour = prefs.getInt("day_start_hour", 7).coerceIn(0, 23),
             nightStartHour = prefs.getInt("night_start_hour", 19).coerceIn(0, 23),
             paceWpm = prefs.getFloat("pace_wpm", 250f).toDouble().coerceIn(60.0, 1200.0),
+            einkPromptAnswered = prefs.getBoolean("eink_prompt_answered", false),
         )
     }
 
@@ -255,6 +259,7 @@ class SettingsStore(context: Context) {
             .putInt("day_start_hour", next.dayStartHour)
             .putInt("night_start_hour", next.nightStartHour)
             .putFloat("pace_wpm", next.paceWpm.toFloat())
+            .putBoolean("eink_prompt_answered", next.einkPromptAnswered)
             .apply()
     }
 }

@@ -45,6 +45,7 @@ import id.zayi.reader.ui.common.BookCover
 import id.zayi.reader.ui.common.ErrorState
 import id.zayi.reader.ui.common.LoadingState
 import id.zayi.reader.ui.common.PrimaryAction
+import id.zayi.reader.ui.common.SegmentedChoice
 import id.zayi.reader.ui.common.ThinProgressBar
 import id.zayi.reader.ui.common.formatChapterLabel
 import id.zayi.reader.ui.common.SecondaryAction
@@ -177,11 +178,6 @@ fun DetailScreen(
                                     .heightIn(min = 48.dp)
                                     .padding(vertical = 12.dp),
                             )
-                            Text(
-                                "Tap the author name for more by this author.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
                         }
                         Spacer(Modifier.height(8.dp))
                         Text(
@@ -267,7 +263,14 @@ fun DetailScreen(
                         Text("Downloading. ${((downloadProgress ?: 0f) * 100).toInt()}%",
                             style = MaterialTheme.typography.bodyMedium)
                     } else if (downloaded) {
-                        SecondaryAction("Downloaded for offline reading", enabled = false) {}
+                        // Plain text, not a dead button.
+                        Text(
+                            "On this device. You can read offline.",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.heightIn(min = 48.dp)
+                                .padding(vertical = 12.dp),
+                        )
                         Spacer(Modifier.height(12.dp))
                         SecondaryAction("Delete download", enabled = !busy) {
                             confirmDeleteDownload = true
@@ -299,44 +302,62 @@ fun DetailScreen(
                         }
                     }
                     Spacer(Modifier.height(12.dp))
+                    // Finished and Follow are quieter than Read and
+                    // Download: two text buttons in one row.
                     val finished = d?.finished ?: card.finished
-                    SecondaryAction(
-                        if (finished) "Finished. Tap to undo" else "Mark finished",
-                        enabled = !busy,
-                    ) {
-                        scope.launch {
-                            busy = true; notice = null
-                            try {
-                                app.repository.setFinished(bookId, !finished)
-                                detail = detail?.copy(finished = !finished)
-                                cached = cached?.copy(finished = !finished)
-                                notice = if (!finished) "Marked finished."
-                                    else "Finished mark removed."
-                            } catch (e: Exception) {
-                                authError = isAuthError(e)
-                                notice = plainErrorMessage(e)
-                            } finally { busy = false }
-                        }
-                    }
-                    Spacer(Modifier.height(12.dp))
                     val following = d?.following ?: card.following
-                    SecondaryAction(
-                        if (following) "Following. Tap to stop" else "Follow for new chapters",
-                        enabled = !busy,
-                    ) {
-                        scope.launch {
-                            busy = true; notice = null
-                            try {
-                                app.repository.setFollowing(bookId, !following)
-                                detail = detail?.copy(following = !following)
-                                cached = cached?.copy(following = !following)
-                                notice = if (!following)
-                                    "Following. One daily note will name new chapters."
-                                else "No longer following this book."
-                            } catch (e: Exception) {
-                                authError = isAuthError(e)
-                                notice = plainErrorMessage(e)
-                            } finally { busy = false }
+                    Row(Modifier.fillMaxWidth()) {
+                        TextButton(
+                            onClick = {
+                                scope.launch {
+                                    busy = true; notice = null
+                                    try {
+                                        app.repository.setFinished(bookId, !finished)
+                                        detail = detail?.copy(finished = !finished)
+                                        cached = cached?.copy(finished = !finished)
+                                        notice = if (!finished) "Marked finished."
+                                            else "Finished mark removed."
+                                    } catch (e: Exception) {
+                                        authError = isAuthError(e)
+                                        notice = plainErrorMessage(e)
+                                    } finally { busy = false }
+                                }
+                            },
+                            enabled = !busy,
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        ) {
+                            Text(
+                                if (finished) "Finished. Tap to undo"
+                                    else "Mark finished",
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                        TextButton(
+                            onClick = {
+                                scope.launch {
+                                    busy = true; notice = null
+                                    try {
+                                        app.repository.setFollowing(bookId, !following)
+                                        detail = detail?.copy(following = !following)
+                                        cached = cached?.copy(following = !following)
+                                        notice = if (!following)
+                                            "Following. Daily note: new chapters " +
+                                                "in followed books."
+                                        else "No longer following this book."
+                                    } catch (e: Exception) {
+                                        authError = isAuthError(e)
+                                        notice = plainErrorMessage(e)
+                                    } finally { busy = false }
+                                }
+                            },
+                            enabled = !busy,
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        ) {
+                            Text(
+                                if (following) "Following. Tap to stop"
+                                    else "Follow for new chapters",
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
                         }
                     }
                 }
@@ -392,23 +413,15 @@ fun DetailScreen(
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            Row {
-                                listOf(7, 14, 30, 60).forEach { days ->
-                                    androidx.compose.material3.TextButton(
-                                        onClick = { planDays = days },
-                                        modifier = Modifier.heightIn(min = 48.dp),
-                                    ) {
-                                        Text(
-                                            if (planDays == days) "● $days days"
-                                            else "$days days",
-                                            color = if (planDays == days)
-                                                MaterialTheme.colorScheme.primary
-                                            else MaterialTheme.colorScheme
-                                                .onSurfaceVariant,
-                                        )
-                                    }
-                                }
-                            }
+                            SegmentedChoice(
+                                labels = listOf(
+                                    "7 days", "14 days", "30 days", "60 days"),
+                                selectedIndex = listOf(7, 14, 30, 60)
+                                    .indexOf(planDays),
+                                onSelect = { index ->
+                                    planDays = listOf(7, 14, 30, 60)[index]
+                                },
+                            )
                             Text(
                                 "About %,d chapters a day for %d days."
                                     .format(
@@ -441,7 +454,7 @@ fun DetailScreen(
                 val volumes = d?.volumes ?: emptyList()
                 if (volumes.isNotEmpty()) {
                     Text(
-                        d?.seriesTitle?.let { "Volumes: $it" } ?: "Series volumes",
+                        "Books in this series",
                         style = MaterialTheme.typography.titleLarge,
                         modifier = Modifier.padding(horizontal = 16.dp),
                     )

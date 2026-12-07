@@ -43,6 +43,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import id.zayi.reader.ZayiApp
@@ -54,6 +56,7 @@ import id.zayi.reader.ui.common.BookGridCard
 import id.zayi.reader.ui.common.EmptyState
 import id.zayi.reader.ui.common.ErrorState
 import id.zayi.reader.ui.common.LoadingState
+import id.zayi.reader.ui.common.houseButtonShape
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -82,6 +85,8 @@ class BrowseState {
     var loadMoreError by mutableStateOf<String?>(null)
     var loadedOnce by mutableStateOf(false)
     var searchRequest by mutableIntStateOf(0)
+    /** Home search tap: focus the field and open the keyboard. */
+    var focusRequest by mutableIntStateOf(0)
     val gridState = LazyGridState()
 }
 
@@ -146,7 +151,13 @@ fun BrowseScreen(
 
     suspend fun runSearch(text: String) {
         try {
-            books = app.repository.search(text)
+            // Filters apply to search too. They stay on screen and
+            // they narrow the results, the same as in Browse.
+            books = filterSearchResults(
+                app.repository.search(text),
+                selectedGenres, status,
+                minCh.toLongOrNull(), maxCh.toLongOrNull(), sort,
+            )
             totalPages = 1; page = 1; total = books.size.toLong()
             error = null; authError = false; loadMoreError = null
         } catch (e: Exception) {
@@ -189,6 +200,12 @@ fun BrowseScreen(
             reload()
         }
     }
+    val searchFocus = remember { FocusRequester() }
+    LaunchedEffect(state.focusRequest) {
+        if (state.focusRequest > 0) {
+            runCatching { searchFocus.requestFocus() }
+        }
+    }
 
     Column(Modifier.fillMaxSize()) {
         OutlinedTextField(
@@ -213,15 +230,24 @@ fun BrowseScreen(
                 }
             },
             singleLine = true,
-            modifier = Modifier.fillMaxWidth().padding(16.dp).heightIn(min = 56.dp),
+            modifier = Modifier.fillMaxWidth().padding(16.dp)
+                .heightIn(min = 56.dp).focusRequester(searchFocus),
         )
 
-        if (query.isBlank()) {
+        // Filters stay visible while searching, and they apply.
+        run {
             if (genres.isNotEmpty()) {
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    item {
+                        Text(
+                            "Genre", style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     items(genres) { genre ->
                         FilterChip(
                             colors = chipColors(),
@@ -241,14 +267,21 @@ fun BrowseScreen(
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 item {
+                    Text(
+                        "Status", style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                item {
                     FilterChip(status == null, { status = null; reload() },
-                        { Text("Any status") }, Modifier.heightIn(min = House.MinTarget),
+                        { Text("Any") }, Modifier.heightIn(min = House.MinTarget),
                         colors = chipColors())
                 }
                 items(listOf("ongoing" to "Ongoing", "completed" to "Completed",
-                    "unknown" to "Unknown")) { (value, label) ->
+                    "unknown" to "Not known")) { (value, label) ->
                     FilterChip(status == value, { status = value; reload() },
                         { Text(label) }, Modifier.heightIn(min = House.MinTarget),
                         colors = chipColors())
@@ -283,20 +316,32 @@ fun BrowseScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 OutlinedTextField(
-                    value = minCh, onValueChange = { minCh = it.filter(Char::isDigit) },
-                    label = { Text("Min chapters") }, singleLine = true,
+                    value = minCh,
+                    onValueChange = {
+                        minCh = it.filter(Char::isDigit)
+                        // Same rule as the chips: it applies at
+                        // once, after a short pause in typing.
+                        searchJob?.cancel()
+                        searchJob = scope.launch {
+                            delay(600); reload()
+                        }
+                    },
+                    label = { Text("At least (chapters)") }, singleLine = true,
                     modifier = Modifier.weight(1f).heightIn(min = 56.dp),
                 )
                 Spacer(Modifier.width(12.dp))
                 OutlinedTextField(
-                    value = maxCh, onValueChange = { maxCh = it.filter(Char::isDigit) },
-                    label = { Text("Max chapters") }, singleLine = true,
+                    value = maxCh,
+                    onValueChange = {
+                        maxCh = it.filter(Char::isDigit)
+                        searchJob?.cancel()
+                        searchJob = scope.launch {
+                            delay(600); reload()
+                        }
+                    },
+                    label = { Text("At most (chapters)") }, singleLine = true,
                     modifier = Modifier.weight(1f).heightIn(min = 56.dp),
                 )
-                Spacer(Modifier.width(12.dp))
-                Button(onClick = { reload() }, modifier = Modifier.heightIn(min = House.MinTarget)) {
-                    Text("Apply")
-                }
             }
         }
 
@@ -395,6 +440,7 @@ fun BrowseScreen(
                                     }
                                 },
                                 enabled = !loadingMore,
+                                shape = houseButtonShape(),
                                 modifier = Modifier.fillMaxWidth()
                                     .heightIn(min = House.MinTarget),
                             ) { Text(if (loadingMore) "Loading" else "Load more") }
@@ -419,3 +465,30 @@ private fun chipColors() = FilterChipDefaults.filterChipColors(
     selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
     selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary,
 )
+
+/**
+ * Search results narrowed by the Browse filters, so a filter set
+ * before searching still means the same thing during search.
+ * Genre: the book must carry every picked genre. Status and the
+ * chapter range match the Browse rules. Sort matches Browse.
+ */
+fun filterSearchResults(
+    books: List<BookCard>,
+    genres: Set<String>,
+    status: String?,
+    minCh: Long?,
+    maxCh: Long?,
+    sort: String,
+): List<BookCard> {
+    val filtered = books.filter { book ->
+        (genres.isEmpty() || book.genres.containsAll(genres)) &&
+            (status == null || book.status.equals(status, ignoreCase = true)) &&
+            (minCh == null || book.chapters >= minCh) &&
+            (maxCh == null || book.chapters <= maxCh)
+    }
+    return when (sort) {
+        "chapters" -> filtered.sortedByDescending { it.chapters }
+        "title" -> filtered.sortedBy { it.title.lowercase() }
+        else -> filtered
+    }
+}

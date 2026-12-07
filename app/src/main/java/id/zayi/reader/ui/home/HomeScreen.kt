@@ -18,8 +18,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -35,6 +35,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -60,6 +61,23 @@ import id.zayi.reader.ui.common.SkeletonRow
 import kotlinx.coroutines.launch
 
 /**
+ * Home state lives in the root, above tab navigation. A tab
+ * switch or a book visit must not lose the rows or the scroll
+ * place, and must not refetch and make the rows jump.
+ */
+class HomeState {
+    var rows by mutableStateOf(HomeRows())
+    var loading by mutableStateOf(true)
+    var error by mutableStateOf<String?>(null)
+    var authError by mutableStateOf(false)
+    var loadedOnce by mutableStateOf(false)
+    val scrollState = ScrollState(0)
+    private val rowStates = mutableMapOf<String, LazyListState>()
+    fun rowState(title: String): LazyListState =
+        rowStates.getOrPut(title) { LazyListState() }
+}
+
+/**
  * Home rows in design order: Continue, Recently Updated, Recommended,
  * Random. Cache shows first, then the server answer replaces it.
  * Rows work like Netflix: big arrows at both ends, one press scrolls one
@@ -75,14 +93,16 @@ fun HomeScreen(
     onResumeBook: (Long) -> Unit,
     onOpenSearch: () -> Unit,
     onSignInAgain: () -> Unit = {},
+    onBrowse: () -> Unit = onOpenSearch,
+    state: HomeState = remember { HomeState() },
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as ZayiApp
-    var rows by remember { mutableStateOf(HomeRows()) }
-    var loading by remember { mutableStateOf(true) }
+    var rows by state::rows
+    var loading by state::loading
     var refreshing by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var authError by remember { mutableStateOf(false) }
+    var error by state::error
+    var authError by state::authError
     val scope = rememberCoroutineScope()
 
     suspend fun refresh() {
@@ -101,10 +121,14 @@ fun HomeScreen(
     }
 
     LaunchedEffect(Unit) {
-        rows = runCatching { app.repository.cachedHome() }.getOrDefault(HomeRows())
-        loading = rows.isEmpty
-        refresh()
-        loading = false
+        if (!state.loadedOnce) {
+            state.loadedOnce = true
+            rows = runCatching { app.repository.cachedHome() }
+                .getOrDefault(HomeRows())
+            loading = rows.isEmpty
+            refresh()
+            loading = false
+        }
     }
 
     PullToRefreshBox(
@@ -114,7 +138,7 @@ fun HomeScreen(
         },
         modifier = Modifier.fillMaxSize(),
     ) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Column(Modifier.fillMaxSize().verticalScroll(state.scrollState)) {
             SearchEntry(onOpenSearch)
             when {
                 loading -> {
@@ -131,6 +155,8 @@ fun HomeScreen(
                 rows.isEmpty -> EmptyState(
                     "No books yet",
                     "No books were found. Pull down to try again.",
+                    actionLabel = "Browse books",
+                    onAction = onBrowse,
                 )
                 else -> {
                     if (authError) {
@@ -163,20 +189,24 @@ fun HomeScreen(
                         Spacer(Modifier.height(8.dp))
                         BookRow(
                             rows.continueReading, showProgress = true,
+                            listState = state.rowState("continue"),
                             onTap = onResumeBook, onInfo = onOpenBook,
                         )
                     }
                     if (rows.recentlyUpdated.isNotEmpty()) {
                         SectionTitle("Recently updated")
-                        BookRow(rows.recentlyUpdated, showProgress = false, onTap = onOpenBook)
+                        BookRow(rows.recentlyUpdated, showProgress = false, onTap = onOpenBook,
+                            listState = state.rowState("recent"))
                     }
                     if (rows.recommended.isNotEmpty()) {
                         SectionTitle("Recommended by genre")
-                        BookRow(rows.recommended, showProgress = false, onTap = onOpenBook)
+                        BookRow(rows.recommended, showProgress = false, onTap = onOpenBook,
+                            listState = state.rowState("recommended"))
                     }
                     if (rows.random.isNotEmpty()) {
                         SectionTitle("Random picks")
-                        BookRow(rows.random, showProgress = false, onTap = onOpenBook)
+                        BookRow(rows.random, showProgress = false, onTap = onOpenBook,
+                            listState = state.rowState("random"))
                     }
                 }
             }
@@ -218,8 +248,9 @@ private fun BookRow(
     showProgress: Boolean,
     onTap: (Long) -> Unit,
     onInfo: ((Long) -> Unit)? = null,
+    listState: LazyListState = LazyListState(),
 ) {
-    val state = rememberLazyListState()
+    val state = listState
     val scope = rememberCoroutineScope()
     val eink = LocalEink.current
     Box(Modifier.fillMaxWidth()) {
@@ -262,12 +293,14 @@ private fun RowArrow(modifier: Modifier, forward: Boolean, onClick: () -> Unit) 
     Box(
         modifier = modifier.padding(horizontal = 4.dp).size(size)
             .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            // E-ink: solid black ring so the arrow reads in black and white.
-            .then(
-                if (LocalEink.current) Modifier.border(
-                    2.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
-                else Modifier)
+            .background(
+                MaterialTheme.colorScheme.surface.copy(alpha = 0.92f))
+            .border(
+                if (LocalEink.current) 2.dp else 1.dp,
+                if (LocalEink.current) {
+                    MaterialTheme.colorScheme.onSurface
+                } else MaterialTheme.colorScheme.outline,
+                CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -276,7 +309,7 @@ private fun RowArrow(modifier: Modifier, forward: Boolean, onClick: () -> Unit) 
             else Icons.AutoMirrored.Filled.KeyboardArrowLeft,
             contentDescription = if (forward) "Scroll row forward" else "Scroll row back",
             tint = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.size(36.dp),
+            modifier = Modifier.size(28.dp),
         )
     }
 }

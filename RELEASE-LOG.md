@@ -261,6 +261,80 @@ B6 defects and cover rating badge.
   for the e-ink start (the signed-in B6 data is not cleared).
   Realme refused once at 192.168.110.34:41225.
 
+## 1.13.0 — 2026-12-07
+
+Menu and aesthetic audit fixes (menu-audit-20261207.md,
+aesthetic-audit-20261207.md). Menu items and severity-3 plus
+key severity-2 aesthetic items in one release.
+
+- Recap closes the chapter drawer on open and on a story-part
+  jump; the jump also saves progress like a chapter tap.
+- Detail page stack in the root: volume Back returns to the
+  first book page. Reader Back and author search keep the stack
+  rules. Sign-in-again clears it.
+- Reader top bar: back, title, chapters, Reading settings, and
+  a labelled More menu (Listen with playing mark, Bookmark,
+  Quotes and notes). Title has room at 360dp. All targets 48dp.
+- Listen mini bar while playing or paused: Listening/Paused,
+  pause/resume, and Stop without opening the sheet.
+- Tab state in the root: Home rows/scroll/row places, Library
+  search/sort/scroll, Settings scroll/Advanced. Home no longer
+  refetches on every return.
+- Browse filters stay visible during search and narrow search
+  results client-side (genre, status, chapter range, sort;
+  unit-tested). Chapter limits auto-apply after a typing pause;
+  the Apply button is gone. Genre/Status headings added.
+- Home search tap focuses the Browse field (keyboard opens).
+- Text settings renamed Reading settings, grouped Text / Page /
+  Comfort / Controls, sheet padding 16dp.
+- Settings: Serif switch removed; one Book font (Serif / Sans /
+  My font). App colours vs Book colours explained in place.
+- Plain labels from the audit table across reader, Browse,
+  Detail, Settings, and Login. Disabled buttons became plain
+  text: downloaded state and no saved style. Drawer Go with no
+  number says "Type a chapter number first."
+- Empty Home/Library states have a Browse books button.
+  Update notice has a close button and a download percent.
+- Choice rows are one segmented control with a real selected
+  state (Settings, reader sheet, finish plan, sleep timer).
+- E-ink saved-dark prompt, once: "Use e-ink colours?" Answer
+  stored in settings; fresh e-ink installs never see it.
+  First frame on e-ink devices is white.
+- All five Material shapes radius 12 (0 in e-ink), plain buttons
+  use the house shape, all 15 type styles set with serif
+  headline/title and sans body/label.
+- Copper discipline: neutral New badge (copper only for
+  "N new"), secondary button text neutral with outline border,
+  slider thumb text colour with transparent ticks, switch thumb
+  copper on a neutral track, author/finished/follow demoted.
+  Outline token #6e6a60 for control boundaries; reader bars get
+  divider lines.
+- Contrast fixes: sepia muted #6f5f45, sepia accent #8a4b1f,
+  cream muted #6b5c44, sand muted #625a4c. Quote/ruler borders
+  full accent. Warm filter #c47a3a.
+- New badge hidden under 80dp, single line, cover radius scales
+  (6dp small, 12dp large), rating text back to 12sp, placeholder
+  cover is a plain book cover (serif title, author, rule).
+- Quote colours are swatches with capitalised names; name only
+  in e-ink. Chapter row: shaded background plus bold only.
+- E-ink: sheets start expanded (no slide), switches are plain
+  On/Off buttons, drawer snaps, progress track #8c8c8c.
+- Deferred, honestly: Browse filters are not collapsed into a
+  sheet (they now stay visible by design); Settings sections
+  have dividers, not panels; no Browse/Detail skeleton grid;
+  nav indicator and chip animation in e-ink remain; sign-in has
+  no brand mark; detail rating bar on covers stays.
+- Tests: 30 pass, 0 failures (1 new: search filters).
+- Build on the PC: EXIT=0, versionCode 19, versionName 1.13.0.
+  APK 19,286,779 bytes, SHA-256
+  c100f716a3aceb1e6b1865985bb3185f4455fe4ab25c8428440f47b6a065d2fe.
+  Secret scan and GitHub digest are checked by ship.py at
+  ship time.
+- Device proof: pending. Tried once each via d330 adb
+  2026-12-07: B6 192.168.110.36:33523 no route to host,
+  Realme 192.168.110.34:41225 connection refused. No install,
+  no data cleared, no screenshots.
+
 ## Backlog disposition (2026-12-07, after 1.9.0)
 
 Done: audit ranked 1-9 (Continue one-tap, text preview, chapter

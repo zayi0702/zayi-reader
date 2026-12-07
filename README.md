@@ -87,6 +87,16 @@ novels. Main job: resume reading fast, then find the next book.
   them. The update file goes to the installer with a grant the
   installer can pass on, from the external app cache, so the
   Bigme B6 install finishes in the app.
+- Menus and colours (1.13.0): recap closes the chapter list,
+  series Back returns to the first book, reader top bar uses a
+  labelled More menu, listen has a mini bar, tabs keep their
+  place, Browse filters apply during search, Reading settings
+  has groups, one Book font choice, plain labels from the menu
+  audit, one-time e-ink colours prompt for saved dark themes,
+  radius 12 on every shape, serif titles, copper discipline,
+  sepia/cream/sand contrast fixes, badge and placeholder cover
+  fixes, quote colour swatches, calm chapter row, e-ink sheets
+  and switches without animation.
 
 ## Design choices, with reasons
 

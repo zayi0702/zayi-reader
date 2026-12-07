@@ -36,6 +36,8 @@ object House {
     val Copper = Color(0xFFD08A4E)
     val OnCopper = Color(0xFF1C130A)
     val Danger = Color(0xFFE08A7A)
+    // Boundary line for controls: 3.36:1 on Bg. Line stays hairline only.
+    val Outline = Color(0xFF6E6A60)
 
     // Light reading theme
     val LightBg = Color(0xFFF6F1E7)
@@ -49,8 +51,8 @@ object House {
     val SepiaBg = Color(0xFFEFE2C8)
     val SepiaPanel = Color(0xFFF7ECD6)
     val SepiaText = Color(0xFF3A2F20)
-    val SepiaMuted = Color(0xFF7A6A50)
-    val SepiaAccent = Color(0xFF9A5B2C)
+    val SepiaMuted = Color(0xFF6F5F45)
+    val SepiaAccent = Color(0xFF8A4B1F)
     val SepiaLine = Color(0xFFD8C49C)
 
     val Radius = 12.dp
@@ -75,7 +77,7 @@ val LocalEink = staticCompositionLocalOf { false }
 private fun fullScheme(
     dark: Boolean, primary: Color, onPrimary: Color, bg: Color, panel: Color,
     bar: Color, line: Color, text: Color, muted: Color, error: Color,
-    scrim: Color,
+    scrim: Color, outline: Color = line,
 ): ColorScheme {
     val base = if (dark) darkColorScheme() else lightColorScheme()
     return base.copy(
@@ -93,7 +95,7 @@ private fun fullScheme(
         inverseSurface = text, inverseOnSurface = bg,
         error = error, onError = bg,
         errorContainer = bar, onErrorContainer = error,
-        outline = line, outlineVariant = line, scrim = scrim,
+        outline = outline, outlineVariant = line, scrim = scrim,
         surfaceBright = bar, surfaceDim = bg,
         surfaceContainer = panel, surfaceContainerHigh = bar,
         surfaceContainerHighest = bar, surfaceContainerLow = panel,
@@ -106,21 +108,21 @@ private fun schemeFor(theme: AppTheme): ColorScheme = when (theme) {
         dark = true, primary = House.Copper, onPrimary = House.OnCopper,
         bg = House.Bg, panel = House.Panel, bar = House.Bar, line = House.Line,
         text = House.Text, muted = House.Muted, error = House.Danger,
-        scrim = Color.Black,
+        scrim = Color.Black, outline = House.Outline,
     )
     AppTheme.LIGHT -> fullScheme(
         dark = false, primary = House.LightAccent, onPrimary = Color.White,
         bg = House.LightBg, panel = House.LightPanel, bar = House.LightBg,
         line = House.LightLine, text = House.LightText,
         muted = House.LightMuted, error = House.LightAccent,
-        scrim = House.LightText,
+        scrim = House.LightText, outline = House.LightMuted,
     )
     AppTheme.SEPIA -> fullScheme(
         dark = false, primary = House.SepiaAccent, onPrimary = Color.White,
         bg = House.SepiaBg, panel = House.SepiaPanel, bar = House.SepiaBg,
         line = House.SepiaLine, text = House.SepiaText,
         muted = House.SepiaMuted, error = House.SepiaAccent,
-        scrim = House.SepiaText,
+        scrim = House.SepiaText, outline = House.SepiaMuted,
     )
     // E-ink: pure black on pure white, at most a few greys, no colour meaning.
     AppTheme.EINK -> fullScheme(
@@ -131,15 +133,24 @@ private fun schemeFor(theme: AppTheme): ColorScheme = when (theme) {
     )
 }
 
+// Serif for book and section titles, sans for body and labels.
+// All 15 styles are set, so no Material default type leaks in.
 private val houseTypography = Typography(
-    headlineMedium = TextStyle(fontSize = 24.sp, lineHeight = 32.sp, fontWeight = FontWeight.SemiBold),
-    titleLarge = TextStyle(fontSize = 20.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold),
-    titleMedium = TextStyle(fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold),
-    bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 24.sp),
-    bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
-    bodySmall = TextStyle(fontSize = 12.sp, lineHeight = 16.sp),
-    labelLarge = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
-    labelMedium = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
+    displayLarge = TextStyle(fontFamily = FontFamily.Serif, fontSize = 57.sp, lineHeight = 64.sp),
+    displayMedium = TextStyle(fontFamily = FontFamily.Serif, fontSize = 45.sp, lineHeight = 52.sp),
+    displaySmall = TextStyle(fontFamily = FontFamily.Serif, fontSize = 36.sp, lineHeight = 44.sp),
+    headlineLarge = TextStyle(fontFamily = FontFamily.Serif, fontSize = 32.sp, lineHeight = 40.sp, fontWeight = FontWeight.SemiBold),
+    headlineMedium = TextStyle(fontFamily = FontFamily.Serif, fontSize = 24.sp, lineHeight = 32.sp, fontWeight = FontWeight.SemiBold),
+    headlineSmall = TextStyle(fontFamily = FontFamily.Serif, fontSize = 24.sp, lineHeight = 32.sp, fontWeight = FontWeight.SemiBold),
+    titleLarge = TextStyle(fontFamily = FontFamily.Serif, fontSize = 20.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold),
+    titleMedium = TextStyle(fontFamily = FontFamily.Serif, fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold),
+    titleSmall = TextStyle(fontFamily = FontFamily.Serif, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
+    bodyLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 16.sp, lineHeight = 24.sp),
+    bodyMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 14.sp, lineHeight = 20.sp),
+    bodySmall = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 12.sp, lineHeight = 16.sp),
+    labelLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
+    labelMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
+    labelSmall = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 11.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
 )
 
 @Composable
@@ -149,10 +160,14 @@ fun ZayiTheme(theme: AppTheme, content: @Composable () -> Unit) {
             colorScheme = schemeFor(theme),
             typography = houseTypography,
             // E-ink: square corners and solid borders, no soft shapes.
+            // All five shapes: dialogs and sheets use extraLarge,
+            // chips and buttons use small. Radius 12, square in e-ink.
             shapes = Shapes(
+                extraSmall = RoundedCornerShape(if (theme == AppTheme.EINK) 0.dp else House.Radius),
                 small = RoundedCornerShape(if (theme == AppTheme.EINK) 0.dp else House.Radius),
                 medium = RoundedCornerShape(if (theme == AppTheme.EINK) 0.dp else House.Radius),
                 large = RoundedCornerShape(if (theme == AppTheme.EINK) 0.dp else House.Radius),
+                extraLarge = RoundedCornerShape(if (theme == AppTheme.EINK) 0.dp else House.Radius),
             ),
             content = content,
         )
@@ -184,11 +199,11 @@ fun readerColors(
             line = Color(0xFFDDD3BE))
         id.zayi.reader.data.PageBackground.CREAM -> base.copy(
             bg = Color(0xFFF5E9D3), text = Color(0xFF3A2E1F),
-            muted = Color(0xFF7A6A52), panel = Color(0xFFEDDCBE),
+            muted = Color(0xFF6B5C44), panel = Color(0xFFEDDCBE),
             line = Color(0xFFD9C49A))
         id.zayi.reader.data.PageBackground.SAND -> base.copy(
             bg = Color(0xFFE8DCC8), text = Color(0xFF33302A),
-            muted = Color(0xFF71685A), panel = Color(0xFFDCCDB2),
+            muted = Color(0xFF625A4C), panel = Color(0xFFDCCDB2),
             line = Color(0xFFC4B294))
         id.zayi.reader.data.PageBackground.SLATE -> base.copy(
             bg = Color(0xFF2B3138), text = Color(0xFFE4E8EC),

@@ -222,7 +222,7 @@ fun LoginScreen(onLoggedIn: () -> Unit) {
             OutlinedTextField(
                 value = username,
                 onValueChange = { username = it; error = null },
-                label = { Text("ID") },
+                label = { Text("Your ID") },
                 singleLine = true,
                 enabled = !busy,
                 keyboardOptions = KeyboardOptions(
@@ -371,8 +371,8 @@ fun LoginScreen(onLoggedIn: () -> Unit) {
                 modifier = Modifier.heightIn(min = 48.dp),
             ) {
                 Text(
-                    if (useToken) "Use ID and password instead"
-                    else "Use token instead",
+                    if (useToken) "Use your ID and password instead"
+                    else "Use a login token instead",
                 )
             }
         }

@@ -3,7 +3,9 @@ package id.zayi.reader.ui.common
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,6 +43,9 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -60,30 +65,53 @@ import id.zayi.reader.ui.LocalEink
 fun BookCover(book: BookCard, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val app = context.applicationContext as? ZayiApp
-    val coverShape = RoundedCornerShape(if (LocalEink.current) 0.dp else House.Radius)
-    BoxWithConstraints(
-        modifier = modifier
-            .clip(coverShape)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .border(1.dp, MaterialTheme.colorScheme.outline, coverShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(8.dp),
+    BoxWithConstraints(modifier = modifier) {
+        // Radius scales with cover size. 12dp on a 48dp cover is a
+        // squircle, not a book. E-ink stays square.
+        val coverWidth = maxWidth
+        val coverShape = RoundedCornerShape(
+            when {
+                LocalEink.current -> 0.dp
+                coverWidth < 80.dp -> 6.dp
+                else -> House.Radius
+            })
+        Box(
+            Modifier.fillMaxSize().clip(coverShape)
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .border(1.dp, MaterialTheme.colorScheme.outline, coverShape),
         ) {
-            Icon(
-                Icons.AutoMirrored.Filled.MenuBook, contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(32.dp),
-            )
-            Spacer(Modifier.height(8.dp))
+        // Placeholder like a plain book cover: serif title at the
+        // top left, author below, a thin rule under it. It sits
+        // below the image layer and never paints over a cover.
+        Column(
+            modifier = Modifier.align(Alignment.TopStart)
+                .fillMaxWidth().padding(12.dp),
+        ) {
             Text(
-                book.title, style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 3, overflow = TextOverflow.Ellipsis,
+                book.title, style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 4, overflow = TextOverflow.Ellipsis,
+            )
+            book.author?.takeIf { it.isNotBlank() }?.let { author ->
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    author, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Box(
+                Modifier.width(32.dp).height(2.dp)
+                    .background(MaterialTheme.colorScheme.outline),
             )
         }
+        Icon(
+            Icons.AutoMirrored.Filled.MenuBook, contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.align(Alignment.BottomStart)
+                .padding(12.dp).size(20.dp),
+        )
         if (!book.coverUrl.isNullOrBlank()) {
             val request = ImageRequest.Builder(context)
                 .data(book.coverUrl)
@@ -101,17 +129,30 @@ fun BookCover(book: BookCard, modifier: Modifier = Modifier) {
                 modifier = Modifier.fillMaxSize(),
             )
         }
-        if (book.isNew || book.newChapters > 0 || isRecent(book.updatedAt)) {
+        // "N new" keeps copper: the number is the news. Plain
+        // "New" is neutral. Small covers skip the badge; the
+        // words would wrap and crowd the art.
+        if (coverWidth >= 80.dp &&
+            (book.isNew || book.newChapters > 0 || isRecent(book.updatedAt))) {
+            val hasCount = book.newChapters > 0
             Box(
-                Modifier.align(Alignment.TopStart).padding(6.dp)
+                Modifier.align(Alignment.TopStart).padding(8.dp)
                     .clip(RoundedCornerShape(if (LocalEink.current) 0.dp else 6.dp))
-                    .background(MaterialTheme.colorScheme.primary)
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                    .background(
+                        if (hasCount) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.surface)
+                    .border(
+                        1.dp, MaterialTheme.colorScheme.outline,
+                        RoundedCornerShape(if (LocalEink.current) 0.dp else 6.dp))
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
             ) {
                 Text(
-                    if (book.newChapters > 0) "${book.newChapters} new" else "New",
+                    if (hasCount) "${book.newChapters} new" else "New",
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onPrimary,
+                    color = if (hasCount) {
+                        MaterialTheme.colorScheme.onPrimary
+                    } else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1, softWrap = false,
                 )
             }
         }
@@ -120,7 +161,7 @@ fun BookCover(book: BookCard, modifier: Modifier = Modifier) {
         // Small covers (Library rows, 48dp) skip it. The words
         // would crowd the cover and no one could read them there.
         val badge = formatCoverBadge(book.rating, book.ratingVotes, book.readCount)
-        if (badge != null && maxWidth >= 96.dp) {
+        if (badge != null && coverWidth >= 96.dp) {
             Box(
                 Modifier.align(Alignment.BottomStart).fillMaxWidth()
                     .background(
@@ -130,13 +171,13 @@ fun BookCover(book: BookCard, modifier: Modifier = Modifier) {
             ) {
                 Text(
                     badge,
-                    style = MaterialTheme.typography.labelMedium
-                        .copy(fontSize = 11.sp, lineHeight = 14.sp),
+                    style = MaterialTheme.typography.labelMedium,
                     color = Color.White,
                     maxLines = 1, softWrap = false,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+        }
         }
     }
 }
@@ -150,7 +191,9 @@ fun ThinProgressBar(
     fraction: Float,
     modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.primary,
-    trackColor: Color = MaterialTheme.colorScheme.surfaceVariant,
+    // E-ink track must read in black and white: #8c8c8c, not pale grey.
+    trackColor: Color = if (LocalEink.current) Color(0xFF8C8C8C)
+        else MaterialTheme.colorScheme.surfaceVariant,
 ) {
     Box(modifier.fillMaxWidth().height(3.dp).background(trackColor)) {
         Box(
@@ -197,18 +240,30 @@ fun BookRowCard(
         Box(Modifier.fillMaxWidth()) {
             BookCover(book, Modifier.fillMaxWidth().aspectRatio(2f / 3f))
             if (onInfoClick != null) {
+                // 48dp target, 32dp visual circle with a boundary
+                // line, so it covers less of the cover art.
                 IconButton(
                     onClick = onInfoClick,
                     modifier = Modifier.align(Alignment.TopEnd)
-                        .padding(2.dp).size(House.MinTarget)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)),
+                        .padding(2.dp).size(House.MinTarget),
                 ) {
-                    Icon(
-                        Icons.Filled.Info,
-                        contentDescription = "Details for ${book.title}",
-                        tint = MaterialTheme.colorScheme.onSurface,
-                    )
+                    Box(
+                        Modifier.size(32.dp).clip(CircleShape)
+                            .background(
+                                MaterialTheme.colorScheme.surface
+                                    .copy(alpha = 0.92f))
+                            .border(
+                                1.dp, MaterialTheme.colorScheme.outline,
+                                CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Filled.Info,
+                            contentDescription = "Details for ${book.title}",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
             }
         }
@@ -216,7 +271,7 @@ fun BookRowCard(
         Text(
             book.title, style = MaterialTheme.typography.titleMedium,
             maxLines = 2, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.heightIn(min = 40.dp),
+            modifier = Modifier.heightIn(min = 48.dp),
         )
         // Short facts only. The long forms clipped the chapter number
         // off the card edge (milestone 4, defect 6).
@@ -244,7 +299,7 @@ fun BookGridCard(book: BookCard, onClick: () -> Unit) {
         Text(
             book.seriesTitle ?: book.title, style = MaterialTheme.typography.titleMedium,
             maxLines = 2, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.heightIn(min = 40.dp),
+            modifier = Modifier.heightIn(min = 48.dp),
         )
         CardFact(
             when {
@@ -272,19 +327,25 @@ fun EmptyState(
     onSecond: (() -> Unit)? = null,
 ) {
     Column(
-        Modifier.fillMaxWidth().padding(32.dp),
+        Modifier.fillMaxWidth().heightIn(min = 280.dp).padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Text(title, style = MaterialTheme.typography.titleLarge)
+        Text(title, style = MaterialTheme.typography.titleLarge,
+            textAlign = TextAlign.Center)
         Spacer(Modifier.height(8.dp))
         Text(
             body, style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
         )
         if (actionLabel != null && onAction != null) {
             Spacer(Modifier.height(16.dp))
-            Button(onClick = onAction, modifier = Modifier.heightIn(min = House.MinTarget)) {
+            Button(
+                onClick = onAction,
+                shape = RoundedCornerShape(if (LocalEink.current) 0.dp else House.Radius),
+                modifier = Modifier.heightIn(min = House.MinTarget),
+            ) {
                 Text(actionLabel)
             }
         }
@@ -292,6 +353,11 @@ fun EmptyState(
             Spacer(Modifier.height(8.dp))
             OutlinedButton(
                 onClick = onSecond,
+                shape = RoundedCornerShape(if (LocalEink.current) 0.dp else House.Radius),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                colors = androidx.compose.material3.ButtonDefaults
+                    .outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.onSurface),
                 modifier = Modifier.heightIn(min = House.MinTarget),
             ) { Text(secondLabel) }
         }
@@ -313,8 +379,9 @@ fun ErrorState(
 @Composable
 fun LoadingState(label: String = "Loading") {
     Column(
-        Modifier.fillMaxWidth().padding(32.dp),
+        Modifier.fillMaxWidth().heightIn(min = 200.dp).padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
     ) {
         if (LocalEink.current) {
             Text(label, style = MaterialTheme.typography.bodyLarge)
@@ -343,9 +410,11 @@ fun SkeletonRow() {
                 )
                 Spacer(Modifier.height(8.dp))
                 Box(Modifier.fillMaxWidth().height(16.dp)
+                    .clip(RoundedCornerShape(if (LocalEink.current) 0.dp else 6.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant))
                 Spacer(Modifier.height(4.dp))
                 Box(Modifier.width(80.dp).height(12.dp)
+                    .clip(RoundedCornerShape(if (LocalEink.current) 0.dp else 6.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant))
             }
         }
@@ -363,11 +432,73 @@ fun PrimaryAction(text: String, enabled: Boolean = true, onClick: () -> Unit) {
 
 @Composable
 fun SecondaryAction(text: String, enabled: Boolean = true, onClick: () -> Unit) {
+    // Secondary text is the text colour, not copper. Copper is
+    // for the primary action and the selected state only.
     OutlinedButton(
         onClick = onClick, enabled = enabled,
         modifier = Modifier.fillMaxWidth().heightIn(min = House.MinTarget),
         shape = RoundedCornerShape(if (LocalEink.current) 0.dp else House.Radius),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        colors = androidx.compose.material3.ButtonDefaults
+            .outlinedButtonColors(
+                contentColor = MaterialTheme.colorScheme.onSurface),
     ) { Text(text, style = MaterialTheme.typography.labelLarge) }
+}
+
+/** House button shape: radius 12, square in e-ink. Never a pill. */
+@Composable
+fun houseButtonShape() =
+    RoundedCornerShape(if (LocalEink.current) 0.dp else House.Radius)
+
+/**
+ * One choice control for the whole app. Equal segments in a panel,
+ * the picked segment solid, with a real selected state for a
+ * screen reader. Replaces the old dot-plus-colour text rows.
+ * Colours default to the app theme; the reader passes its own.
+ */
+@Composable
+fun SegmentedChoice(
+    labels: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceVariant,
+    selectedColor: Color = MaterialTheme.colorScheme.primary,
+    selectedTextColor: Color = MaterialTheme.colorScheme.onPrimary,
+    textColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    borderColor: Color = MaterialTheme.colorScheme.outline,
+) {
+    val shape = RoundedCornerShape(
+        if (LocalEink.current) 0.dp else House.Radius)
+    Row(
+        modifier.fillMaxWidth().clip(shape).background(containerColor)
+            .border(1.dp, borderColor, shape).padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        labels.forEachIndexed { index, label ->
+            val selected = index == selectedIndex
+            Box(
+                Modifier.weight(1f)
+                    .heightIn(min = if (LocalEink.current) 52.dp else 48.dp)
+                    .clip(shape)
+                    .background(if (selected) selectedColor else Color.Transparent)
+                    .selectable(
+                        selected = selected, role = Role.RadioButton,
+                    ) { onSelect(index) }
+                    .padding(horizontal = 4.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    label,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = if (selected) FontWeight.Bold
+                            else FontWeight.Medium),
+                    color = if (selected) selectedTextColor else textColor,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
 }
 
 val Transparent: Color = Color.Transparent

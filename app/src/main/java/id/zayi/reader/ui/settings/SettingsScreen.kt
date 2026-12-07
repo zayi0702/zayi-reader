@@ -5,6 +5,11 @@ import android.content.Intent
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,7 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
@@ -47,12 +52,20 @@ import id.zayi.reader.data.sync.UPDATE_INSTALL_FAILED_MESSAGE
 import id.zayi.reader.data.sync.UpdateInfo
 import id.zayi.reader.ui.AppTheme
 import id.zayi.reader.ui.ReaderTheme
+import id.zayi.reader.ui.LocalEink
 import id.zayi.reader.ui.common.PrimaryAction
+import id.zayi.reader.ui.common.SegmentedChoice
 import id.zayi.reader.ui.common.ThinProgressBar
 import id.zayi.reader.ui.common.SecondaryAction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** Settings state in the root: scroll and Advanced survive tabs. */
+class SettingsState {
+    val scrollState = ScrollState(0)
+    var showAdvanced by mutableStateOf(false)
+}
 
 /**
  * Settings: account, app theme and e-ink mode, reader defaults,
@@ -61,7 +74,10 @@ import kotlinx.coroutines.withContext
  * not shown by default.
  */
 @Composable
-fun SettingsScreen(onLoggedOut: () -> Unit) {
+fun SettingsScreen(
+    onLoggedOut: () -> Unit,
+    state: SettingsState = remember { SettingsState() },
+) {
     val context = LocalContext.current
     val app = context.applicationContext as ZayiApp
     val scope = rememberCoroutineScope()
@@ -72,7 +88,7 @@ fun SettingsScreen(onLoggedOut: () -> Unit) {
     var server by remember {
         mutableStateOf(advancedServerField(app.secrets.savedServerUrl))
     }
-    var showAdvanced by remember { mutableStateOf(false) }
+    var showAdvanced by state::showAdvanced
     var token by remember { mutableStateOf("") }
     var confirmSignOut by remember { mutableStateOf(false) }
     // Feedback shows beside the control that was tapped. A notice
@@ -128,7 +144,7 @@ fun SettingsScreen(onLoggedOut: () -> Unit) {
                         readingNotice = if (e is IllegalArgumentException) {
                             e.message
                         } else {
-                            "Could not import that font. Try again."
+                            "Could not add that font. Try again."
                         }
                     }
                 } finally {
@@ -138,7 +154,7 @@ fun SettingsScreen(onLoggedOut: () -> Unit) {
         }
     }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(state.scrollState).padding(16.dp)) {
         Text("Settings", style = MaterialTheme.typography.headlineMedium)
 
         Section("Account")
@@ -226,7 +242,7 @@ fun SettingsScreen(onLoggedOut: () -> Unit) {
         }
 
         Section("Display")
-        ChoiceRow("App theme", listOf(
+        ChoiceRow("App colours", listOf(
             AppTheme.DARK to "Dark", AppTheme.LIGHT to "Light",
             AppTheme.SEPIA to "Sepia", AppTheme.EINK to "E-ink",
         ), settings.appTheme) { chosen ->
@@ -245,8 +261,8 @@ fun SettingsScreen(onLoggedOut: () -> Unit) {
                 )
             }
             themeNotice = if (chosen == AppTheme.EINK)
-                "E-ink mode is on. Black on white, no animation, larger rows."
-            else "Theme saved."
+                "E-ink colours are on. Black on white, no animation, larger rows."
+            else "App colours saved. Book colours now match."
         }
         if (themeNotice != null) {
             Text(themeNotice!!, style = MaterialTheme.typography.bodyLarge,
@@ -254,21 +270,23 @@ fun SettingsScreen(onLoggedOut: () -> Unit) {
             Spacer(Modifier.height(8.dp))
         }
         Text(
-            "E-ink mode is for e-ink readers: black on white, no " +
-                "animation, larger rows.",
+            "App colours are for Home, Browse, Library, and Settings. " +
+                "Picking one also sets Book colours to match. " +
+                "E-ink colours are for e-ink readers: black on white, " +
+                "no animation, larger rows.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         ChoiceRow("Auto day and night", listOf(
-            AutoTheme.OFF to "Off", AutoTheme.SYSTEM to "System",
-            AutoTheme.SCHEDULE to "Schedule",
+            AutoTheme.OFF to "Off", AutoTheme.SYSTEM to "Follow the device",
+            AutoTheme.SCHEDULE to "Follow the clock",
         ), settings.autoTheme) { chosen ->
             app.settings.update { it.copy(autoTheme = chosen) }
             autoNotice = when (chosen) {
                 AutoTheme.OFF -> "Auto theme is off."
                 AutoTheme.SYSTEM ->
-                    "Theme now follows the system day and night setting."
-                AutoTheme.SCHEDULE -> "Theme now follows the schedule below."
+                    "Colours now follow the device day and night setting."
+                AutoTheme.SCHEDULE -> "Colours now follow the clock below."
             }
         }
         if (autoNotice != null) {
@@ -277,45 +295,37 @@ fun SettingsScreen(onLoggedOut: () -> Unit) {
             Spacer(Modifier.height(8.dp))
         }
         if (settings.autoTheme == AutoTheme.SCHEDULE) {
-            HourRow("Day theme starts", settings.dayStartHour) { hour ->
+            HourRow("Day colours start", settings.dayStartHour) { hour ->
                 app.settings.update { it.copy(dayStartHour = hour) }
             }
-            HourRow("Night theme starts", settings.nightStartHour) { hour ->
+            HourRow("Night colours start", settings.nightStartHour) { hour ->
                 app.settings.update { it.copy(nightStartHour = hour) }
             }
         }
         if (settings.autoTheme != AutoTheme.OFF) {
             Text(
-                "Day uses the light theme. Night uses the dark theme. " +
-                    "E-ink mode stays until you turn it off above.",
+                "Day uses light colours. Night uses dark colours. " +
+                    "E-ink colours stay until you change them above.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
 
         Section("Reading")
-        ChoiceRow("Reader theme", listOf(
+        ChoiceRow("Book colours", listOf(
             ReaderTheme.DARK to "Dark", ReaderTheme.LIGHT to "Light",
             ReaderTheme.SEPIA to "Sepia", ReaderTheme.EINK to "E-ink",
         ), settings.reader.theme) { chosen ->
             app.settings.update { it.copy(reader = it.reader.copy(theme = chosen)) }
         }
-        SwitchRow("Serif font", settings.reader.serif) { value ->
-            app.settings.update {
-                it.copy(reader = it.reader.copy(
-                    serif = value,
-                    fontChoice = if (value) FontChoice.SERIF else FontChoice.SANS,
-                ))
-            }
-        }
-        ChoiceRow("Reader font", listOf(
+        ChoiceRow("Book font", listOf(
             FontChoice.SERIF to "Serif", FontChoice.SANS to "Sans",
-            FontChoice.CUSTOM to "Custom",
+            FontChoice.CUSTOM to "My font",
         ), settings.reader.fontChoice) { chosen ->
             if (chosen == FontChoice.CUSTOM &&
                 settings.reader.customFontFile.isBlank()
             ) {
-                readingNotice = "Import a font file first."
+                readingNotice = "Add your font first."
             } else {
                 app.settings.update {
                     it.copy(reader = it.reader.copy(
@@ -331,8 +341,8 @@ fun SettingsScreen(onLoggedOut: () -> Unit) {
         ) {
             Text(
                 if (settings.reader.customFontName.isBlank()) {
-                    "No custom font imported"
-                } else "Custom font: ${settings.reader.customFontName}",
+                    "No font of yours yet"
+                } else "My font: ${settings.reader.customFontName}",
                 style = MaterialTheme.typography.bodyLarge,
                 modifier = Modifier.weight(1f),
             )
@@ -347,14 +357,14 @@ fun SettingsScreen(onLoggedOut: () -> Unit) {
                         ))
                 },
                 modifier = Modifier.heightIn(min = 48.dp),
-            ) { Text(if (fontBusy) "Importing" else "Import font") }
+            ) { Text(if (fontBusy) "Adding" else "Add my font") }
         }
         if (readingNotice != null) {
             Text(readingNotice!!, style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.height(8.dp))
         }
-        SwitchRow("Edge slide controls", settings.reader.edgeSlide) { value ->
+        SwitchRow("Slide on the page edge", settings.reader.edgeSlide) { value ->
             app.settings.update { it.copy(reader = it.reader.copy(edgeSlide = value)) }
         }
         Text(
@@ -368,7 +378,7 @@ fun SettingsScreen(onLoggedOut: () -> Unit) {
                 app.settings.update { it.copy(reader = it.reader.copy(blueLight = value)) }
             }
             Text(
-                "Filter strength is in the reader Text settings.",
+                "Warm strength is in Reading settings in the reader.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -391,9 +401,10 @@ fun SettingsScreen(onLoggedOut: () -> Unit) {
             app.settings.update { it.copy(reader = it.reader.copy(volumeKeys = value)) }
         }
         Text(
-            "Font size, line spacing, paragraph spacing, indent, alignment, " +
-                "brightness, and filter strength are in the reader. " +
-                "Tap the centre of a page, then tap the text icon at the top.",
+            "Book colours are for the book page only. Change them here, " +
+                "or in Reading settings in the reader. Font size, spacing, " +
+                "brightness, and warm strength are there too: tap the " +
+                "centre of a page, then Reading settings at the top.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -402,7 +413,7 @@ fun SettingsScreen(onLoggedOut: () -> Unit) {
         SwitchRow("Download on Wi-Fi only", settings.wifiOnlyDownloads) { value ->
             app.settings.update { it.copy(wifiOnlyDownloads = value) }
         }
-        SwitchRow("One daily note for followed books", settings.dailyDigest) { value ->
+        SwitchRow("Daily note: new chapters in followed books", settings.dailyDigest) { value ->
             app.settings.update { it.copy(dailyDigest = value) }
             alertsNotice = null
             if (value) {
@@ -493,7 +504,7 @@ fun SettingsScreen(onLoggedOut: () -> Unit) {
             onDismissRequest = { update = null },
             title = { Text("Update to ${info.version}?") },
             text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
+                Column(Modifier.verticalScroll(ScrollState(0))) {
                     Text(
                         info.changelog.ifBlank { "No notes for this update." },
                         style = MaterialTheme.typography.bodyMedium,
@@ -542,7 +553,10 @@ fun SettingsScreen(onLoggedOut: () -> Unit) {
                 }) { Text("Update now") }
             },
             dismissButton = {
-                TextButton(onClick = { update = null }) { Text("Later") }
+                TextButton(onClick = { update = null }) {
+                    Text("Later",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             },
         )
     }
@@ -550,8 +564,13 @@ fun SettingsScreen(onLoggedOut: () -> Unit) {
 
 @Composable
 private fun Section(title: String) {
-    Spacer(Modifier.height(28.dp))
+    Spacer(Modifier.height(24.dp))
     Text(title, style = MaterialTheme.typography.titleLarge)
+    Spacer(Modifier.height(8.dp))
+    Box(
+        Modifier.fillMaxWidth().height(1.dp)
+            .background(MaterialTheme.colorScheme.outlineVariant),
+    )
     Spacer(Modifier.height(12.dp))
 }
 
@@ -561,21 +580,11 @@ private fun <T> ChoiceRow(
 ) {
     Text(label, style = MaterialTheme.typography.bodyLarge)
     Spacer(Modifier.height(8.dp))
-    Row(Modifier.fillMaxWidth()) {
-        options.forEach { (value, text) ->
-            val isSelected = value == selected
-            TextButton(
-                onClick = { onChoose(value) },
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-            ) {
-                Text(
-                    if (isSelected) "● $text" else text,
-                    color = if (isSelected) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
+    SegmentedChoice(
+        labels = options.map { it.second },
+        selectedIndex = options.indexOfFirst { it.first == selected },
+        onSelect = { index -> onChoose(options[index].first) },
+    )
     Spacer(Modifier.height(8.dp))
 }
 
@@ -586,17 +595,41 @@ private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-        Switch(
-            checked = checked, onCheckedChange = onChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                checkedTrackColor = MaterialTheme.colorScheme.primary,
-                checkedBorderColor = MaterialTheme.colorScheme.primary,
-                uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                uncheckedTrackColor = MaterialTheme.colorScheme.surface,
-                uncheckedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            ),
-        )
+        if (LocalEink.current) {
+            // No switch animation on e-ink: a plain On / Off button.
+            val shape = RoundedCornerShape(0.dp)
+            Box(
+                Modifier.heightIn(min = 52.dp)
+                    .border(2.dp, MaterialTheme.colorScheme.onSurface, shape)
+                    .background(
+                        if (checked) MaterialTheme.colorScheme.onSurface
+                        else MaterialTheme.colorScheme.surface, shape)
+                    .clickable { onChange(!checked) }
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    if (checked) "On" else "Off",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (checked) {
+                        MaterialTheme.colorScheme.surface
+                    } else MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        } else {
+            Switch(
+                checked = checked, onCheckedChange = onChange,
+                colors = SwitchDefaults.colors(
+                    // One copper part: the thumb. Track stays neutral.
+                    checkedThumbColor = MaterialTheme.colorScheme.primary,
+                    checkedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
+                    checkedBorderColor = MaterialTheme.colorScheme.outline,
+                    uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    uncheckedTrackColor = MaterialTheme.colorScheme.surface,
+                    uncheckedBorderColor = MaterialTheme.colorScheme.outline,
+                ),
+            )
+        }
     }
 }
 

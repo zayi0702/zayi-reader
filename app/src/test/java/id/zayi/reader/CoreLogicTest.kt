@@ -47,6 +47,7 @@ import id.zayi.reader.ui.common.formatChapters
 import id.zayi.reader.ui.common.formatChaptersShort
 import id.zayi.reader.ui.common.formatPercent
 import id.zayi.reader.ui.common.formatSize
+import id.zayi.reader.ui.browse.filterSearchResults
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -535,4 +536,35 @@ class CoreLogicTest {
     }
 
     private object FakeContext : android.content.ContextWrapper(null)
+
+    @Test
+    fun searchResultsKeepBrowseFilters() {
+        fun card(id: Long, title: String, status: String,
+                 chapters: Long, genres: List<String>) = BookCard(
+            id = id, title = title, author = null, status = status,
+            chapters = chapters, sizeBytes = 0, coverUrl = null,
+            genres = genres, updatedAt = null, isNew = false,
+            newChapters = 0, progressPercent = null, lastChapter = null,
+            finished = false, following = false, seriesTitle = null,
+        )
+        val books = listOf(
+            card(1, "Alpha", "ongoing", 500, listOf("Fantasy")),
+            card(2, "Beta", "completed", 50, listOf("Fantasy")),
+            card(3, "Gamma", "ongoing", 900, listOf("Romance")),
+        )
+        // Genre, status, and chapter range all narrow search.
+        assertEquals(listOf(1L), filterSearchResults(
+            books, setOf("Fantasy"), "ongoing", 100, null, "updated")
+            .map { it.id })
+        assertEquals(listOf(2L), filterSearchResults(
+            books, emptySet(), null, null, 100, "updated").map { it.id })
+        // Sort matches Browse.
+        assertEquals(listOf(3L, 1L, 2L), filterSearchResults(
+            books, emptySet(), null, null, null, "chapters").map { it.id })
+        assertEquals(listOf(1L, 2L, 3L), filterSearchResults(
+            books, emptySet(), null, null, null, "title").map { it.id })
+        // No filters: search order is kept.
+        assertEquals(listOf(1L, 2L, 3L), filterSearchResults(
+            books, emptySet(), null, null, null, "updated").map { it.id })
+    }
 }

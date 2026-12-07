@@ -1,5 +1,46 @@
 # Changelog
 
+## 1.13.0 — 2026-12-07
+
+Menus make sense. Colours calm down.
+
+- Where was I opens on the page. The chapter list closes first,
+  and tapping a part of the story lands on the page.
+- Books in a series: Back returns to the first book page.
+  It no longer drops you back to the tabs.
+- The reader top bar has room for the title. Listen, Bookmark,
+  and Quotes and notes are in one More menu with words.
+- While listening, a small bar shows Listening or Paused.
+  Pause and Stop are one tap away, with no sheet to open.
+- Home, Library, and Settings keep their place. Scroll, search,
+  and sort stay where you left them.
+- Browse filters stay on screen while you search, and they
+  narrow the search results. Chapter limits apply at once,
+  the same as the chips.
+- Tapping Search on Home opens Browse with the keyboard ready.
+- Reading settings is the new name for the text sheet. It has
+  groups: Text, Page, Comfort, and Controls.
+- Settings has one Book font choice, not two. App colours and
+  Book colours say what each one changes.
+- Plain words in more places: Ready-made styles, My style,
+  Side space, Page tap areas, Voice height, Stop after,
+  Parts of the story, and more.
+- Empty Home and Library screens have a Browse books button.
+- On an e-ink reader with dark colours saved, the app asks once:
+  Use e-ink colours? Your answer is remembered.
+- One corner shape everywhere. Buttons are no longer pills.
+  Book and section titles use a serif face.
+- Copper is used less. It now marks the main action, the picked
+  choice, and new chapters with a number.
+- Sepia, cream, and sand text is darker, so it is easier to read.
+- The New badge no longer wraps on small covers. Covers with no
+  picture look like a plain book cover.
+- Quote colours show a colour box with the name.
+- The chapter you are reading is bold on a shaded row.
+  No side bar, no extra label.
+- On e-ink, sheets open at once and switches are plain
+  On and Off buttons. The progress track is visible.
+
 ## 1.12.1 — 2026-12-07
 
 E-ink starts light. Covers show rating.
