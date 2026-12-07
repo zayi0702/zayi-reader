@@ -316,6 +316,25 @@ class ApiClient(private val secrets: SecretStore) {
                     }
                 }
             }
+            // Never accept an empty, short, or non-EPUB body as a
+            // finished download. A broken server response once sent
+            // 0 bytes for every book over 16 MB, and the empty file
+            // was cached as good (2026-12-07).
+            val magicOk = try {
+                part.inputStream().use { input ->
+                    val magic = ByteArray(2)
+                    input.read(magic) == 2 &&
+                        magic[0] == 'P'.code.toByte() &&
+                        magic[1] == 'K'.code.toByte()
+                }
+            } catch (e: Exception) {
+                false
+            }
+            if (done <= 0 || (total > 0 && done != total) || !magicOk) {
+                part.delete()
+                throw ApiException(0,
+                    "The book download did not finish. Try again.")
+            }
             if (target.exists()) target.delete()
             check(part.renameTo(target)) { LOAD_FAILED_MESSAGE }
             done

@@ -4,6 +4,7 @@ import id.zayi.reader.data.BookCard
 import id.zayi.reader.data.DEFAULT_SERVER_URL
 import id.zayi.reader.data.advancedServerField
 import id.zayi.reader.data.bookmarksAtPlace
+import id.zayi.reader.data.isValidEpubFile
 import id.zayi.reader.data.isEinkDevice
 import id.zayi.reader.data.cleanServerInput
 import id.zayi.reader.data.resolveServerUrl
@@ -834,5 +835,22 @@ class CoreLogicTest {
         // No filters: search order is kept.
         assertEquals(listOf(1L, 2L, 3L), filterSearchResults(
             books, emptySet(), null, null, null, "updated").map { it.id })
+    }
+
+    @Test
+    fun badDownloadedBookIsNotValid() {
+        val dir = java.nio.file.Files.createTempDirectory("zr-test").toFile()
+        val empty = java.io.File(dir, "empty.epub").apply { writeBytes(ByteArray(0)) }
+        val junk = java.io.File(dir, "junk.epub").apply { writeText("not a book at all") }
+        val good = java.io.File(dir, "good.epub").apply {
+            writeBytes(byteArrayOf('P'.code.toByte(), 'K'.code.toByte(), 3, 4) + ByteArray(100))
+        }
+        // Empty and junk bodies never count as a finished download.
+        assertEquals(false, isValidEpubFile(empty))
+        assertEquals(false, isValidEpubFile(junk))
+        assertEquals(true, isValidEpubFile(good))
+        // A short copy fails against the expected size.
+        assertEquals(false, isValidEpubFile(good, expectedBytes = 9999))
+        assertEquals(true, isValidEpubFile(good, expectedBytes = good.length()))
     }
 }

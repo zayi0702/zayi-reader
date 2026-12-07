@@ -61,6 +61,27 @@ fun bookmarksAtPlace(
         it.locatorJson == locatorJson
 }
 
+/**
+ * A downloaded book is only valid when it is a real EPUB file:
+ * non-empty, starts with the zip magic every EPUB carries, and
+ * matches the expected size when one is known. A short or empty
+ * body from a broken server response must never stay cached as a
+ * good download (Catastrophic Necromancer, 2026-12-07).
+ */
+fun isValidEpubFile(file: File, expectedBytes: Long = 0): Boolean {
+    if (!file.exists() || file.length() <= 0) return false
+    if (expectedBytes > 0 && file.length() != expectedBytes) return false
+    return try {
+        file.inputStream().use { input ->
+            val magic = ByteArray(4)
+            input.read(magic) == 4 &&
+                magic[0] == 'P'.code.toByte() && magic[1] == 'K'.code.toByte()
+        }
+    } catch (e: Exception) {
+        false
+    }
+}
+
 /** Browse page facts for the result count line. */
 data class BrowseMeta(val totalPages: Long, val total: Long, val genres: List<String>)
 
@@ -286,7 +307,17 @@ class BookRepository(
 
     suspend fun downloadedFile(bookId: Long): File? {
         val row = db.downloads().download(bookId) ?: return null
-        return File(row.filePath).takeIf { it.exists() && it.length() > 0 }
+        val file = File(row.filePath)
+        // Expected size: the download record, else the book card.
+        val expected = row.sizeBytes.takeIf { it > 0 }
+            ?: db.books().book(bookId)?.sizeBytes ?: 0
+        if (isValidEpubFile(file, expected)) return file
+        // Bad cached copy: evict it so the next open re-downloads
+        // clean. No manual clear needed on the phone.
+        file.delete()
+        bookFile(bookId).delete()
+        db.downloads().delete(bookId)
+        return null
     }
 
     val downloadsFlow: Flow<List<DownloadEntity>> = db.downloads().allFlow()

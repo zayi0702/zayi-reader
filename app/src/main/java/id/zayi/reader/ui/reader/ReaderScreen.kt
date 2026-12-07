@@ -478,7 +478,20 @@ fun ReaderScreen(
             }
             val local = app.repository.localProgress(bookId)
             val fontFile = FontStore.fontFile(context, storedReader.customFontFile)
-            val opened = ReadiumGateway.open(context, file, fontFile)
+            val opened = try {
+                ReadiumGateway.open(context, file, fontFile)
+            } catch (e: Exception) {
+                // A cached copy that will not open is evicted and
+                // downloaded once more, so a bad file heals itself
+                // with no manual clear (2026-12-07).
+                status = "Downloading book again"
+                app.repository.deleteDownload(bookId)
+                val fresh = app.repository.download(bookId) { done, total ->
+                    if (total > 0) downloadProgress = done.toFloat() / total.toFloat()
+                }
+                status = "Opening book"
+                ReadiumGateway.open(context, fresh, fontFile)
+            }
             book = opened
             val nav = ReadiumGateway.createNavigator(
                 book = opened,

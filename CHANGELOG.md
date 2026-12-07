@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.13.8 — 2026-12-07
+
+A bad download now heals itself.
+
+- The app checks every downloaded book.
+  Empty, short, or damaged files are thrown away.
+- A book that will not open is downloaded once more
+  on its own. No manual clear is needed.
+- Large books open again. The server sent empty files
+  for books over 16 MB; that is fixed on the server too.
+
 ## 1.13.7 — 2026-12-07
 
 Browse loads more books as you scroll.
