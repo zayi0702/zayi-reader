@@ -495,11 +495,28 @@ class CoreLogicTest {
             formatCoverBadge(4.6, 2914, 62_100_000))
         // No read count: votes carry the second fact.
         assertEquals("★4.5 · 930 votes", formatCoverBadge(4.5, 930, null))
-        assertEquals("★4.5", formatCoverBadge(4.5, 0, null))
         assertEquals("62M reads", formatCoverBadge(null, 0, 62_100_000))
         // No facts from the server means no badge. Never a guess.
         assertNull(formatCoverBadge(null, 0, null))
         assertNull(formatCoverBadge(0.0, 0, 0))
+    }
+
+    @Test
+    fun coverBadgeStarNeedsTenVotes() {
+        // Boundary: 10 votes shows the star, 9 does not.
+        assertEquals("★4.5 · 10 votes", formatCoverBadge(4.5, 10, null))
+        assertEquals("★4.5 · 62M reads",
+            formatCoverBadge(4.5, 10, 62_100_000))
+        assertNull(formatCoverBadge(4.5, 9, null))
+        assertNull(formatCoverBadge(5.0, 1, null))
+        assertNull(formatCoverBadge(4.5, 0, null))
+        // Reads still show when the star does not qualify.
+        assertEquals("62M reads", formatCoverBadge(4.5, 9, 62_100_000))
+        assertEquals("62M reads", formatCoverBadge(5.0, 3, 62_100_000))
+        assertEquals("62M reads", formatCoverBadge(4.5, 0, 62_100_000))
+        // Neither qualifies: no badge, even with votes under 10.
+        assertNull(formatCoverBadge(4.5, 9, 0))
+        assertNull(formatCoverBadge(null, 9, null))
     }
 
     @Test

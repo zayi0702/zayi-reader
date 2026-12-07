@@ -335,6 +335,29 @@ key severity-2 aesthetic items in one release.
   Realme 192.168.110.34:41225 connection refused. No install,
   no data cleared, no screenshots.
 
+## 1.13.1 — 2026-12-07
+
+Cover star badge only with 10+ votes (Zen approved
+2026-12-07).
+
+- formatCoverBadge: the star shows only when rating > 0 and
+  ratingVotes >= 10. Reads still show when present, with or
+  without a qualifying star. If neither qualifies, no badge.
+  This covers cover bars, Library rows, and Detail volumes,
+  which all use the same function. The Detail rating line
+  is unchanged.
+- Tests: 31 pass, 0 failures (1 new: star gate boundary
+  9 vs 10 votes, reads-only fallback, neither qualifies;
+  the old star-alone-with-0-votes case now expects no badge).
+- Build on the PC: EXIT=0, BUILD SUCCESSFUL in 25 s,
+  versionCode 20, versionName 1.13.1. APK 19,286,775 bytes,
+  SHA-256
+  fe963d835c0cc7cf11736f358fa3f766d2ec711f5dd8fc5bb1221093d91c61dd.
+  Secret scan and GitHub digest are checked by ship.py at
+  ship time.
+- Device proof is a separate slice; no device install in
+  this slice.
+
 ## Backlog disposition (2026-12-07, after 1.9.0)
 
 Done: audit ranked 1-9 (Continue one-tap, text preview, chapter

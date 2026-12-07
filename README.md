@@ -97,6 +97,9 @@ novels. Main job: resume reading fast, then find the next book.
   sepia/cream/sand contrast fixes, badge and placeholder cover
   fixes, quote colour swatches, calm chapter row, e-ink sheets
   and switches without animation.
+- Cover star gate (1.13.1): the cover star rating shows only
+  with 10 or more votes. Reads still show on their own. If
+  neither qualifies, there is no badge bar.
 
 ## Design choices, with reasons
 

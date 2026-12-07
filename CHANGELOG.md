@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.13.1 — 2026-12-07
+
+Cover star needs votes behind it.
+
+- The star rating on a book cover now shows only when at
+  least 10 people have voted. A rating from a few votes
+  no longer gets a badge.
+- The read count still shows when the server knows it,
+  with or without the star.
+- If neither the star nor the read count qualifies,
+  the cover has no badge bar.
+
 ## 1.13.0 — 2026-12-07
 
 Menus make sense. Colours calm down.

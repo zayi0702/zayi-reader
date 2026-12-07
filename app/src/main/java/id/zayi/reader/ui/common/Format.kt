@@ -110,13 +110,15 @@ fun formatCompactCount(count: Long): String {
 }
 
 /**
- * Cover badge words, or null when the server sent no facts.
+ * Cover badge words, or null when no fact qualifies.
+ * The star shows only with 10 or more votes (Zen, 2026-12-07):
+ * a rating from a few votes is not a fact worth a badge.
  * "★4.6 · 62M reads" when reads are known, else votes:
- * "★4.6 · 930 votes". Rating alone is "★4.6". Reads alone,
- * with no rating, is "62M reads". No facts, no badge.
+ * "★4.6 · 930 votes". Reads alone, with no qualifying star,
+ * is "62M reads". Neither qualifies, no badge.
  */
 fun formatCoverBadge(rating: Double?, ratingVotes: Long, readCount: Long?): String? {
-    val star = rating?.takeIf { it > 0 }
+    val star = rating?.takeIf { it > 0 && ratingVotes >= 10 }
         ?.let { "★%.1f".format(Locale.US, it) }
     val reads = readCount?.takeIf { it > 0 }
         ?.let { "${formatCompactCount(it)} reads" }
