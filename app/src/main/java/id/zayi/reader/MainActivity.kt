@@ -42,10 +42,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import id.zayi.reader.data.AutoTheme
@@ -57,6 +60,7 @@ import id.zayi.reader.data.sync.UPDATE_INSTALL_FAILED_MESSAGE
 import id.zayi.reader.ui.AppTheme
 import id.zayi.reader.ui.ReaderTheme
 import id.zayi.reader.ui.ZayiTheme
+import id.zayi.reader.ui.common.cleanParagraphs
 import id.zayi.reader.ui.browse.BrowseScreen
 import id.zayi.reader.ui.browse.BrowseState
 import id.zayi.reader.ui.detail.DetailScreen
@@ -172,6 +176,17 @@ private fun ZayiRoot() {
         null -> null
         true -> ReaderTheme.LIGHT
         false -> ReaderTheme.DARK
+    }
+
+    val view = LocalView.current
+    SideEffect {
+        val window = (view.context as? android.app.Activity)?.window
+        if (window != null) {
+            val controller = WindowCompat.getInsetsController(window, view)
+            val lightBars = effectiveAppTheme != AppTheme.DARK
+            controller.isAppearanceLightStatusBars = lightBars
+            controller.isAppearanceLightNavigationBars = lightBars
+        }
     }
 
     ZayiTheme(effectiveAppTheme) {
@@ -453,11 +468,19 @@ private fun ZayiRoot() {
                 onDismissRequest = { update = null },
                 title = { Text("Update to ${info.version}?") },
                 text = {
-                    Column(Modifier.verticalScroll(rememberScrollState())) {
-                        Text(info.changelog.ifBlank {
+                    Column(
+                        Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement =
+                            androidx.compose.foundation.layout.Arrangement
+                                .spacedBy(8.dp),
+                    ) {
+                        cleanParagraphs(
+                            info.changelog.ifBlank {
                                 "No notes for this update."
-                            },
-                            style = MaterialTheme.typography.bodyMedium)
+                            }).forEach { paragraph ->
+                            Text(paragraph,
+                                style = MaterialTheme.typography.bodyMedium)
+                        }
                         if (info.sha256 == null) {
                             Text(
                                 "This update cannot be fully checked " +

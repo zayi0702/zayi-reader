@@ -13,7 +13,9 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -135,22 +137,44 @@ private fun schemeFor(theme: AppTheme): ColorScheme = when (theme) {
 
 // Serif for book and section titles, sans for body and labels.
 // All 15 styles are set, so no Material default type leaks in.
+//
+// One type rhythm for every text screen (Zen, 2026-12-07):
+// line height is a fixed ratio of size (body 1.5, titles about
+// 1.4), font padding is off, and the first and last line are
+// trimmed. A spacer between two texts is then the real gap on
+// screen, the same on Detail, recap, glossary, and Settings.
+// Before this, each Text carried its own extra top and bottom
+// padding, so stacked lines looked uneven from screen to
+// screen even with the same spacer values.
+private fun houseStyle(
+    family: FontFamily, size: Int, lineHeight: Int,
+    weight: FontWeight = FontWeight.Normal,
+) = TextStyle(
+    fontFamily = family, fontSize = size.sp,
+    lineHeight = lineHeight.sp, fontWeight = weight,
+    platformStyle = PlatformTextStyle(includeFontPadding = false),
+    lineHeightStyle = LineHeightStyle(
+        alignment = LineHeightStyle.Alignment.Center,
+        trim = LineHeightStyle.Trim.Both,
+    ),
+)
+
 private val houseTypography = Typography(
-    displayLarge = TextStyle(fontFamily = FontFamily.Serif, fontSize = 57.sp, lineHeight = 64.sp),
-    displayMedium = TextStyle(fontFamily = FontFamily.Serif, fontSize = 45.sp, lineHeight = 52.sp),
-    displaySmall = TextStyle(fontFamily = FontFamily.Serif, fontSize = 36.sp, lineHeight = 44.sp),
-    headlineLarge = TextStyle(fontFamily = FontFamily.Serif, fontSize = 32.sp, lineHeight = 40.sp, fontWeight = FontWeight.SemiBold),
-    headlineMedium = TextStyle(fontFamily = FontFamily.Serif, fontSize = 24.sp, lineHeight = 32.sp, fontWeight = FontWeight.SemiBold),
-    headlineSmall = TextStyle(fontFamily = FontFamily.Serif, fontSize = 24.sp, lineHeight = 32.sp, fontWeight = FontWeight.SemiBold),
-    titleLarge = TextStyle(fontFamily = FontFamily.Serif, fontSize = 20.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold),
-    titleMedium = TextStyle(fontFamily = FontFamily.Serif, fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold),
-    titleSmall = TextStyle(fontFamily = FontFamily.Serif, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
-    bodyLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 16.sp, lineHeight = 24.sp),
-    bodyMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 14.sp, lineHeight = 20.sp),
-    bodySmall = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 12.sp, lineHeight = 16.sp),
-    labelLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
-    labelMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
-    labelSmall = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 11.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
+    displayLarge = houseStyle(FontFamily.Serif, 57, 64),
+    displayMedium = houseStyle(FontFamily.Serif, 45, 52),
+    displaySmall = houseStyle(FontFamily.Serif, 36, 44),
+    headlineLarge = houseStyle(FontFamily.Serif, 32, 40, FontWeight.SemiBold),
+    headlineMedium = houseStyle(FontFamily.Serif, 24, 32, FontWeight.SemiBold),
+    headlineSmall = houseStyle(FontFamily.Serif, 24, 32, FontWeight.SemiBold),
+    titleLarge = houseStyle(FontFamily.Serif, 20, 28, FontWeight.SemiBold),
+    titleMedium = houseStyle(FontFamily.Serif, 16, 24, FontWeight.SemiBold),
+    titleSmall = houseStyle(FontFamily.Serif, 14, 20, FontWeight.SemiBold),
+    bodyLarge = houseStyle(FontFamily.SansSerif, 16, 24),
+    bodyMedium = houseStyle(FontFamily.SansSerif, 14, 20),
+    bodySmall = houseStyle(FontFamily.SansSerif, 12, 16),
+    labelLarge = houseStyle(FontFamily.SansSerif, 14, 20, FontWeight.Medium),
+    labelMedium = houseStyle(FontFamily.SansSerif, 12, 16, FontWeight.Medium),
+    labelSmall = houseStyle(FontFamily.SansSerif, 11, 16, FontWeight.Medium),
 )
 
 @Composable

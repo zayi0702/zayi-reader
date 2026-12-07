@@ -39,6 +39,8 @@ import id.zayi.reader.data.api.GlossaryEntryDto
 import id.zayi.reader.data.api.QuoteToBookmarksReplyDto
 import id.zayi.reader.data.api.QuoteToBookmarksRequestDto
 import id.zayi.reader.data.api.quoteLocator
+import id.zayi.reader.ui.common.cleanParagraphText
+import id.zayi.reader.ui.common.cleanParagraphs
 import id.zayi.reader.ui.common.formatChapterLabel
 import id.zayi.reader.ui.common.formatCompactCount
 import id.zayi.reader.ui.common.formatCoverBadge
@@ -47,7 +49,9 @@ import id.zayi.reader.ui.common.formatChapters
 import id.zayi.reader.ui.common.formatChaptersShort
 import id.zayi.reader.ui.common.formatPercent
 import id.zayi.reader.ui.common.formatSize
+import androidx.compose.ui.input.pointer.PointerType
 import id.zayi.reader.ui.browse.browseColumnCount
+import id.zayi.reader.ui.home.railArrowsForPointer
 import id.zayi.reader.ui.browse.filterSearchResults
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -556,6 +560,47 @@ class CoreLogicTest {
         // Full form is unchanged for wide covers and text lines.
         assertEquals("★4.6 · 62M reads",
             formatCoverBadge(4.6, 2914, 62_100_000))
+    }
+
+    @Test
+    fun longTextCleansIntoEvenParagraphs() {
+        // Server entities and blank lines split paragraphs.
+        assertEquals(
+            listOf("First part.", "Second part."),
+            cleanParagraphs("First part.&#10;&#10;Second part."))
+        assertEquals(
+            listOf("One.", "Two."),
+            cleanParagraphs("One.\r\n\r\nTwo."))
+        // A break after a full stop is a new paragraph, the
+        // usual synopsis shape.
+        assertEquals(
+            listOf("He left the city.", "Years passed."),
+            cleanParagraphs("He left the city.\nYears passed."))
+        // A hard break inside a sentence joins with one space.
+        assertEquals(
+            listOf("He walked through the dark forest and kept going."),
+            cleanParagraphs(
+                "He walked through the dark\nforest and kept going."))
+        // Uneven spaces collapse. Empty text stays empty.
+        assertEquals(listOf("A B"),
+            cleanParagraphs("  A \t B  "))
+        assertEquals(emptyList<String>(), cleanParagraphs(null))
+        assertEquals(emptyList<String>(), cleanParagraphs("  \n  "))
+        assertEquals("One. Two.",
+            cleanParagraphText("One.\n\nTwo."))
+    }
+
+    @Test
+    fun railArrowsShowOnlyForHoverInput() {
+        // Zen, 2026-12-07: no rail arrows on touch. They cover
+        // books and block taps. Mouse and stylus hover keep them.
+        assertTrue(railArrowsForPointer(PointerType.Mouse))
+        assertTrue(railArrowsForPointer(PointerType.Stylus))
+        assertFalse(railArrowsForPointer(PointerType.Touch))
+        assertFalse(railArrowsForPointer(PointerType.Eraser))
+        assertFalse(railArrowsForPointer(PointerType.Unknown))
+        // Pointer leaves the window: arrows hide again.
+        assertFalse(railArrowsForPointer(PointerType.Mouse, exited = true))
     }
 
     @Test

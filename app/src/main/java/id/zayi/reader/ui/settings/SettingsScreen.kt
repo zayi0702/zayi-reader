@@ -54,6 +54,7 @@ import id.zayi.reader.ui.AppTheme
 import id.zayi.reader.ui.ReaderTheme
 import id.zayi.reader.ui.LocalEink
 import id.zayi.reader.ui.common.PrimaryAction
+import id.zayi.reader.ui.common.cleanParagraphs
 import id.zayi.reader.ui.common.SegmentedChoice
 import id.zayi.reader.ui.common.ThinProgressBar
 import id.zayi.reader.ui.common.SecondaryAction
@@ -504,13 +505,19 @@ fun SettingsScreen(
             onDismissRequest = { update = null },
             title = { Text("Update to ${info.version}?") },
             text = {
-                Column(Modifier.verticalScroll(ScrollState(0))) {
-                    Text(
+                Column(
+                    Modifier.verticalScroll(ScrollState(0)),
+                    verticalArrangement =
+                        androidx.compose.foundation.layout.Arrangement
+                            .spacedBy(8.dp),
+                ) {
+                    cleanParagraphs(
                         info.changelog.ifBlank { "No notes for this update." },
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
+                    ).forEach { paragraph ->
+                        Text(paragraph,
+                            style = MaterialTheme.typography.bodyMedium)
+                    }
                     if (info.sha256 == null) {
-                        Spacer(Modifier.height(8.dp))
                         Text(
                             "This update cannot be fully checked " +
                                 "before install.",
@@ -563,6 +570,11 @@ fun SettingsScreen(
 }
 
 @Composable
+/**
+ * Section rhythm, same on every text screen: 24dp before the
+ * heading, 8dp after it, divider, 12dp to the first control.
+ * With trimmed line heights these gaps are exact on screen.
+ */
 private fun Section(title: String) {
     Spacer(Modifier.height(24.dp))
     Text(title, style = MaterialTheme.typography.titleLarge)

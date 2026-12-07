@@ -146,3 +146,54 @@ fun formatCoverBadge(
         else -> null
     }
 }
+
+/**
+ * Clean long text into paragraphs for display. Server synopses
+ * and chapter text carry literal entities (&#10;), hard line
+ * breaks, and uneven spaces. Shown raw, the lines look messy
+ * and the spacing changes from book to book.
+ *
+ * Rules: entities become real breaks, blank lines split
+ * paragraphs, a hard break inside a sentence joins with one
+ * space, and a break after a full stop starts a new paragraph.
+ * The screen then spaces paragraphs evenly (12dp), so every
+ * book reads with the same rhythm.
+ */
+fun cleanParagraphs(raw: String?): List<String> {
+    if (raw.isNullOrBlank()) return emptyList()
+    val text = raw
+        .replace("&#10;", "\n").replace("&#13;", "\n")
+        .replace("&nbsp;", " ").replace("\r\n", "\n")
+        .replace('\r', '\n')
+    val paragraphs = mutableListOf<String>()
+    for (block in text.split(Regex("\n\\s*\n"))) {
+        var current = ""
+        for (line in block.split("\n")) {
+            val part = line.replace(Regex("[ \\t]+"), " ").trim()
+            if (part.isEmpty()) continue
+            current = when {
+                current.isEmpty() -> part
+                // Hard break inside a sentence: the last line
+                // has no full stop and this line carries on in
+                // lower case. Join it, do not break the line.
+                !current.endsWithSentence() &&
+                    part.first().isLowerCase() -> "$current $part"
+                else -> {
+                    paragraphs.add(current)
+                    part
+                }
+            }
+        }
+        if (current.isNotEmpty()) paragraphs.add(current)
+    }
+    return paragraphs
+}
+
+private fun String.endsWithSentence(): Boolean {
+    val last = trimEnd().lastOrNull() ?: return true
+    return last in ".!?…\"'”’)]}"
+}
+
+/** One clean paragraph of text, breaks joined with spaces. */
+fun cleanParagraphText(raw: String?): String =
+    cleanParagraphs(raw).joinToString(" ")

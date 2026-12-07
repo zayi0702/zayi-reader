@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -49,6 +50,7 @@ import id.zayi.reader.ui.common.SegmentedChoice
 import id.zayi.reader.ui.common.ThinProgressBar
 import id.zayi.reader.ui.common.formatChapterLabel
 import id.zayi.reader.ui.common.SecondaryAction
+import id.zayi.reader.ui.common.cleanParagraphs
 import id.zayi.reader.ui.common.formatChapters
 import id.zayi.reader.ui.common.formatCoverBadge
 import id.zayi.reader.ui.common.formatPercent
@@ -126,8 +128,15 @@ fun DetailScreen(
 
     val d = detail
     val title = d?.title ?: cached?.title
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Column(
+        Modifier.fillMaxSize().safeDrawingPadding()
+            .verticalScroll(rememberScrollState()),
+    ) {
+        Row(
+            Modifier.fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             IconButton(onClick = onBack, modifier = Modifier.heightIn(min = 48.dp)) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
             }
@@ -169,7 +178,6 @@ fun DetailScreen(
                     Column(Modifier.weight(1f)) {
                         Text(title, style = MaterialTheme.typography.headlineMedium)
                         (d?.author ?: card.author)?.takeIf { it.isNotBlank() }?.let { author ->
-                            Spacer(Modifier.height(4.dp))
                             Text(
                                 author, style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.primary,
@@ -179,7 +187,6 @@ fun DetailScreen(
                                     .padding(vertical = 12.dp),
                             )
                         }
-                        Spacer(Modifier.height(8.dp))
                         Text(
                             listOf(
                                 statusLabel(d?.status ?: card.status),
@@ -189,11 +196,13 @@ fun DetailScreen(
                             style = MaterialTheme.typography.bodyMedium,
                         )
                         formatUpdated(d?.updatedAt ?: card.updatedAt).takeIf { it.isNotEmpty() }?.let {
+                            Spacer(Modifier.height(4.dp))
                             Text(it, style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         val genres = d?.genres ?: card.genres
                         if (genres.isNotEmpty()) {
+                            Spacer(Modifier.height(4.dp))
                             Text(genres.joinToString(", "),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -202,6 +211,7 @@ fun DetailScreen(
                         if (percent != null && percent > 0) {
                             Spacer(Modifier.height(8.dp))
                             ThinProgressBar(percent.toFloat())
+                            Spacer(Modifier.height(4.dp))
                             Text(
                                 listOfNotNull(
                                     formatPercent(percent),
@@ -240,17 +250,26 @@ fun DetailScreen(
                 }
                 // Reserve the rating space before it loads, so the
                 // buttons below do not shift down when it arrives.
-                Box(Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                    Column {
+                Box(Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                    Column(
+                        Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalArrangement =
+                            androidx.compose.foundation.layout.Arrangement
+                                .spacedBy(4.dp),
+                    ) {
                         d?.signalLines?.forEach { signal ->
-                            Text(signal, Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                            Text(signal,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
 
-                Column(Modifier.padding(16.dp)) {
+                Column(
+                    Modifier.padding(
+                        start = 16.dp, end = 16.dp,
+                        top = 8.dp, bottom = 16.dp),
+                ) {
                     PrimaryAction(
                         if ((localPercent ?: d?.progress?.normalizedPercent
                                 ?: card.progressPercent ?: 0.0) > 0)
@@ -422,6 +441,7 @@ fun DetailScreen(
                                     planDays = listOf(7, 14, 30, 60)[index]
                                 },
                             )
+                            Spacer(Modifier.height(8.dp))
                             Text(
                                 "About %,d chapters a day for %d days."
                                     .format(
@@ -436,7 +456,7 @@ fun DetailScreen(
                                 style = MaterialTheme.typography.bodyLarge,
                             )
                         }
-                        Spacer(Modifier.height(16.dp))
+                        Spacer(Modifier.height(24.dp))
                     }
                 }
 
@@ -444,11 +464,20 @@ fun DetailScreen(
                     Text("About this book", style = MaterialTheme.typography.titleLarge,
                         modifier = Modifier.padding(horizontal = 16.dp))
                     Spacer(Modifier.height(8.dp))
-                    // Server synopses carry literal &#10; line breaks.
-                    Text(synopsis.replace("&#10;", "\n").replace("&#13;", ""),
-                        style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier.padding(horizontal = 16.dp))
-                    Spacer(Modifier.height(16.dp))
+                    // Server synopses carry literal entities and
+                    // hard breaks. Clean them into paragraphs and
+                    // space every paragraph the same (12dp), so
+                    // the text rhythm matches every other screen.
+                    val paragraphs = cleanParagraphs(synopsis)
+                    paragraphs.forEachIndexed { index, paragraph ->
+                        Text(paragraph,
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.padding(horizontal = 16.dp))
+                        if (index < paragraphs.lastIndex) {
+                            Spacer(Modifier.height(12.dp))
+                        }
+                    }
+                    Spacer(Modifier.height(24.dp))
                 }
 
                 val volumes = d?.volumes ?: emptyList()
@@ -476,6 +505,7 @@ fun DetailScreen(
                                         MaterialTheme.colorScheme.primary
                                     else MaterialTheme.colorScheme.onSurface,
                                 )
+                                Spacer(Modifier.height(2.dp))
                                 Text(
                                     listOfNotNull(
                                         formatCoverBadge(

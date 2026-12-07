@@ -109,6 +109,17 @@ novels. Main job: resume reading fast, then find the next book.
   see-through: rating bar black at 45% with a text shadow,
   plain New the same scrim, "N new" copper at 72%. E-ink
   badges stay solid black and white.
+- Type rhythm and safe area (1.13.3): all 15 type styles
+  share trimmed line heights with font padding off, so a
+  spacer is the real gap on Detail, recap, glossary, and
+  Settings. Long text is cleaned into paragraphs
+  (cleanParagraphs) and spaced 12dp. Detail, reader chrome,
+  and Login respect the status/navigation insets; tab screens
+  already did through the Scaffold. Status bar icons follow
+  the app theme.
+- Rail arrows (1.13.3): Home row arrows show only for mouse
+  or stylus hover input, detected from pointer type. Touch
+  hides them and swipes instead.
 
 ## Design choices, with reasons
 

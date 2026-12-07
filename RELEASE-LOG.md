@@ -402,6 +402,55 @@ cover badges (Zen screenshot + addition, 2026-12-07).
 - Device proof is a separate slice; no device install in
   this slice.
 
+## 1.13.3 — 2026-12-07
+
+Type rhythm and status-bar safe area (Zen, 2026-12-07).
+1.13.2 had already shipped when this arrived, so it is the
+next patch, as Zen allowed.
+
+- Root cause of the overlap: target SDK 35 draws edge to
+  edge, tab screens get insets from the Scaffold, but
+  Detail, Reader, and Login sit outside it with no inset
+  padding. Detail and Login now use safeDrawingPadding.
+  Reader chrome bands include the status/navigation insets
+  and the page, context strip, ruler, and listen bar use
+  the same band values, so pagination stays stable.
+- Status and navigation bar icons follow the app theme, so
+  they stay readable on light, sepia, and e-ink colours.
+- One type rhythm: all 15 styles share trimmed line heights
+  with font padding off. A spacer is now the real gap on
+  screen. Section rhythm is 24dp before a heading, 8dp
+  after, 12dp between paragraphs, 4dp between fact lines.
+- Long text cleans into paragraphs (cleanParagraphs):
+  entities, blank lines, hard breaks inside a sentence,
+  uneven spaces. Used on Detail synopsis, recap tail,
+  glossary description, quote/paragraph text, and update
+  notes in both dialogs.
+- Screens changed: Detail (insets, fact/signal/synopsis/
+  volume rhythm), Reader (chrome insets, recap headings and
+  paragraphs, glossary/notes rhythm), Login (insets),
+  Settings (audited; section rhythm documented, update
+  dialog paragraphs; insets already came from the Scaffold),
+  MainActivity (bar icons, update dialog), Theme (all
+  screens). Home, Library, Browse audited: insets already
+  handled by the tab Scaffold, rhythm follows Theme.
+- Rail arrows (Zen addition, same release because 1.13.3
+  had not shipped yet): Home row arrows show only for mouse
+  or stylus hover, detected from pointer type at the screen
+  root (watch only, never consumed). Touch, eraser, unknown,
+  and pointer exit hide them. They start hidden, so a
+  touch-only device never sees them.
+- Tests: 35 pass, 0 failures (2 new: paragraph cleaning;
+  rail arrows by pointer type).
+- Build on the PC: EXIT=0, BUILD SUCCESSFUL in 16 s,
+  versionCode 22, versionName 1.13.3. APK 19,303,163 bytes,
+  SHA-256
+  6f740cbc299fdb052af9ac8f5913dc3a78d47fcaade7dafbeaef710de4d6d845.
+  Secret scan and GitHub digest are checked by ship.py at
+  ship time.
+- Device proof and screenshots are a separate slice; no
+  device install in this slice.
+
 ## Backlog disposition (2026-12-07, after 1.9.0)
 
 Done: audit ranked 1-9 (Continue one-tap, text preview, chapter

@@ -19,6 +19,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -135,6 +139,8 @@ import id.zayi.reader.ui.common.LoadingState
 import id.zayi.reader.ui.common.SegmentedChoice
 import id.zayi.reader.ui.common.ThinProgressBar
 import id.zayi.reader.ui.common.houseButtonShape
+import id.zayi.reader.ui.common.cleanParagraphText
+import id.zayi.reader.ui.common.cleanParagraphs
 import id.zayi.reader.ui.common.formatChapterLabel
 import id.zayi.reader.ui.common.formatPercent
 import id.zayi.reader.ui.readerColors
@@ -235,7 +241,18 @@ fun ReaderScreen(
     }
     var sessionStartPercent by remember(bookId) { mutableStateOf<Double?>(null) }
 
-    val bottomBand = if (readerSettings.showRemainingTime) 76.dp else 56.dp
+    // Safe area (Zen, 2026-12-07): Android 15 draws edge to
+    // edge and the reader sits outside the tab Scaffold, so
+    // the top actions sat under the status bar. The chrome
+    // bands include the system bar insets. The page bands
+    // below use the same values, so pagination never shifts.
+    val topInset = WindowInsets.statusBars.asPaddingValues()
+        .calculateTopPadding()
+    val bottomInset = WindowInsets.navigationBars.asPaddingValues()
+        .calculateBottomPadding()
+    val topBand = 56.dp + topInset
+    val bottomBand = (if (readerSettings.showRemainingTime) 76.dp
+        else 56.dp) + bottomInset
     // Keep-one-line strip gets its own reserved band under the top bar,
     // so it stays visible with chrome on and pagination never shifts
     // when chrome opens or closes.
@@ -898,7 +915,7 @@ fun ReaderScreen(
                     // not. Pagination stays stable and the last line can
                     // never hide under the footer bar (defect 3).
                     modifier = Modifier.fillMaxSize()
-                        .padding(top = 56.dp + stripBand, bottom = bottomBand),
+                        .padding(top = topBand + stripBand, bottom = bottomBand),
                 )
             }
 
@@ -907,7 +924,9 @@ fun ReaderScreen(
             if (error != null || book == null) {
                 Row(
                     Modifier.align(Alignment.TopStart)
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                        .padding(
+                            start = 8.dp, end = 8.dp,
+                            top = topInset + 4.dp, bottom = 4.dp)
                         .height(56.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -927,7 +946,7 @@ fun ReaderScreen(
             if (strip != null && book != null && stripBand > 0.dp) {
                 Column(
                     Modifier.align(Alignment.TopCenter)
-                        .padding(top = 56.dp)
+                        .padding(top = topBand)
                         .fillMaxWidth()
                         .background(colors.bg)
                         .padding(vertical = 4.dp),
@@ -1008,8 +1027,9 @@ fun ReaderScreen(
                 // live in the menu with words, not icons to learn.
                 Column(
                     Modifier.align(Alignment.TopCenter).fillMaxWidth()
-                        .height(56.dp).background(colors.panel),
+                        .height(topBand).background(colors.panel),
                 ) {
+                Spacer(Modifier.height(topInset))
                 Row(
                     Modifier.fillMaxWidth().height(55.dp)
                         .padding(horizontal = 8.dp, vertical = 4.dp),
@@ -1218,7 +1238,8 @@ fun ReaderScreen(
                     Modifier.align(Alignment.BottomCenter)
                         .padding(
                             start = 16.dp, end = 16.dp,
-                            bottom = if (chrome) bottomBand + 8.dp else 16.dp)
+                            bottom = if (chrome) bottomBand + 8.dp
+                                else bottomInset + 16.dp)
                         .fillMaxWidth().heightIn(min = 56.dp)
                         .background(
                             colors.panel,
@@ -1279,7 +1300,7 @@ fun ReaderScreen(
                     Modifier.fillMaxWidth().height(rulerHeight)
                         .align(Alignment.TopCenter)
                         .padding(
-                            top = (56.dp + stripBand) +
+                            top = (topBand + stripBand) +
                                 (containerSize.height.dp *
                                     readerSettings.rulerPos) -
                                 rulerHeight / 2,
@@ -1389,14 +1410,18 @@ fun ReaderScreen(
                     )
                 } else {
                     Text("End of the last chapter",
-                        style = MaterialTheme.typography.bodyLarge,
+                        style = MaterialTheme.typography.titleMedium,
                         color = colors.text)
                     Spacer(Modifier.height(8.dp))
-                    recapTail.forEach { paragraph ->
+                    val recapParagraphs = recapTail
+                        .flatMap { cleanParagraphs(it) }
+                    recapParagraphs.forEachIndexed { index, paragraph ->
                         Text(paragraph,
                             style = MaterialTheme.typography.bodyLarge,
                             color = colors.text)
-                        Spacer(Modifier.height(8.dp))
+                        if (index < recapParagraphs.lastIndex) {
+                            Spacer(Modifier.height(12.dp))
+                        }
                     }
                 }
                 Spacer(Modifier.height(16.dp))
@@ -1825,7 +1850,7 @@ private fun NotesSheet(
                     if (item.text == "Bookmark") {
                         "Bookmark · " + (item.chapterTitle
                             ?: formatChapterLabel(item.chapterIndex))
-                    } else item.text,
+                    } else cleanParagraphText(item.text),
                     style = MaterialTheme.typography.bodyLarge, color = textColor,
                 )
                 item.note?.takeIf { it.isNotBlank() }?.let {
@@ -1833,6 +1858,7 @@ private fun NotesSheet(
                     Text(it, style = MaterialTheme.typography.bodyMedium,
                         color = mutedColor)
                 }
+                Spacer(Modifier.height(4.dp))
                 Text(
                     listOfNotNull(
                         item.chapterTitle
@@ -1911,8 +1937,10 @@ private fun NotesSheet(
         }
 
         Spacer(Modifier.height(16.dp))
-        Text("Look up a word or name", style = MaterialTheme.typography.bodyLarge,
+        Text("Look up a word or name",
+            style = MaterialTheme.typography.titleMedium,
             color = textColor)
+        Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = word,
@@ -1968,6 +1996,7 @@ private fun NotesSheet(
                 Text(match.displayTerm,
                     style = MaterialTheme.typography.titleMedium,
                     color = textColor)
+                Spacer(Modifier.height(4.dp))
                 Text(
                     glossaryKindLabel(match.entry.kind) +
                         " \u00B7 First seen in " +
@@ -1985,9 +2014,16 @@ private fun NotesSheet(
                     )
                 }
                 match.entry.description?.takeIf { it.isNotBlank() }?.let {
-                    Spacer(Modifier.height(4.dp))
-                    Text(it, style = MaterialTheme.typography.bodyLarge,
-                        color = textColor)
+                    Spacer(Modifier.height(8.dp))
+                    val description = cleanParagraphs(it)
+                    description.forEachIndexed { index, paragraph ->
+                        Text(paragraph,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = textColor)
+                        if (index < description.lastIndex) {
+                            Spacer(Modifier.height(12.dp))
+                        }
+                    }
                 }
             }
         }
@@ -2002,8 +2038,10 @@ private fun NotesSheet(
         )
 
         Spacer(Modifier.height(16.dp))
-        Text("This chapter", style = MaterialTheme.typography.bodyLarge,
+        Text("This chapter",
+            style = MaterialTheme.typography.titleMedium,
             color = textColor)
+        Spacer(Modifier.height(8.dp))
         if (paragraphs.isEmpty()) {
             Text("Chapter text is still loading.",
                 style = MaterialTheme.typography.bodyMedium, color = mutedColor)
@@ -2030,7 +2068,8 @@ private fun NotesSheet(
                     )
                     .padding(12.dp),
             ) {
-                Text(paragraph, style = MaterialTheme.typography.bodyLarge,
+                Text(cleanParagraphText(paragraph),
+                    style = MaterialTheme.typography.bodyLarge,
                     color = textColor)
             }
             if (isSelected) {

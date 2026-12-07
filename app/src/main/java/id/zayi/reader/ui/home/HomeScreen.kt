@@ -42,6 +42,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -80,8 +84,11 @@ class HomeState {
 /**
  * Home rows in design order: Continue, Recently Updated, Recommended,
  * Random. Cache shows first, then the server answer replaces it.
- * Rows work like Netflix: big arrows at both ends, one press scrolls one
- * page, an arrow hides when the row cannot move that way. Swipe also works.
+ * Rows work like Netflix for mouse and stylus hover: big arrows at
+ * both ends, one press scrolls one page, an arrow hides when the
+ * row cannot move that way. On touch there are no arrows. They
+ * cover the books and block taps, and swipe already works
+ * (Zen, 2026-12-07).
  * A Continue card resumes reading in one tap ([onResumeBook]); details
  * are the info button or a long press. Search entry at the top opens
  * Browse search ([onOpenSearch]).
@@ -104,6 +111,9 @@ fun HomeScreen(
     var error by state::error
     var authError by state::authError
     val scope = rememberCoroutineScope()
+    // Rail arrows follow the input in use. They start hidden.
+    // A mouse or stylus hover shows them. A touch hides them.
+    val showArrows = remember { mutableStateOf(false) }
 
     suspend fun refresh() {
         try {
@@ -136,7 +146,20 @@ fun HomeScreen(
         onRefresh = {
             scope.launch { refreshing = true; refresh(); refreshing = false }
         },
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().pointerInput(Unit) {
+            // Watch only, never consume. Initial pass sees the
+            // pointer type before any child handles the event.
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val type = event.changes.firstOrNull()?.type
+                        ?: continue
+                    val show = railArrowsForPointer(
+                        type, exited = event.type == PointerEventType.Exit)
+                    if (show != showArrows.value) showArrows.value = show
+                }
+            }
+        },
     ) {
         Column(Modifier.fillMaxSize().verticalScroll(state.scrollState)) {
             SearchEntry(onOpenSearch)
@@ -190,23 +213,27 @@ fun HomeScreen(
                         BookRow(
                             rows.continueReading, showProgress = true,
                             listState = state.rowState("continue"),
+                            showArrows = showArrows.value,
                             onTap = onResumeBook, onInfo = onOpenBook,
                         )
                     }
                     if (rows.recentlyUpdated.isNotEmpty()) {
                         SectionTitle("Recently updated")
                         BookRow(rows.recentlyUpdated, showProgress = false, onTap = onOpenBook,
-                            listState = state.rowState("recent"))
+                            listState = state.rowState("recent"),
+                            showArrows = showArrows.value)
                     }
                     if (rows.recommended.isNotEmpty()) {
                         SectionTitle("Recommended by genre")
                         BookRow(rows.recommended, showProgress = false, onTap = onOpenBook,
-                            listState = state.rowState("recommended"))
+                            listState = state.rowState("recommended"),
+                            showArrows = showArrows.value)
                     }
                     if (rows.random.isNotEmpty()) {
                         SectionTitle("Random picks")
                         BookRow(rows.random, showProgress = false, onTap = onOpenBook,
-                            listState = state.rowState("random"))
+                            listState = state.rowState("random"),
+                            showArrows = showArrows.value)
                     }
                 }
             }
@@ -249,6 +276,7 @@ private fun BookRow(
     onTap: (Long) -> Unit,
     onInfo: ((Long) -> Unit)? = null,
     listState: LazyListState = LazyListState(),
+    showArrows: Boolean = false,
 ) {
     val state = listState
     val scope = rememberCoroutineScope()
@@ -266,8 +294,10 @@ private fun BookRow(
                 ) { onTap(book.id) }
             }
         }
-        // Big arrows, vertically centred. One press scrolls about one page.
-        if (state.canScrollBackward) {
+        // Big arrows for mouse/stylus hover only, vertically
+        // centred. One press scrolls about one page. Touch
+        // gets no arrows and swipes instead.
+        if (showArrows && state.canScrollBackward) {
             RowArrow(Modifier.align(Alignment.CenterStart), forward = false) {
                 scope.launch {
                     val target = (state.firstVisibleItemIndex - 4).coerceAtLeast(0)
@@ -275,7 +305,7 @@ private fun BookRow(
                 }
             }
         }
-        if (state.canScrollForward) {
+        if (showArrows && state.canScrollForward) {
             RowArrow(Modifier.align(Alignment.CenterEnd), forward = true) {
                 scope.launch {
                     val target = (state.firstVisibleItemIndex + 4)
@@ -313,3 +343,11 @@ private fun RowArrow(modifier: Modifier, forward: Boolean, onClick: () -> Unit) 
         )
     }
 }
+
+/**
+ * Rail arrows show only for hover input: a mouse or a stylus
+ * over the screen. Touch, eraser, and unknown pointers hide
+ * them, and so does the pointer leaving the window.
+ */
+fun railArrowsForPointer(type: PointerType, exited: Boolean = false): Boolean =
+    !exited && (type == PointerType.Mouse || type == PointerType.Stylus)

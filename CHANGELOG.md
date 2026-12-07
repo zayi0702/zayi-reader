@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.13.3 — 2026-12-07
+
+Text sits even. Top buttons clear the status bar.
+
+- Book details: the top bar no longer sits under the
+  status bar. The same fix covers the reader top bar and
+  the sign-in screen.
+- Line spacing is even on every text screen. Gaps between
+  lines and sections are the same on book details, recap,
+  word look-up, and Settings.
+- The book summary reads as clean paragraphs with even
+  space between them. Recap and word meanings do the same.
+- Status bar icons stay readable in light and dark colours.
+- Home rows have no scroll arrows on touch. They covered
+  the books. Swipe the row instead. With a mouse or stylus,
+  the arrows still show.
+
 ## 1.13.2 — 2026-12-07
 
 Browse shows more books. Filters take less room.
