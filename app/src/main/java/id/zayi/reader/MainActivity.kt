@@ -174,7 +174,7 @@ private fun ZayiRoot() {
                 continue
             }
             try {
-                val found = app.updateChecker.check(current.updatesRepo)
+                val found = app.updateChecker.check(current.updatesRepo, app.secrets.serverUrl)
                 val checkedAtMs = System.currentTimeMillis()
                 app.settings.update {
                     it.copy(

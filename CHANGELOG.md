@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.13.14 — 2026-12-07
+
+Updates no longer depend on GitHub alone.
+
+- The app checks your own books server first for
+  updates. GitHub limits and outages cannot block
+  the check.
+- The update file also downloads from your server,
+  with GitHub as the second address. Size and hash
+  are checked either way.
+- The Changelog button under Check for updates has
+  clear space. It no longer sticks to the button.
+
 ## 1.13.13 — 2026-12-07
 
 Checking for updates works on phone data too.

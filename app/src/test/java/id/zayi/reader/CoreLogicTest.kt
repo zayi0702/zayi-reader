@@ -44,6 +44,8 @@ import id.zayi.reader.data.sync.updateHttpErrorMessage
 import id.zayi.reader.data.sync.updateNetworkErrorMessage
 import id.zayi.reader.data.sync.UPDATE_RATE_LIMITED_MESSAGE
 import id.zayi.reader.data.sync.UPDATE_TIMEOUT_MESSAGE
+import id.zayi.reader.data.sync.MirrorManifest
+import id.zayi.reader.data.sync.mirrorUpdateInfo
 import id.zayi.reader.data.findGlossaryInText
 import id.zayi.reader.data.glossaryKindLabel
 import id.zayi.reader.data.matchGlossary
@@ -569,6 +571,33 @@ class CoreLogicTest {
         assertNull(updateHttpErrorMessage(200, "59"))
         assertEquals(UPDATE_TIMEOUT_MESSAGE,
             updateNetworkErrorMessage(java.net.SocketTimeoutException()))
+    }
+
+    @Test
+    fun mirrorManifestGivesUpdateWithGithubFallback() {
+        val hex = "d".repeat(64)
+        val info = mirrorUpdateInfo(
+            MirrorManifest(
+                version = "9.9.9", notes = "Plain notes.",
+                sha256 = hex, size = 123,
+                apk_file = "zayi-reader-9.9.9.apk",
+                github_url = "https://github.com/x/y.apk",
+            ),
+            "https://books.zayi.my.id/", "1.13.13",
+        )
+        assertEquals("9.9.9", info?.version)
+        assertEquals(
+            "https://books.zayi.my.id/api/app-update/download",
+            info?.apkUrl)
+        assertEquals("https://github.com/x/y.apk", info?.fallbackUrl)
+        assertEquals(hex, info?.sha256)
+        // Current or older mirror version means no update.
+        assertNull(mirrorUpdateInfo(
+            MirrorManifest(version = "1.13.13"),
+            "https://books.zayi.my.id", "1.13.13"))
+        assertNull(mirrorUpdateInfo(
+            MirrorManifest(version = ""),
+            "https://books.zayi.my.id", "1.13.13"))
     }
 
     @Test

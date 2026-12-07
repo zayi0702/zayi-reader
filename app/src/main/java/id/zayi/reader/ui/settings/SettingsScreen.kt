@@ -515,7 +515,7 @@ fun SettingsScreen(
             scope.launch {
                 updateCheckBusy = true; updateNotice = null
                 try {
-                    val found = app.updateChecker.check(settings.updatesRepo)
+                    val found = app.updateChecker.check(settings.updatesRepo, app.secrets.serverUrl)
                     app.settings.update {
                         it.copy(
                             lastUpdateCheckMs = System.currentTimeMillis(),
@@ -534,7 +534,9 @@ fun SettingsScreen(
             }
         }
         // Small text button under the main action, not an
-        // equal-size button beside it.
+        // equal-size button beside it. Clear gap so it never
+        // sticks to or overlaps the button above.
+        Spacer(Modifier.height(10.dp))
         Box(Modifier.fillMaxWidth()) {
             HouseTextButton(
                 onClick = { showChangelog = true },
