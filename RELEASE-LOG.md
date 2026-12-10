@@ -910,3 +910,45 @@ published. Server verified live book 6468: 150
 changed chapters, 616,631-byte zip, second check
 up_to_date, anon private 404. Device proof pending
 Realme/Bigme wireless debugging.
+
+## 1.15.0 — 2026-12-08
+
+MTL and proofread indicators (Zen 2026-12-08: how know
+a novel is MTL and proofread is done). App reads the new
+server contract: proofread_chapters, proofread_total,
+proofread_percent, translation_quality (top level or in
+choice), translation_basis; Browse sends
+proofread=started|full|none. Missing fields (old server)
+mean no badge and no proofread row, never a guess.
+
+- Covers: chip stacked under New, top left, clear of the
+  rating bar and the Continue info button. "✓ Proofread"
+  full, else "Proofread 3%", else "MTL" for rough MTL.
+  Copper for proofread, neutral for MTL, see-through
+  backs, solid in e-ink. Look toggle renamed "Show
+  rating, New, proofread and MTL badges on covers".
+- Detail: "Translation: Rough machine translation
+  (MTL)" / clean / mixed / not checked yet;
+  "Proofread: 150 of 4,857 chapters (3%)" / "Fully
+  proofread" / "Not proofread yet"; started books note
+  improved chapters arrive automatically.
+- Browse: Proofread dropdown All / Proofread started /
+  Fully proofread / Not proofread yet. Header is now
+  two rows of two dropdowns (Genre+Status,
+  Proofread+Sort) so full words fit at 360dp. Works
+  with genre/status/sort/search (search narrows on
+  device, same rules), reload resets scroll and page.
+- Cache: Room DB v6 adds the four facts to books
+  (migration, rows kept); Browse cache cards and
+  snapshot carry them, old files read as not known.
+- Tests 76 pass (5 new: badge priority, detail words,
+  filter matching, DTO tolerance, cache round trip).
+  lintRelease clean. Build on the PC BUILD SUCCESSFUL
+  2m17s (client timed out at 120s, Gradle finished;
+  log and fresh APK checked, no re-run). APK
+  19,460,980 bytes, SHA-256
+  b4d96f8f6bf36ddff2a6b8b77952469bfcc64149859527d29031eceac8836813.
+  Secret scan clean (APK and staged source), GitHub
+  release v1.15.0 asset digest verified, mirror
+  published and verified on d330. Device proof pending:
+  no ADB route on VM or d330.

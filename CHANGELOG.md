@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.15.1 — 2026-12-10
+
+- Browse no longer stays on "Loading books" after
+  leaving and returning mid-load.
+- Browse books warm up behind Home, so first tap
+  shows saved books at once.
+
 ## 1.15.0 — 2026-12-08
 
 See if a book is machine translated. See how much

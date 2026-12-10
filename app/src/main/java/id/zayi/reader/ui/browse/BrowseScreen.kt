@@ -125,6 +125,9 @@ class BrowseState {
     var authError by mutableStateOf(false)
     var loadMoreError by mutableStateOf<String?>(null)
     var loadedOnce by mutableStateOf(false)
+    /** Live load job. Held here, not in composition: leaving
+     *  Browse cancels it, and return must know it died. */
+    var loadJob: Job? = null
     /** Latest load wins. A slow earlier answer must never
      *  overwrite a newer filter or search pick. */
     var loadSeq by mutableIntStateOf(0)
@@ -181,7 +184,7 @@ fun BrowseScreen(
     var authError by state::authError
     var loadMoreError by state::loadMoreError
     var searchJob by remember { mutableStateOf<Job?>(null) }
-    var loadJob by remember { mutableStateOf<Job?>(null) }
+    var loadJob by state::loadJob
     var openMenu by remember { mutableStateOf<String?>(null) }
 
     fun currentKey(): String = browseCacheKey(
@@ -433,6 +436,16 @@ fun BrowseScreen(
     // scroll exactly as they were (defect 8). An author
     // search set from a book page wins over the saved picks.
     LaunchedEffect(Unit) {
+        // Return after leaving mid-load: composition scope
+        // cancelled the job, but loading stayed true and
+        // loadedOnce blocked a retry. That left Browse on
+        // "Loading books" until app restart. Restart here.
+        if (state.loadedOnce && state.loadJob?.isActive != true &&
+            (books.isEmpty() && error == null || refreshing || loadingMore)
+        ) {
+            loadingMore = false
+            reload(scrollToTop = false)
+        }
         if (!state.loadedOnce) {
             state.loadedOnce = true
             val untouched = state.searchRequest == 0 &&

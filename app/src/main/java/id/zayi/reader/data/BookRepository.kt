@@ -474,6 +474,36 @@ class BookRepository(
         copy(books = books.map { it.toCard() }
             .withLocalProgress().map { it.toCached() })
 
+    /**
+     * Warm Browse while Home shows. Default page one only,
+     * saved to the local cache, so first Browse tap paints
+     * books at once. Skips when saved result is fresh.
+     */
+    suspend fun prefetchBrowse() {
+        val latest = latestCachedBrowse()
+        val freshMs = 10 * 60 * 1000L
+        if (latest != null &&
+            System.currentTimeMillis() - latest.savedAtMs < freshMs
+        ) return
+        val (books, meta) = browse(
+            genres = emptyList(), status = null,
+            minCh = null, maxCh = null,
+            sort = "updated", page = 1,
+        )
+        saveBrowseCache(BrowseSnapshot(
+            key = browseCacheKey("", emptySet(), null, "", "",
+                "updated", null),
+            query = "", selectedGenres = emptyList(),
+            status = null, proofread = null,
+            minCh = "", maxCh = "", sort = "updated",
+            books = books.map { it.toCached() },
+            page = 1, totalPages = meta.totalPages,
+            total = meta.total,
+            genres = latest?.genres ?: emptyList(),
+            savedAtMs = System.currentTimeMillis(),
+        ))
+    }
+
     /** Genre names for the Browse filter. Background only. */
     suspend fun genres(): List<String> = api.genres()
 

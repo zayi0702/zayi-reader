@@ -351,6 +351,13 @@ private fun ZayiRoot() {
         }
     }
 
+    // Warm Browse cache behind Home, so first Browse tap
+    // shows saved books at once, not a loading screen.
+    LaunchedEffect(loggedIn) {
+        if (!loggedIn) return@LaunchedEffect
+        runCatching { app.repository.prefetchBrowse() }
+    }
+
     // Pre-warm the book read last, in the background: merge
     // staged chapters, download it once when it is not on
     // the device, stage new chapters, and build the patched
