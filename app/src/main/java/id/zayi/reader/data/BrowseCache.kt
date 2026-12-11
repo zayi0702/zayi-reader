@@ -102,9 +102,10 @@ private data class BrowseCacheFile(
 )
 
 /**
- * One key for one search or filter pick. Case and extra
- * spaces in the search do not make a new result. Genre order
- * does not either.
+ * One key for one search or filter pick. Case, accents,
+ * punctuation, and extra spaces in the search do not make a
+ * new result. Genre order does not either. A chapter limit
+ * with leading zeros is the same limit.
  */
 fun browseCacheKey(
     query: String,
@@ -115,12 +116,16 @@ fun browseCacheKey(
     sort: String,
     proofread: String? = null,
 ): String = listOf(
-    query.trim().lowercase(),
+    normalizeSearchText(query),
     selectedGenres.sorted().joinToString(","),
     status.orEmpty(),
     proofread.orEmpty(),
-    minCh.trim(),
-    maxCh.trim(),
+    minCh.trim().trimStart('0').ifEmpty {
+        if (minCh.isBlank()) "" else "0"
+    },
+    maxCh.trim().trimStart('0').ifEmpty {
+        if (maxCh.isBlank()) "" else "0"
+    },
     sort,
 ).joinToString("|")
 
@@ -157,22 +162,45 @@ class BrowseCacheStore(context: Context) {
     // File reads and writes are small. One lock keeps a save
     // and a load from crossing. Callers run this off the
     // main thread.
+    //
+    // The parsed file also stays in memory. Browse asks for
+    // it on every filter tap and every search, and parsing
+    // up to 960 cards each time is work for nothing. The
+    // file stamp is checked, so a changed file still wins.
+    private var memory: List<BrowseSnapshot>? = null
+    private var memoryStamp: Pair<Long, Long>? = null
+
+    private fun stamp(): Pair<Long, Long>? =
+        if (file.exists()) file.lastModified() to file.length()
+        else null
+
     @Synchronized
-    fun load(): List<BrowseSnapshot> = try {
-        if (!file.exists()) emptyList()
-        else trimBrowseSnapshots(
-            json.decodeFromString<BrowseCacheFile>(file.readText())
-                .snapshots)
-    } catch (e: Exception) {
-        // A broken cache file is no cache. Fresh books load
-        // from the server and the next save replaces it.
-        emptyList()
+    fun load(): List<BrowseSnapshot> {
+        val now = stamp()
+        val held = memory
+        if (held != null && now == memoryStamp) return held
+        val loaded = try {
+            if (now == null) emptyList()
+            else trimBrowseSnapshots(
+                json.decodeFromString<BrowseCacheFile>(file.readText())
+                    .snapshots)
+        } catch (e: Exception) {
+            // A broken cache file is no cache. Fresh books load
+            // from the server and the next save replaces it.
+            emptyList()
+        }
+        memory = loaded
+        memoryStamp = now
+        return loaded
     }
 
     @Synchronized
     fun save(snapshot: BrowseSnapshot) {
         val next = trimBrowseSnapshots(
             listOf(snapshot) + load().filter { it.key != snapshot.key })
+        // Memory updates first. This session stays instant
+        // even if the file write fails.
+        memory = next
         try {
             val tmp = File(file.parentFile, "browse-cache.json.tmp")
             tmp.writeText(
@@ -184,9 +212,14 @@ class BrowseCacheStore(context: Context) {
                 file.writeText(tmp.readText())
                 tmp.delete()
             }
+            memoryStamp = stamp()
         } catch (e: Exception) {
             // Saving is best effort. A failed save must never
-            // fail the Browse load that just worked.
+            // fail the Browse load that just worked. Keep the
+            // old stamp, so the next load reads the file and
+            // does not trust memory over it after a restart
+            // of this store. In this session memory is newer.
+            memoryStamp = stamp()
         }
     }
 }

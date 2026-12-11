@@ -102,8 +102,11 @@ import id.zayi.reader.data.browseCacheKey
 import id.zayi.reader.data.toCached
 import id.zayi.reader.data.toCard
 import id.zayi.reader.data.trimBrowseSnapshots
+import id.zayi.reader.data.normalizeSearchText
+import id.zayi.reader.data.rankLocalSearch
 import id.zayi.reader.data.api.BROWSE_PAGE_SIZE
 import id.zayi.reader.ui.browse.browseRetryDelayMs
+import id.zayi.reader.ui.browse.LOAD_MORE_TIMEOUT_MS
 import id.zayi.reader.ui.browse.shouldRetryBrowse
 import id.zayi.reader.ui.common.continueButtonVisible
 import id.zayi.reader.data.AppSettings
@@ -1148,6 +1151,73 @@ class CoreLogicTest {
             "alpha", setOf("Action"),
             "ongoing", "10", "", "updated")
         assertFalse(a == c)
+        // Punctuation, accents, extra spaces, and leading
+        // zeros do not make a new saved result.
+        assertEquals(
+            browseCacheKey(
+                "Café  Alpha!", emptySet(), null, "010", "",
+                "updated"),
+            browseCacheKey(
+                "cafe alpha", emptySet(), null, "10", "",
+                "updated"))
+        // A zero chapter cap is not the same as no cap.
+        assertFalse(
+            browseCacheKey("", emptySet(), null, "", "0",
+                "updated") ==
+                browseCacheKey("", emptySet(), null, "", "",
+                    "updated"))
+    }
+
+    @Test
+    fun localSearchFindsTyposOffLine() {
+        fun card(
+            id: Long, title: String, author: String? = null,
+        ) = BookCard(
+            id, title, author, "ongoing", 100, 0, null,
+            emptyList(), null, false, 0, null, null,
+            false, false, null)
+        val books = listOf(
+            card(1, "Tree of Aeons", "Alpha Writer"),
+            card(2, "Café of Stars", "Beta Writer"),
+            card(3, "Iron Garden", "Gamma Writer"),
+        )
+        fun ids(query: String) =
+            rankLocalSearch(books, query).map { it.id }
+        // Exact, swapped letters, missing letter, wrong
+        // letter, and extra spaces with punctuation.
+        assertEquals(listOf(1L), ids("Tree of Aeons"))
+        assertEquals(listOf(1L), ids("tree of aeosn"))
+        assertEquals(listOf(1L), ids("tre of aeons"))
+        assertEquals(listOf(1L), ids("tree of aeons!"))
+        assertEquals(listOf(1L), ids("  TREE   OF  AEONS "))
+        // Accents do not matter. Author words match too.
+        assertEquals(listOf(2L), ids("cafe stars"))
+        assertEquals(listOf(3L), ids("gama writer"))
+        // Every word must match. Gibberish finds nothing.
+        assertEquals(emptyList<Long>(), ids("tree zzzqq"))
+        assertEquals(emptyList<Long>(), ids("zzzqq"))
+        assertEquals(emptyList<Long>(), ids(""))
+        assertEquals("cafe alpha",
+            normalizeSearchText("  Café,  Alpha! "))
+    }
+
+    @Test
+    fun localSearchRanksExactTitleFirst() {
+        fun card(id: Long, title: String) = BookCard(
+            id, title, null, "ongoing", 100, 0, null,
+            emptyList(), null, false, 0, null, null,
+            false, false, null)
+        val books = listOf(
+            card(2, "Aeons of the Tree"),
+            card(1, "Tree of Aeons"),
+            card(3, "Tree of Aeon"),
+        )
+        // Exact phrase first. Exact loose words next.
+        // A near word last.
+        assertEquals(
+            listOf(1L, 2L, 3L),
+            rankLocalSearch(books, "tree of aeons")
+                .map { it.id })
     }
 
     @Test
@@ -1183,6 +1253,8 @@ class CoreLogicTest {
         assertFalse(shouldRetryBrowse(ApiException(404, "x")))
         // First page stays small for a slow connection.
         assertTrue(BROWSE_PAGE_SIZE in 12..36)
+        // Next page is bounded, never an endless spinner.
+        assertTrue(LOAD_MORE_TIMEOUT_MS in 5_000L..30_000L)
     }
 
     @Test

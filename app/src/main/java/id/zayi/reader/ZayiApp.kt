@@ -2,6 +2,10 @@ package id.zayi.reader
 
 import android.app.Application
 import androidx.room.Room
+import coil.ImageLoader
+import coil.ImageLoaderFactory
+import coil.disk.DiskCache
+import coil.memory.MemoryCache
 import id.zayi.reader.data.BookRepository
 import id.zayi.reader.data.SecretStore
 import id.zayi.reader.data.SettingsStore
@@ -11,7 +15,7 @@ import id.zayi.reader.data.sync.SyncScheduler
 import id.zayi.reader.data.sync.UpdateChecker
 
 /** Manual wiring. One module, one reader: a DI framework earns nothing here. */
-class ZayiApp : Application() {
+class ZayiApp : Application(), ImageLoaderFactory {
     lateinit var secrets: SecretStore
     lateinit var settings: SettingsStore
     lateinit var api: ApiClient
@@ -41,4 +45,29 @@ class ZayiApp : Application() {
             if (settings.state.value.dailyDigest) SyncScheduler.scheduleDailyDigest(this)
         }
     }
+
+    /**
+     * Covers stay on the device. A big named disk cache
+     * keeps Browse and Home instant and keeps seen covers
+     * visible with no connection. The folder is the one
+     * Coil used by default, so covers already saved stay.
+     * Cache headers do not evict a cover early: a cover
+     * address names one book, and a stale cover beats a
+     * blank box off line.
+     */
+    override fun newImageLoader(): ImageLoader =
+        ImageLoader.Builder(this)
+            .memoryCache {
+                MemoryCache.Builder(this)
+                    .maxSizePercent(0.25)
+                    .build()
+            }
+            .diskCache {
+                DiskCache.Builder()
+                    .directory(cacheDir.resolve("image_cache"))
+                    .maxSizeBytes(128L * 1024 * 1024)
+                    .build()
+            }
+            .respectCacheHeaders(false)
+            .build()
 }

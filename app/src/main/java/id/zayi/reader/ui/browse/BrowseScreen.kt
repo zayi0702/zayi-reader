@@ -93,6 +93,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Browse state lives in the root, above tab/detail navigation. Opening a
@@ -121,6 +122,8 @@ class BrowseState {
     var offlineNote by mutableStateOf<String?>(null)
     /** The books on screen came from the saved results. */
     var showingSaved by mutableStateOf(false)
+    /** Server found nothing. Saved books are the answer. */
+    var searchLocalFallback by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
     var authError by mutableStateOf(false)
     var loadMoreError by mutableStateOf<String?>(null)
@@ -128,6 +131,14 @@ class BrowseState {
     /** Live load job. Held here, not in composition: leaving
      *  Browse cancels it, and return must know it died. */
     var loadJob: Job? = null
+    var loadMoreJob: Job? = null
+    var prefetchJob: Job? = null
+    /** Next page fetched ahead, so scroll never waits. */
+    var prefetchedBooks: List<BookCard> = emptyList()
+    var prefetchedForPage: Int = -1
+    var prefetchedKey: String = ""
+    var prefetchedTotalPages: Long = 1
+    var prefetchedTotal: Long = 0
     /** Latest load wins. A slow earlier answer must never
      *  overwrite a newer filter or search pick. */
     var loadSeq by mutableIntStateOf(0)
@@ -139,7 +150,8 @@ class BrowseState {
 
 /**
  * Browse with genre (multi-select), status, chapter range, and sort.
- * Search uses the server fuzzy search, so a typo still finds the book.
+ * Search shows saved books first, typo and all, then the server
+ * fuzzy search replaces them. Off line, the saved books stay.
  * Series arrive collapsed from the server; a series card opens its volumes
  * on the detail screen.
  *
@@ -180,6 +192,7 @@ fun BrowseScreen(
     var loadingMore by state::loadingMore
     var offlineNote by state::offlineNote
     var showingSaved by state::showingSaved
+    var searchLocalFallback by state::searchLocalFallback
     var error by state::error
     var authError by state::authError
     var loadMoreError by state::loadMoreError
@@ -232,6 +245,23 @@ fun BrowseScreen(
     }
 
     /**
+     * Saved books that match the search, typo and all, with
+     * the dropdown picks on them. No network. Empty when the
+     * device has not seen a match.
+     */
+    suspend fun localMatches(): List<BookCard> {
+        if (query.isBlank()) return emptyList()
+        return filterSearchResults(
+            runCatching {
+                app.repository.localSearch(query.trim())
+            }.getOrDefault(emptyList()),
+            selectedGenres, status,
+            minCh.toLongOrNull(), maxCh.toLongOrNull(), sort,
+            proofread,
+        )
+    }
+
+    /**
      * One network try. Books change only when this load is
      * still the newest pick. Returns true when fresh books
      * landed on screen.
@@ -248,6 +278,7 @@ fun BrowseScreen(
                 proofread = proofread,
             )
             if (seq != state.loadSeq) return false
+            searchLocalFallback = false
             books = if (append) {
                 (books + result).distinctBy { it.id }
             } else result
@@ -264,7 +295,13 @@ fun BrowseScreen(
                 proofread,
             )
             if (seq != state.loadSeq) return false
-            books = found
+            // The server found nothing, but a saved book
+            // matches the typo. Show the saved book and say
+            // so. An empty screen helps no one.
+            searchLocalFallback = found.isEmpty()
+            books = if (found.isEmpty()) localMatches() else found
+            if (seq != state.loadSeq) return false
+            if (books.isEmpty()) searchLocalFallback = false
             totalPages = 1; page = 1; total = books.size.toLong()
         }
         return true
@@ -284,6 +321,9 @@ fun BrowseScreen(
                 offlineNote = if (authError) {
                     "Your sign-in has ended. " +
                         "Showing the last books loaded."
+                } else if (query.isNotBlank()) {
+                    "Connection is slow or off. " +
+                        "Showing books saved on this device."
                 } else {
                     "Connection is slow or off. " +
                         "Showing the last books loaded."
@@ -311,8 +351,10 @@ fun BrowseScreen(
                 throw e
             } catch (e: Exception) {
                 if (seq != state.loadSeq) return false
+                val maxRetries = if (append) 1
+                    else BROWSE_RETRY_DELAYS_MS.size
                 if (!shouldRetryBrowse(e) ||
-                    attempt >= BROWSE_RETRY_DELAYS_MS.size
+                    attempt >= maxRetries
                 ) {
                     handleLoadFailure(e, append)
                     return false
@@ -328,9 +370,44 @@ fun BrowseScreen(
         error = null
         authError = false
         loadMoreError = null
-        offlineNote = null
-        showingSaved = false
+        offlineNote = if (searchLocalFallback) {
+            "No match on the server. " +
+                "Showing books saved on this device."
+        } else null
+        showingSaved = searchLocalFallback
     }
+
+    /** Fetch the next page ahead of the scroll. Silent. */
+    fun prefetchNext() {
+        if (query.isNotBlank() || page >= totalPages) return
+        val forPage = page
+        val key = currentKey()
+        if (state.prefetchedForPage == forPage &&
+            state.prefetchedKey == key &&
+            state.prefetchedBooks.isNotEmpty()) return
+        state.prefetchJob?.cancel()
+        state.prefetchJob = scope.launch {
+            val got = runCatching {
+                withTimeoutOrNull(LOAD_MORE_TIMEOUT_MS) {
+                    app.repository.browse(
+                        genres = selectedGenres.toList(),
+                        status = status,
+                        minCh = minCh.toLongOrNull(),
+                        maxCh = maxCh.toLongOrNull(),
+                        sort = sort, page = forPage + 1,
+                        proofread = proofread)
+                }
+            }.getOrNull() ?: return@launch
+            if (currentKey() == key && page == forPage) {
+                state.prefetchedBooks = got.first
+                state.prefetchedForPage = forPage
+                state.prefetchedKey = key
+                state.prefetchedTotalPages = got.second.totalPages
+                state.prefetchedTotal = got.second.total
+            }
+        }
+    }
+
 
     /**
      * Saved results first, at once. Fresh books load behind
@@ -340,6 +417,10 @@ fun BrowseScreen(
      * connection never blanks the grid.
      */
     fun reload(scrollToTop: Boolean = true) {
+        state.loadMoreJob?.cancel()
+        state.prefetchJob?.cancel()
+        state.prefetchedBooks = emptyList()
+        state.prefetchedForPage = -1
         loadJob?.cancel()
         loadJob = scope.launch {
             val seq = ++state.loadSeq
@@ -349,9 +430,29 @@ fun BrowseScreen(
                 app.repository.cachedBrowse(currentKey())
             }.getOrNull()
             if (seq != state.loadSeq) return@launch
+            // No saved result for this exact search. Saved
+            // books that match, typo and all, show at once.
+            // The server answer replaces them when it lands.
+            // Off line, they stay, with a plain note.
+            val local = if (cached == null &&
+                query.isNotBlank()) localMatches()
+                else emptyList()
+            if (seq != state.loadSeq) return@launch
             when {
                 cached != null -> {
                     applySnapshot(cached, restorePicks = false)
+                    error = null
+                    authError = false
+                    offlineNote = null
+                    loading = false
+                    refreshing = true
+                }
+                local.isNotEmpty() -> {
+                    books = local
+                    page = 1; totalPages = 1
+                    total = local.size.toLong()
+                    showingSaved = true
+                    searchLocalFallback = false
                     error = null
                     authError = false
                     offlineNote = null
@@ -378,6 +479,7 @@ fun BrowseScreen(
                 if (landed) {
                     onLoadSuccess()
                     saveCurrentCache()
+                    prefetchNext()
                 }
                 loading = false
                 refreshing = false
@@ -385,24 +487,86 @@ fun BrowseScreen(
         }
     }
 
+    /** Stop a stuck next-page load at once. Books stay. */
+    fun cancelLoadMore() {
+        state.loadSeq++
+        state.loadMoreJob?.cancel()
+        state.loadMoreJob = null
+        loadingMore = false
+        loadMoreError = null
+    }
+
     /** Next page, once at a time. Auto-scroll calls this
-     *  near the bottom; the footer button is the fallback. */
+     *  near the bottom; the footer button is the fallback.
+     *  Bounded: prefetched page lands at once; network page
+     *  times out and shows Try again, never spins forever. */
     fun loadMore() {
         if (loading || refreshing || loadingMore ||
             query.isNotBlank() || page >= totalPages) return
+        // Cached next page: instant, no spinner.
+        if (state.prefetchedForPage == page &&
+            state.prefetchedKey == currentKey() &&
+            state.prefetchedBooks.isNotEmpty()) {
+            books = (books + state.prefetchedBooks)
+                .distinctBy { it.id }
+            page += 1
+            totalPages = state.prefetchedTotalPages
+            total = state.prefetchedTotal
+            state.prefetchedBooks = emptyList()
+            state.prefetchedForPage = -1
+            onLoadSuccess()
+            scope.launch { saveCurrentCache() }
+            prefetchNext()
+            return
+        }
+        // Saved snapshot may hold more pages than on screen
+        // (return after leaving mid-load). Use it first.
         loadingMore = true
         loadMoreError = null
-        loadJob = scope.launch {
+        val target = page + 1
+        lateinit var job: Job
+        job = scope.launch {
             val seq = ++state.loadSeq
-            val landed = loadWithRetry(page + 1, append = true, seq)
-            if (seq == state.loadSeq) {
-                if (landed) {
+            try {
+                val cached = runCatching {
+                    app.repository.cachedBrowse(currentKey())
+                }.getOrNull()
+                if (seq != state.loadSeq) return@launch
+                if (cached != null && cached.page >= target &&
+                    cached.books.size > books.size) {
+                    applySnapshot(cached, restorePicks = false)
                     onLoadSuccess()
-                    saveCurrentCache()
+                    prefetchNext()
+                    return@launch
                 }
-                loadingMore = false
+                val landed = withTimeoutOrNull(
+                    LOAD_MORE_TIMEOUT_MS) {
+                    loadWithRetry(target, append = true, seq)
+                }
+                if (seq != state.loadSeq) return@launch
+                when (landed) {
+                    true -> {
+                        onLoadSuccess()
+                        saveCurrentCache()
+                        prefetchNext()
+                    }
+                    null -> loadMoreError =
+                        "Connection is slow. Try again."
+                    else -> Unit // error already shown
+                }
+            } catch (e: CancellationException) {
+                // Leaving Browse cancels us. Flag cleared in
+                // finally; return resumes loadMore, page kept.
+                throw e
+            } finally {
+                if (state.loadMoreJob === job) {
+                    state.loadMoreJob = null
+                    loadingMore = false
+                }
             }
         }
+        state.loadMoreJob = job
+        loadJob = job
     }
 
     val filtersActive = query.isNotBlank() || selectedGenres.isNotEmpty() ||
@@ -440,10 +604,17 @@ fun BrowseScreen(
         // cancelled the job, but loading stayed true and
         // loadedOnce blocked a retry. That left Browse on
         // "Loading books" until app restart. Restart here.
-        if (state.loadedOnce && state.loadJob?.isActive != true &&
-            (books.isEmpty() && error == null || refreshing || loadingMore)
-        ) {
+        if (state.loadedOnce && loadingMore &&
+            state.loadMoreJob?.isActive != true &&
+            books.isNotEmpty()) {
+            // Died mid next-page: resume that page. Books,
+            // scroll, and loaded pages stay as they were.
             loadingMore = false
+            loadMore()
+        } else if (state.loadedOnce &&
+            state.loadJob?.isActive != true &&
+            (books.isEmpty() && error == null || refreshing)
+        ) {
             reload(scrollToTop = false)
         }
         if (!state.loadedOnce) {
@@ -536,7 +707,7 @@ fun BrowseScreen(
                 query = text
                 searchJob?.cancel()
                 searchJob = scope.launch {
-                    delay(350) // Wait for typing to stop. Server does fuzzy match.
+                    delay(250) // Wait for typing to stop. Saved matches show first.
                     reload()
                 }
             },
@@ -942,6 +1113,14 @@ fun BrowseScreen(
                                                     .colorScheme
                                                     .onSurfaceVariant,
                                             )
+                                            Spacer(Modifier.width(8.dp))
+                                            HouseTextButton(
+                                                onClick = {
+                                                    cancelLoadMore()
+                                                },
+                                                modifier = Modifier
+                                                    .heightIn(min = 48.dp),
+                                            ) { Text("Cancel") }
                                         }
                                         loadMoreError != null -> Column(
                                             horizontalAlignment =
@@ -1271,6 +1450,10 @@ fun browsePageTarget(
         (firstVisible - step).coerceAtLeast(0)
     }
 }
+
+/** Hard bound for one next-page load, retries inside.
+ *  Past this the footer shows Try again, not a spinner. */
+const val LOAD_MORE_TIMEOUT_MS: Long = 18_000L
 
 /** Waits between Browse retries. Three tries in all. */
 val BROWSE_RETRY_DELAYS_MS: List<Long> = listOf(1000L, 3000L)

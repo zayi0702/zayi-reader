@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.15.2 — 2026-12-10
+
+- Browse "Loading more books" no longer sticks.
+  Next page loads ahead, times out with Try again,
+  and can be cancelled. Leaving and returning
+  resumes the next page, books kept.
+- Search shows books saved on this device at once,
+  typo and all, while the server answer loads.
+  With no connection, the saved matches stay.
+  A typo in a title or author name still finds a
+  saved book. Punctuation and accents do not matter.
+- Book covers stay saved on the device longer.
+  Home and Browse paint at once, and seen covers
+  still show with no connection.
+
 ## 1.15.1 — 2026-12-10
 
 - Browse no longer stays on "Loading books" after

@@ -380,6 +380,31 @@ class BookRepository(
         return result.books.map { it.toCard() }.withLocalProgress()
     }
 
+    /**
+     * Typo-tolerant search over books saved on this device.
+     * No network. Browse shows this at once while the server
+     * answer loads, and keeps it when the connection is off.
+     * Saved Browse results join the card store, so a book
+     * seen in Browse is findable even if its card row is old.
+     */
+    suspend fun localSearch(query: String): List<BookCard> {
+        if (query.isBlank()) return emptyList()
+        val byId = LinkedHashMap<Long, BookCard>()
+        for (entity in db.books().allBooks()) {
+            byId[entity.id] = entity.toCard()
+        }
+        val snapshots = withContext(Dispatchers.IO) {
+            browseCache.load()
+        }
+        for (snapshot in snapshots) {
+            for (cached in snapshot.books) {
+                byId.putIfAbsent(cached.id, cached.toCard())
+            }
+        }
+        return rankLocalSearch(
+            byId.values.toList().withLocalProgress(), query)
+    }
+
     suspend fun detail(id: Long): BookDetailDto {
         val detail = api.bookDetail(id)
         db.books().upsertBook(detail.toCard().toEntity(System.currentTimeMillis()))
@@ -480,10 +505,21 @@ class BookRepository(
      * books at once. Skips when saved result is fresh.
      */
     suspend fun prefetchBrowse() {
-        val latest = latestCachedBrowse()
+        val defaultKey = browseCacheKey(
+            "", emptySet(), null, "", "", "updated", null)
+        val snapshots = withContext(Dispatchers.IO) {
+            browseCache.load()
+        }
+        val savedDefault = snapshots.firstOrNull {
+            it.key == defaultKey
+        }
+        // Freshness is about the default result itself. A
+        // fresh search result must not skip this warm-up:
+        // clearing that search needs default books at once.
         val freshMs = 10 * 60 * 1000L
-        if (latest != null &&
-            System.currentTimeMillis() - latest.savedAtMs < freshMs
+        if (savedDefault != null &&
+            System.currentTimeMillis() - savedDefault.savedAtMs <
+                freshMs
         ) return
         val (books, meta) = browse(
             genres = emptyList(), status = null,
@@ -491,15 +527,18 @@ class BookRepository(
             sort = "updated", page = 1,
         )
         saveBrowseCache(BrowseSnapshot(
-            key = browseCacheKey("", emptySet(), null, "", "",
-                "updated", null),
+            key = defaultKey,
             query = "", selectedGenres = emptyList(),
             status = null, proofread = null,
             minCh = "", maxCh = "", sort = "updated",
             books = books.map { it.toCached() },
             page = 1, totalPages = meta.totalPages,
             total = meta.total,
-            genres = latest?.genres ?: emptyList(),
+            genres = savedDefault?.genres?.takeIf {
+                it.isNotEmpty()
+            } ?: snapshots.firstOrNull {
+                it.genres.isNotEmpty()
+            }?.genres ?: emptyList(),
             savedAtMs = System.currentTimeMillis(),
         ))
     }

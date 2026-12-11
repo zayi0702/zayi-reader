@@ -86,7 +86,7 @@ class ApiClient(private val secrets: SecretStore) {
     // Browse and search give up sooner. A slow answer must
     // fail in time for the retry, not hang for a minute.
     private val browseHttp: OkHttpClient = http.newBuilder()
-        .callTimeout(12, TimeUnit.SECONDS)
+        .callTimeout(8, TimeUnit.SECONDS)
         .build()
 
     fun baseUrl(): HttpUrl? = secrets.serverUrl.toHttpUrlOrNull()

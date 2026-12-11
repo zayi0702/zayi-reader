@@ -159,6 +159,14 @@ interface BookDao {
     @Query("SELECT * FROM books WHERE id IN (:ids)")
     suspend fun books(ids: List<Long>): List<BookEntity>
 
+    /**
+     * Every saved card, newest first, for search on this
+     * device. The cap keeps a long-used app fast. Cards are
+     * small; 5,000 is far past Home plus Browse use.
+     */
+    @Query("SELECT * FROM books ORDER BY cachedAtMs DESC LIMIT 5000")
+    suspend fun allBooks(): List<BookEntity>
+
     @Query("DELETE FROM home_rows")
     suspend fun clearHomeRows()
 
