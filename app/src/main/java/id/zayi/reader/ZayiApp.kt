@@ -32,13 +32,20 @@ class ZayiApp : Application(), ImageLoaderFactory {
             .addMigrations(
                 ZayiDatabase.MIGRATION_1_2, ZayiDatabase.MIGRATION_2_3,
                 ZayiDatabase.MIGRATION_3_4, ZayiDatabase.MIGRATION_4_5,
-                ZayiDatabase.MIGRATION_5_6)
+                ZayiDatabase.MIGRATION_5_6,
+                ZayiDatabase.MIGRATION_6_7)
             // No destructive fallback: progress, downloads,
             // quotes, and sessions must survive every update.
             // A missing migration fails loud in tests instead
             // of wiping the reader's place.
             .build()
         repository = BookRepository(this, api, db, secrets, settings)
+        // One-time heal, before any book can open: staged
+        // proofread files from before 1.15.5 were fetched
+        // against a poisoned manifest. Merging one could
+        // store that manifest again. Delete them; the next
+        // check fetches fresh against the cleared manifest.
+        repository.deleteStagedProofreadOnce()
         updateChecker = UpdateChecker(this)
         if (secrets.isLoggedIn) {
             SyncScheduler.enqueueProgressSync(this)

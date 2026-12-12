@@ -245,7 +245,7 @@ interface ProgressDao {
         ProgressEntity::class, ProgressQueueEntity::class,
         SessionEntity::class, AnnotationEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = false,
 )
 abstract class ZayiDatabase : RoomDatabase() {
@@ -256,6 +256,25 @@ abstract class ZayiDatabase : RoomDatabase() {
     abstract fun annotations(): AnnotationDao
 
     companion object {
+        /**
+         * v7 heal: clear every held proofread manifest once.
+         * Before 1.15.5 a chapters delta stored the server
+         * manifest as held without the proofread text, so
+         * the check sent current hashes, got nothing, and
+         * old text stayed. Clearing only this column makes
+         * the next check send known={} and fetch every
+         * proofread chapter. Downloads, files, and progress
+         * are untouched.
+         */
+        const val CLEAR_PROOFREAD_MANIFEST_SQL =
+            "UPDATE `downloads` SET `proofreadManifest` = ''"
+
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(CLEAR_PROOFREAD_MANIFEST_SQL)
+            }
+        }
+
         /** v6 caches proofread and translation facts on books. */
         val MIGRATION_5_6 = object : Migration(5, 6) {
             override fun migrate(db: SupportSQLiteDatabase) {

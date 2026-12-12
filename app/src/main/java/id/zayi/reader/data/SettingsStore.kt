@@ -72,7 +72,12 @@ data class ReaderSettings(
     val tapRight: TapAction = TapAction.FORWARD,
     /** Centre bars need a double tap, so one accidental tap does nothing. */
     val doubleTapCentreBars: Boolean = true,
-    /** Large forward zone for e-ink: right 60% turns forward. */
+    /**
+     * E-ink tap zones: left 20% back, middle shows or hides
+     * the bars, right 35% forward. The middle must include
+     * the centre of the page, or a centre double tap can
+     * never reach reading mode (Zen, 2026-12-11).
+     */
     val einkZones: Boolean = false,
     /**
      * Clear ghosting with a full black-white flash every N page
@@ -333,6 +338,39 @@ const val SETTINGS_WRITE_DELAY_MS = 400L
 fun ReaderSettings.forEink(): ReaderSettings =
     if (theme == ReaderTheme.EINK) copy(scroll = false, einkZones = true)
     else this
+
+/** One page tap: what it does, and whether it hit the centre zone. */
+data class TapZone(val action: TapAction, val centre: Boolean)
+
+/**
+ * Which tap zone [xFraction] (0 left edge, 1 right edge) falls
+ * in. E-ink zones keep the centre of the page in the bars zone:
+ * left 20% back, right 35% forward, everything between is the
+ * centre. The old e-ink forward zone started at 40%, so the
+ * middle of the page turned pages and a centre double tap
+ * could never show or hide the bars (Zen, 2026-12-11).
+ */
+fun tapZone(xFraction: Float, settings: ReaderSettings): TapZone =
+    if (settings.einkZones) when {
+        xFraction < 0.2f -> TapZone(TapAction.BACK, centre = false)
+        xFraction > 0.65f -> TapZone(TapAction.FORWARD, centre = false)
+        else -> TapZone(TapAction.BARS, centre = true)
+    } else when {
+        xFraction < 0.25f -> TapZone(settings.tapLeft, centre = false)
+        xFraction > 0.75f -> TapZone(settings.tapRight, centre = false)
+        else -> TapZone(settings.tapCentre, centre = true)
+    }
+
+/**
+ * How long the second centre tap may take and still count as a
+ * double tap. E-ink panels report touches slowly, so the
+ * colour window is too short there.
+ */
+fun doubleTapWindowMs(eink: Boolean): Long = if (eink) 900L else 400L
+
+/** True when a centre tap at [nowMs] completes a double tap. */
+fun isDoubleTap(lastTapMs: Long, nowMs: Long, eink: Boolean): Boolean =
+    lastTapMs > 0L && nowMs - lastTapMs in 1..doubleTapWindowMs(eink)
 
 /** True when a ghosting full refresh is due after [turns] turns. */
 fun fullRefreshDue(turns: Int, every: Int): Boolean =

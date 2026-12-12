@@ -553,6 +553,29 @@ class BookRepository(
      */
     private val bookFileMutex = Mutex()
 
+    /**
+     * One-time 1.15.5 heal, called at app start before any
+     * book opens. The v7 migration clears held proofread
+     * manifests. Staged proofread files fetched against a
+     * poisoned manifest must also go, or merging one stores
+     * the poison again. Downloads and progress stay.
+     */
+    fun deleteStagedProofreadOnce() {
+        val prefs = context.getSharedPreferences(
+            "zayi_heal", Context.MODE_PRIVATE)
+        if (prefs.getBoolean("proofread_manifest_v7", false)) return
+        val booksDir = File(context.filesDir, "books")
+        booksDir.listFiles()?.forEach { file ->
+            if (isStagedProofreadFile(file.name)) file.delete()
+        }
+        prefs.edit().putBoolean("proofread_manifest_v7", true).apply()
+    }
+
+    /** Staged work waiting beside the book. Local check only. */
+    fun hasPendingDelta(bookId: Long): Boolean =
+        pendingDeltaFile(bookId).exists() ||
+            pendingProofreadFile(bookId).exists()
+
     val downloadsFlow: Flow<List<DownloadEntity>> = db.downloads().allFlow()
     val downloadBytesFlow: Flow<Long> = db.downloads().totalBytesFlow()
 
@@ -641,27 +664,44 @@ class BookRepository(
      * Bring a downloaded ongoing book up to date. Only the new
      * chapter files download; they merge into the local EPUB.
      * Progress and bookmarks are database rows and stay put.
-     * Returns a plain notice ("12 new chapters added."), or null
-     * when nothing changed or the server cannot be reached, so
-     * offline reading never breaks. A local copy that no longer
-     * matches the server's unchanged chapters re-downloads in
-     * full instead of merging into a mixed book.
+     * Manual check from the book page. Returns a plain
+     * notice ("12 new chapters added."). "Already up to
+     * date." means the server was reached and sent nothing.
+     * Any failure throws, so the page shows a real error,
+     * never a false up-to-date (2026-12-12). A local copy
+     * that no longer matches the server's unchanged
+     * chapters re-downloads in full instead of merging
+     * into a mixed book.
      */
-    suspend fun updateDownloadedBook(bookId: Long): String? =
-        bookFileMutex.withLock { updateDownloadedBookLocked(bookId) }
+    suspend fun updateDownloadedBook(bookId: Long): String =
+        bookFileMutex.withLock {
+            try {
+                updateDownloadedBookLocked(bookId)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("ZayiUpdate",
+                    "manual check book=$bookId failed", e)
+                throw e
+            }
+        }
 
     private suspend fun updateDownloadedBookLocked(
         bookId: Long,
-    ): String? {
-        val file = downloadedFile(bookId) ?: return null
+    ): String {
+        val file = downloadedFile(bookId)
+            ?: throw IllegalStateException(
+                "This book is not downloaded on this device.")
         val localChapters = downloadedChapters(bookId)
-        if (localChapters <= 0) return null
-        val detail = runCatching { api.bookDetail(bookId) }.getOrNull()
-            ?: return null
+        if (localChapters <= 0) throw IllegalStateException(
+            "The downloaded copy could not be read. " +
+                "Delete the download and download it again.")
+        val detail = api.bookDetail(bookId)
         if (detail.chapters <= localChapters) {
             // No new chapters. Proofread edits may still be
             // waiting for this copy.
-            return refreshProofreadLocked(bookId)
+            return refreshProofreadLocked(bookId, manual = true)
+                ?: "Already up to date."
         }
         val label = newChaptersLabel(detail.chapters - localChapters)
         if (settings.state.value.wifiOnlyDownloads && !onWifi()) {
@@ -671,7 +711,8 @@ class BookRepository(
         val mergedFile = File(file.parentFile, "$bookId.merged.epub")
         try {
             val got = api.downloadDelta(bookId, localChapters, deltaFile)
-            if (!got) return null
+            if (!got) throw IllegalStateException(
+                "The check did not finish. Try again.")
             val meta = readDeltaMeta(deltaFile)
             val merged = meta != null && meta.bookId == bookId &&
                 mergeEpubDelta(file, deltaFile, mergedFile)
@@ -681,7 +722,8 @@ class BookRepository(
                 // stays until the fresh one lands.
                 redownloadLocked(bookId)
                 pendingDeltaFile(bookId).delete()
-                val improved = refreshProofreadLocked(bookId)
+                val improved = refreshProofreadLocked(
+                    bookId, manual = true)
                 return if (improved == null) "$label added."
                 else "$label added. $improved"
             }
@@ -689,15 +731,20 @@ class BookRepository(
                 (file.delete() && mergedFile.renameTo(file))) {
                 "The new chapters could not be saved. Try again."
             }
+            // Keep the held manifest. The delta manifest is
+            // the server list, not text on this device.
+            // Storing it poisoned the proofread check.
             val heldManifest = db.downloads().download(bookId)
                 ?.proofreadManifest.orEmpty()
             db.downloads().upsert(
                 DownloadEntity(bookId, file.absolutePath, file.length(),
                     System.currentTimeMillis(), meta.toChapters,
-                    if (meta.proofreadManifest.isEmpty()) heldManifest
-                    else proofreadManifestJson(meta.proofreadManifest)))
+                    heldManifestAfterChapterMerge(heldManifest)))
             pendingDeltaFile(bookId).delete()
-            return "$label added."
+            val improved = refreshProofreadLocked(
+                bookId, manual = true)
+            return if (improved == null) "$label added."
+            else "$label added. $improved"
         } finally {
             deltaFile.delete()
             mergedFile.delete()
@@ -750,10 +797,16 @@ class BookRepository(
         File(File(context.filesDir, "books"),
             "$bookId.pending.proofread.zip")
 
-    /** Stage and merge proofread edits now. Book must be closed. */
-    private suspend fun refreshProofreadLocked(bookId: Long): String? {
-        stageProofreadLocked(bookId)
-        return applyPendingProofreadLocked(bookId)
+    /**
+     * Stage and merge proofread edits now. Book must be
+     * closed. Manual checks throw on failure. Background
+     * checks wait quietly, but log the failure.
+     */
+    private suspend fun refreshProofreadLocked(
+        bookId: Long, manual: Boolean = false,
+    ): String? {
+        stageProofreadLocked(bookId, manual)
+        return applyPendingProofreadLocked(bookId, manual)
     }
 
     /**
@@ -762,12 +815,25 @@ class BookRepository(
      * chapters come back, staged beside the book. Offline or
      * Wi-Fi-only simply waits. Never merges here.
      */
-    private suspend fun stageProofreadLocked(bookId: Long): String? {
-        val file = downloadedFile(bookId) ?: return null
-        if (settings.state.value.wifiOnlyDownloads && !onWifi()) {
+    private suspend fun stageProofreadLocked(
+        bookId: Long, manual: Boolean = false,
+    ): String? {
+        val file = downloadedFile(bookId) ?: run {
+            if (manual) throw IllegalStateException(
+                "This book is not downloaded on this device.")
             return null
         }
-        val row = db.downloads().download(bookId) ?: return null
+        if (settings.state.value.wifiOnlyDownloads && !onWifi()) {
+            if (manual) throw IllegalStateException(
+                "Wi-Fi only is on and this device is not on Wi-Fi. " +
+                    "Join Wi-Fi, or turn the setting off in Settings.")
+            return null
+        }
+        val row = db.downloads().download(bookId) ?: run {
+            if (manual) throw IllegalStateException(
+                "This book is not downloaded on this device.")
+            return null
+        }
         val known = parseProofreadManifest(row.proofreadManifest)
         val pending = pendingProofreadFile(bookId)
         val stagedVersion = if (pending.exists()) {
@@ -788,6 +854,10 @@ class BookRepository(
             if (meta == null || meta.bookId != bookId ||
                 meta.kind != "proofread"
             ) {
+                if (manual) throw IllegalStateException(
+                    "The check did not finish. Try again.")
+                Log.w("ZayiUpdate",
+                    "proofread stage book=$bookId bad delta")
                 return null
             }
             // Same edits already staged. No repeat notice.
@@ -803,7 +873,12 @@ class BookRepository(
             val count = (meta.changedChapters.size +
                 meta.removedChapters.size).toLong()
             return "${improvedChaptersLabel(count)} ready."
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
+            Log.e("ZayiUpdate",
+                "proofread stage book=$bookId failed", e)
+            if (manual) throw e
             return null
         } finally {
             tmp.delete()
@@ -817,7 +892,7 @@ class BookRepository(
      * (chapter, locator, percent) is untouched.
      */
     private suspend fun applyPendingProofreadLocked(
-        bookId: Long,
+        bookId: Long, manual: Boolean = false,
     ): String? {
         val pending = pendingProofreadFile(bookId)
         if (!pending.exists()) return null
@@ -836,6 +911,11 @@ class BookRepository(
                 // Bad staged copy. Keep the book as it is;
                 // the next check downloads the edits again.
                 pending.delete()
+                Log.w("ZayiUpdate",
+                    "proofread merge book=$bookId refused")
+                if (manual) throw IllegalStateException(
+                    "The improved chapters could not be added. " +
+                        "Tap check again.")
                 return null
             }
             check(mergedFile.renameTo(file) ||
@@ -854,7 +934,12 @@ class BookRepository(
                 "${improvedChaptersLabel(
                     result.applied.toLong())} added."
             } else null
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
+            Log.e("ZayiUpdate",
+                "proofread merge book=$bookId failed", e)
+            if (manual) throw e
             return null
         } finally {
             mergedFile.delete()
@@ -903,7 +988,11 @@ class BookRepository(
                 "The new chapters could not be saved."
             }
             return "$label ready."
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
+            Log.e("ZayiUpdate",
+                "chapter stage book=$bookId failed", e)
             return null
         } finally {
             tmp.delete()
@@ -911,32 +1000,36 @@ class BookRepository(
     }
 
     /**
-     * Merge staged new chapters into the local book. Local
-     * work only, no network, unless the old chapters changed
-     * on the server and a clean copy must download. Runs on
-     * pre-warm and reader close, never while the book is
-     * open and never on the tap-to-open path.
+     * Merge staged work into the local book. Runs on
+     * pre-warm and reader close, never under an open book.
+     * With [localOnly] it also runs before open: staged
+     * files only, no network, so a fast reopen or a killed
+     * close-merge cannot show old text. It waits on the
+     * book-file mutex, so a merge still running from the
+     * last close finishes first.
      */
-    suspend fun applyPendingDelta(bookId: Long): String? =
-        bookFileMutex.withLock { applyPendingDeltaLocked(bookId) }
+    suspend fun applyPendingDelta(
+        bookId: Long, localOnly: Boolean = false,
+    ): String? = bookFileMutex.withLock {
+        applyPendingDeltaLocked(bookId, localOnly)
+    }
 
     /**
      * Merge everything staged: new chapters first, then
-     * proofread edits. Close and pre-warm only, never under
-     * an open book.
+     * proofread edits. Never under an open book.
      */
     private suspend fun applyPendingDeltaLocked(
-        bookId: Long,
+        bookId: Long, localOnly: Boolean = false,
     ): String? {
         val notices = listOfNotNull(
-            applyPendingChapterDeltaLocked(bookId),
+            applyPendingChapterDeltaLocked(bookId, localOnly),
             applyPendingProofreadLocked(bookId),
         )
         return notices.joinToString(" ").ifEmpty { null }
     }
 
     private suspend fun applyPendingChapterDeltaLocked(
-        bookId: Long,
+        bookId: Long, localOnly: Boolean = false,
     ): String? {
         val pending = pendingDeltaFile(bookId)
         if (!pending.exists()) return null
@@ -962,13 +1055,29 @@ class BookRepository(
                 mergeEpubDelta(file, pending, mergedFile)
             }
             if (!merged) {
+                if (localOnly) {
+                    // Before open: no network. Keep the staged
+                    // file. Close or pre-warm does the clean
+                    // full download. The old copy opens as is.
+                    Log.w("ZayiUpdate",
+                        "chapter merge book=$bookId needs " +
+                            "full copy, kept for close")
+                    return null
+                }
                 // Old chapters changed on the server. A clean
                 // full copy is the only safe answer.
                 pending.delete()
                 return try {
                     redownloadLocked(bookId)
-                    "$label added."
+                    val improved = refreshProofreadLocked(bookId)
+                    if (improved == null) "$label added."
+                    else "$label added. $improved"
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Exception) {
+                    Log.e("ZayiUpdate",
+                        "chapter merge book=$bookId " +
+                            "full copy failed", e)
                     null
                 }
             }
@@ -976,17 +1085,30 @@ class BookRepository(
                 (file.delete() && mergedFile.renameTo(file))) {
                 "The new chapters could not be saved."
             }
+            // Keep the held manifest. The delta manifest is
+            // the server list, not text on this device.
             val heldManifest = db.downloads().download(bookId)
                 ?.proofreadManifest.orEmpty()
             db.downloads().upsert(
                 DownloadEntity(bookId, file.absolutePath,
                     file.length(), System.currentTimeMillis(),
                     meta.toChapters,
-                    if (meta.proofreadManifest.isEmpty()) heldManifest
-                    else proofreadManifestJson(meta.proofreadManifest)))
+                    heldManifestAfterChapterMerge(heldManifest)))
             pending.delete()
-            return "$label added."
+            // Proofread text for old chapters is not in the
+            // chapters delta. Fetch and merge it now, unless
+            // this is the local-only merge before open. Then
+            // the staged proofread merge runs next, and the
+            // background stage on open fetches the rest.
+            val improved = if (localOnly) null
+                else refreshProofreadLocked(bookId)
+            return if (improved == null) "$label added."
+            else "$label added. $improved"
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
+            Log.e("ZayiUpdate",
+                "chapter merge book=$bookId failed", e)
             return null
         } finally {
             mergedFile.delete()

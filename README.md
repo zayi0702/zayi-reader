@@ -25,6 +25,17 @@ novels. Main job: resume reading fast, then find the next book.
   synopsis, signals, series volumes. Read is the one primary action.
   Then Download for offline, Mark finished, Follow for new chapters.
 - Library of downloads with sizes and a storage total. Works offline.
+- Downloaded books gain new chapters and proofread
+  chapters by delta (1.14.5, fixed 1.15.5). A chapters
+  delta never stores the server proofread manifest as
+  held; only a proofread merge does, and only for
+  chapters truly replaced or held. DB v7 clears held
+  manifests once and staged proofread files are purged
+  once, so a poisoned copy heals on the next check with
+  download and progress untouched. Staged work merges
+  before open (local files only, book-file mutex). The
+  manual check throws on failure; "Already up to date"
+  means the server was reached and sent nothing.
 - Reader on the Readium EPUB navigator: paged and scroll modes, typography
   bottom sheet (font size, line spacing, margins, paragraph spacing,
   first-line indent, alignment, serif / sans / custom font), dark,
@@ -53,8 +64,11 @@ novels. Main job: resume reading fast, then find the next book.
 - E-ink mode for the Bigme B6 (audited 1.14.4): pure black on
   white everywhere, no animation (no ripple, overscroll, menu or
   dialog fades, animated tab pill, sheet or drawer slides, or
-  spinners), 56dp rows, paged reading with a large forward tap
-  zone, Browse paging by button, grey covers and book images,
+  spinners), 56dp rows, paged reading (left edge back,
+  centre double tap shows or hides the bars, right side
+  forward; More menu Reading mode and a corner Bars
+  button in a reserved band below the text as labelled
+  ways in and out), Browse paging by button, grey covers and book images,
   and a ghosting full-refresh flash every 6 page turns by
   default (Settings: off, 3, 6, or 10). E-ink devices are
   detected on first run; the manual theme choice always wins.

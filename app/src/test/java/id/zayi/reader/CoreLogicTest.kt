@@ -9,7 +9,10 @@ import id.zayi.reader.data.isValidEpubFile
 import id.zayi.reader.data.parseChangelog
 import id.zayi.reader.data.isEinkDevice
 import id.zayi.reader.data.ReaderSettings
+import id.zayi.reader.data.TapAction
 import id.zayi.reader.data.forEink
+import id.zayi.reader.data.isDoubleTap
+import id.zayi.reader.data.tapZone
 import id.zayi.reader.data.fullRefreshDue
 import id.zayi.reader.ui.ReaderTheme
 import id.zayi.reader.ui.browse.browsePageTarget
@@ -115,6 +118,10 @@ import id.zayi.reader.data.recapChapterPlan
 import id.zayi.reader.ui.home.rowArrowsVisible
 import id.zayi.reader.ui.reader.DrawerCloseMode
 import id.zayi.reader.ui.reader.drawerCloseMode
+import id.zayi.reader.ui.reader.EINK_BARS_BUTTON_BOTTOM_DP
+import id.zayi.reader.ui.reader.EINK_BARS_BUTTON_GAP_DP
+import id.zayi.reader.ui.reader.EINK_BARS_BUTTON_HEIGHT_DP
+import id.zayi.reader.ui.reader.pageBottomReserveDp
 import id.zayi.reader.ui.reader.pageGridRemainderDp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -1281,6 +1288,21 @@ class CoreLogicTest {
     }
 
     @Test
+    fun einkBarsButtonBandIsReservedFromPage() {
+        // Zen 2026-12-11: the corner Bars button sat over
+        // the last line. The e-ink page reserve must hold
+        // the whole button plus a clear gap above it.
+        assertEquals(
+            EINK_BARS_BUTTON_BOTTOM_DP +
+                EINK_BARS_BUTTON_HEIGHT_DP +
+                EINK_BARS_BUTTON_GAP_DP,
+            pageBottomReserveDp(eink = true), 0.001f)
+        assertTrue(pageBottomReserveDp(eink = true) >= 72f)
+        // Colour themes keep the small breathing margin.
+        assertEquals(8f, pageBottomReserveDp(eink = false), 0.001f)
+    }
+
+    @Test
     fun browseAutoLoadCanBeTurnedOff() {
         assertTrue(shouldLoadMore(
             autoLoad = true, lastVisibleIndex = 95, itemCount = 100,
@@ -1311,6 +1333,37 @@ class CoreLogicTest {
         val colour = ReaderSettings(
             theme = ReaderTheme.DARK, scroll = true, einkZones = false)
         assertEquals(colour, colour.forEink())
+    }
+
+    @Test
+    fun einkCentreTapReachesBarsNotNextPage() {
+        // Zen 2026-12-11: in e-ink mode a double tap in the
+        // middle could not reach reading mode. The old forward
+        // zone started at 40% and covered the centre.
+        val eink = ReaderSettings(
+            theme = ReaderTheme.EINK).forEink()
+        val middle = tapZone(0.5f, eink)
+        assertEquals(TapAction.BARS, middle.action)
+        assertTrue(middle.centre)
+        assertEquals(TapAction.BACK, tapZone(0.1f, eink).action)
+        assertEquals(TapAction.FORWARD, tapZone(0.9f, eink).action)
+        assertFalse(tapZone(0.9f, eink).centre)
+        // Colour zones keep the remappable actions.
+        val colour = ReaderSettings()
+        assertEquals(TapAction.BARS, tapZone(0.5f, colour).action)
+        assertTrue(tapZone(0.5f, colour).centre)
+        assertEquals(TapAction.BACK, tapZone(0.1f, colour).action)
+        assertEquals(TapAction.FORWARD, tapZone(0.9f, colour).action)
+    }
+
+    @Test
+    fun einkDoubleTapWindowIsLonger() {
+        // Slow e-ink panels report the second tap late.
+        assertTrue(isDoubleTap(1_000L, 1_700L, eink = true))
+        assertFalse(isDoubleTap(1_000L, 1_700L, eink = false))
+        assertTrue(isDoubleTap(1_000L, 1_300L, eink = false))
+        assertFalse(isDoubleTap(0L, 1_300L, eink = true))
+        assertFalse(isDoubleTap(1_000L, 2_500L, eink = true))
     }
 
     @Test

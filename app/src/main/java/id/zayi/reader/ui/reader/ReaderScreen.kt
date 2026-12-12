@@ -52,6 +52,7 @@ import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.FormatQuote
+import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
@@ -124,6 +125,8 @@ import id.zayi.reader.data.bookmarksAtPlace
 import id.zayi.reader.data.extractNames
 import id.zayi.reader.data.recapChapterPlan
 import id.zayi.reader.data.forEink
+import id.zayi.reader.data.isDoubleTap
+import id.zayi.reader.data.tapZone
 import id.zayi.reader.data.fullRefreshDue
 import id.zayi.reader.data.warmActive
 import id.zayi.reader.data.formatRemaining
@@ -175,6 +178,25 @@ import kotlinx.coroutines.withContext
 internal fun pageGridRemainderDp(availableDp: Float, lineDp: Float): Float =
     if (availableDp <= 0f || lineDp <= 0f) 0f
     else availableDp % lineDp
+
+// E-ink reading mode keeps a labelled Bars button in the
+// bottom corner. Its whole band is reserved from the page
+// at all times in e-ink, bars shown or hidden, so text can
+// never run under it and pagination never shifts when the
+// bars toggle (Zen screenshot, 2026-12-11: the button sat
+// over the last line). 12dp from the bottom edge, 48dp
+// button, 12dp clear gap above it.
+internal const val EINK_BARS_BUTTON_BOTTOM_DP = 12f
+internal const val EINK_BARS_BUTTON_HEIGHT_DP = 48f
+internal const val EINK_BARS_BUTTON_GAP_DP = 12f
+
+/** Bottom page reserve above the navigation inset, in dp. */
+internal fun pageBottomReserveDp(eink: Boolean): Float =
+    if (eink) {
+        EINK_BARS_BUTTON_BOTTOM_DP +
+            EINK_BARS_BUTTON_HEIGHT_DP +
+            EINK_BARS_BUTTON_GAP_DP
+    } else 8f
 
 /** How the chapter drawer closes. E-ink snaps; colour slides. */
 internal enum class DrawerCloseMode { SNAP, SLIDE }
@@ -303,9 +325,12 @@ fun ReaderScreen(
     val bottomBand = (if (readerSettings.showRemainingTime) 62.dp
         else 44.dp) + bottomInset
     // The page itself reserves only the system bars plus a
-    // small breathing margin, so text fills the height.
+    // small breathing margin, so text fills the height. In
+    // e-ink the bottom reserve also holds the corner Bars
+    // button band, always, so no line sits under it.
     val pageTopReserve = topInset + 8.dp
-    val pageBottomReserve = bottomInset + 8.dp
+    val pageBottomReserve = bottomInset +
+        pageBottomReserveDp(eink).dp
     // Keep-one-line strip gets its own reserved band at the
     // top of the page, sized from the current font and line
     // spacing, so pagination never shifts when it appears.
@@ -544,6 +569,26 @@ fun ReaderScreen(
         val openStarted = SystemClock.elapsedRealtime()
         try {
             status = "Preparing book"
+            // Staged chapters merge before open, local files
+            // only, no network. A fast reopen, or the app
+            // killed during the close merge, must not show
+            // old text (2026-12-12). This waits on the
+            // book-file mutex, so a close merge still running
+            // finishes first. Failure keeps the old copy.
+            if (app.repository.hasPendingDelta(bookId)) {
+                status = "Adding improved chapters"
+                try {
+                    app.repository.applyPendingDelta(
+                        bookId, localOnly = true)
+                } catch (e: kotlinx.coroutines
+                        .CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e("ZayiOpen",
+                        "pending merge book=$bookId failed", e)
+                }
+                status = "Preparing book"
+            }
             var file = app.repository.downloadedFile(bookId)
             val localFirst = file != null
             if (file == null) {
@@ -592,39 +637,42 @@ fun ReaderScreen(
                     false
                 } else if (y < h / 8f || y > h * 7f / 8f) {
                     chrome = !chrome
+                    lastCentreTapMs = 0L
                     true
                 } else {
-                    // Remappable zones. E-ink zones make the forward
-                    // area large: right 60% turns forward.
-                    val action = if (readerSettings.einkZones) {
-                        when {
-                            x < w * 0.2f -> TapAction.BACK
-                            x > w * 0.4f -> TapAction.FORWARD
-                            else -> TapAction.BARS
+                    // Remappable zones. E-ink zones keep the
+                    // centre of the page in the bars zone, so a
+                    // centre double tap reaches reading mode
+                    // (Zen 2026-12-11: the old forward zone
+                    // covered the middle and turned pages).
+                    val zone = tapZone(x / w, readerSettings)
+                    when (zone.action) {
+                        TapAction.BACK -> {
+                            lastCentreTapMs = 0L
+                            turn(false)
                         }
-                    } else when {
-                        x < w / 4f -> readerSettings.tapLeft
-                        x > w * 3f / 4f -> readerSettings.tapRight
-                        else -> readerSettings.tapCentre
-                    }
-                    when (action) {
-                        TapAction.BACK -> turn(false)
-                        TapAction.FORWARD -> turn(true)
+                        TapAction.FORWARD -> {
+                            lastCentreTapMs = 0L
+                            turn(true)
+                        }
                         TapAction.BARS -> {
                             // Centre bars need a double tap by
                             // default (Zen 2026-12-07): one
                             // accidental tap must not hide the
                             // last row. Sides are unchanged.
-                            val centre = x >= w / 4f &&
-                                x <= w * 3f / 4f
-                            if (!centre ||
+                            // E-ink gets a longer window: the
+                            // panel reports touches slowly.
+                            if (!zone.centre ||
                                 !readerSettings.doubleTapCentreBars
                             ) {
                                 chrome = !chrome
+                                lastCentreTapMs = 0L
                             } else {
                                 val now =
                                     SystemClock.elapsedRealtime()
-                                if (now - lastCentreTapMs in 1..400) {
+                                if (isDoubleTap(
+                                        lastCentreTapMs, now, eink)
+                                ) {
                                     chrome = !chrome
                                     lastCentreTapMs = 0L
                                 } else {
@@ -632,7 +680,7 @@ fun ReaderScreen(
                                 }
                             }
                         }
-                        TapAction.OFF -> Unit
+                        TapAction.OFF -> lastCentreTapMs = 0L
                     }
                     true
                 }
@@ -1343,6 +1391,29 @@ fun ReaderScreen(
                             eink = eink,
                             alignEnd = true,
                         ) {
+                            // Reading mode with a label, not only
+                            // a double tap. On e-ink the double
+                            // tap can miss; this button cannot
+                            // (Zen, 2026-12-11).
+                            DropdownMenuItem(
+                                text = {
+                                    Text("Reading mode (hide bars)",
+                                        color = colors.text)
+                                },
+                                leadingIcon = {
+                                    Icon(Icons.Filled.Fullscreen,
+                                        contentDescription = null,
+                                        tint = colors.text)
+                                },
+                                onClick = {
+                                    showMoreMenu = false
+                                    chrome = false
+                                    lastCentreTapMs = 0L
+                                },
+                                modifier = Modifier
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    .heightIn(min = 48.dp),
+                            )
                             DropdownMenuItem(
                                 text = {
                                     Text(
@@ -1513,6 +1584,34 @@ fun ReaderScreen(
                         )
                     }
                     }
+                }
+            }
+            // E-ink reading mode keeps one small visible way
+            // back: a Bars button in the bottom corner. A
+            // double tap can miss on a slow panel; a labelled
+            // button cannot (Zen, 2026-12-11). It sits in the
+            // reserved bottom band (pageBottomReserveDp), so
+            // it never covers a line of text. Colour themes
+            // keep the clean page, no button.
+            if (eink && !chrome && book != null) {
+                Box(
+                    Modifier.align(Alignment.BottomEnd)
+                        .padding(
+                            end = 12.dp,
+                            bottom = bottomInset +
+                                EINK_BARS_BUTTON_BOTTOM_DP.dp)
+                        .background(colors.panel)
+                        .border(2.dp, colors.text)
+                        .clickable(role = Role.Button) {
+                            chrome = true
+                            lastCentreTapMs = 0L
+                        }
+                        .height(EINK_BARS_BUTTON_HEIGHT_DP.dp)
+                        .padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("Bars", color = colors.text,
+                        style = MaterialTheme.typography.titleMedium)
                 }
             }
             // Listen mini bar: while the voice plays or is paused,
@@ -3063,9 +3162,12 @@ private fun TextSettingsSheet(
         Text("Page tap areas", style = MaterialTheme.typography.bodyLarge, color = textColor)
         Text(
             if (eink) {
-                "Most of the page turns to the next page. " +
-                    "The left edge goes back. The middle shows " +
-                    "or hides the bars."
+                "The right side turns to the next page. " +
+                    "The left edge goes back. Double-tap the " +
+                    "middle to show or hide the bars. The " +
+                    "More menu also has Reading mode, and a " +
+                    "Bars button stays in the corner, below " +
+                    "the text."
             } else {
                 "Tap a row to change what that part of the page does."
             },

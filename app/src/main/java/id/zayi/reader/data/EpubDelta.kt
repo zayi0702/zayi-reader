@@ -51,6 +51,22 @@ data class DeltaMeta(
 fun newChaptersLabel(count: Long): String =
     if (count == 1L) "1 new chapter" else "$count new chapters"
 
+/**
+ * Manifest to store after a chapters delta merges: the held
+ * manifest, unchanged. A chapters delta names the server
+ * proofread manifest, but it carries no proofread text for
+ * chapters already on the device. Storing that manifest as
+ * held poisoned the check: the server then sent nothing and
+ * old text stayed forever (Necromancer, 2026-12-12). Only a
+ * proofread merge may store a new manifest.
+ */
+fun heldManifestAfterChapterMerge(heldManifest: String): String =
+    heldManifest
+
+/** A staged proofread file from before the manifest heal. */
+fun isStagedProofreadFile(name: String): Boolean =
+    name.endsWith(".pending.proofread.zip")
+
 /** Plain words for proofread text arriving in a downloaded book. */
 fun improvedChaptersLabel(count: Long): String =
     if (count == 1L) "1 improved chapter" else "$count improved chapters"
@@ -213,18 +229,32 @@ fun mergeProofreadDelta(
         }
     }
     // Chapters applied here: changed or restored, held locally.
-    val appliedIdx = (meta.changedChapters + meta.removedChapters)
+    val heldChanged = (meta.changedChapters + meta.removedChapters)
         .filter { idx ->
             meta.hrefByChapter[idx]?.let { it in localNames } == true
         }
+    // A held chapter named as changed must carry its new
+    // text in this zip. Missing payload fails the whole
+    // merge: keeping the old text and recording the new
+    // hash is the poison this fix removes.
+    if (heldChanged.any { idx ->
+            meta.hrefByChapter[idx] !in payload
+        }) return null
+    val appliedIdx = heldChanged
     val appliedHrefs = appliedIdx
         .mapNotNull { meta.hrefByChapter[it] }.toSet()
-    // Stored manifest: server manifest, minus chapters whose
-    // file this copy does not hold yet.
+    // Stored manifest: only chapters truly held. A chapter
+    // replaced here counts. A chapter the server did not
+    // send counts only when its file is held here, so its
+    // held text already matches the hash sent as known.
+    // No href, or no local file: not recorded, so the next
+    // check fetches it again.
+    val changedSet = (meta.changedChapters +
+        meta.removedChapters).toSet()
     val manifest = meta.proofreadManifest.filter { (idx, _) ->
         val href = meta.hrefByChapter[idx]
-        if (href != null) href in localNames
-        else idx !in meta.changedChapters
+        href != null && href in localNames &&
+            (idx in appliedIdx || idx !in changedSet)
     }
     val written = mutableSetOf<String>()
     ZipFile(local).use { zip ->
@@ -249,8 +279,8 @@ fun mergeProofreadDelta(
                 val entry = entries.nextElement()
                 if (entry.isDirectory || entry.name in written) continue
                 val bytes = if (entry.name in appliedHrefs) {
-                    payload[entry.name]
-                        ?: zip.getInputStream(entry).readBytes()
+                    // Checked above: payload is present.
+                    payload.getValue(entry.name)
                 } else {
                     zip.getInputStream(entry).readBytes()
                 }

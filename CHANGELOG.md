@@ -1,5 +1,36 @@
 # Changelog
 
+## 1.15.5 — 2026-12-12
+
+Improved chapters now reach a downloaded book.
+Old text no longer stays stuck.
+
+- A new-chapters update no longer marks improved
+  chapters as already on the device. It fetches
+  the improved text too.
+- This update heals books already stuck. The next
+  check fetches every improved chapter. Your
+  download and your place stay as they are.
+- Staged chapters merge before the book opens.
+  A fast reopen shows the new text.
+- "Check for improved chapters" now shows a real
+  error when the check fails. It no longer says
+  "Already up to date" by mistake.
+
+## 1.15.4 — 2026-12-11
+
+- E-ink Bars button no longer covers the last line.
+  Its corner band is kept clear below the text.
+
+## 1.15.3 — 2026-12-11
+
+- E-ink reading mode works from the middle of the page.
+  Double-tap the centre to hide or show the bars.
+  Before, the middle turned to the next page instead.
+- The More menu has Reading mode (hide bars).
+  In e-ink reading mode, a Bars button stays in
+  the bottom corner.
+
 ## 1.15.2 — 2026-12-10
 
 - Browse "Loading more books" no longer sticks.

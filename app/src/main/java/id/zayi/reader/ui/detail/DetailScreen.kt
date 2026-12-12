@@ -385,12 +385,22 @@ fun DetailScreen(
                                     try {
                                         notice = app.repository
                                             .updateDownloadedBook(bookId)
-                                            ?: "Already up to date."
                                         pendingChapters = 0
                                     } catch (e: Exception) {
+                                        android.util.Log.e(
+                                            "ZayiUpdate",
+                                            "manual check " +
+                                                "book=$bookId failed", e)
                                         authError = isAuthError(e)
-                                        notice = plainErrorMessage(
-                                            e, bookContext = true)
+                                        // Plain local errors keep
+                                        // their words. Server and
+                                        // network errors map plain.
+                                        notice = if (e is
+                                                IllegalStateException &&
+                                            !e.message.isNullOrBlank()
+                                        ) e.message else
+                                            plainErrorMessage(
+                                                e, bookContext = true)
                                     } finally {
                                         busy = false
                                     }
@@ -416,11 +426,21 @@ fun DetailScreen(
                                     try {
                                         notice = app.repository
                                             .updateDownloadedBook(bookId)
-                                            ?: "Already up to date."
                                     } catch (e: Exception) {
+                                        android.util.Log.e(
+                                            "ZayiUpdate",
+                                            "manual check " +
+                                                "book=$bookId failed", e)
                                         authError = isAuthError(e)
-                                        notice = plainErrorMessage(
-                                            e, bookContext = true)
+                                        // Plain local errors keep
+                                        // their words. Server and
+                                        // network errors map plain.
+                                        notice = if (e is
+                                                IllegalStateException &&
+                                            !e.message.isNullOrBlank()
+                                        ) e.message else
+                                            plainErrorMessage(
+                                                e, bookContext = true)
                                     } finally {
                                         busy = false
                                     }

@@ -952,3 +952,101 @@ mean no badge and no proofread row, never a guess.
   release v1.15.0 asset digest verified, mirror
   published and verified on d330. Device proof pending:
   no ADB route on VM or d330.
+
+## 1.15.3 — 2026-12-11
+
+E-ink centre double tap fix (Zen: in e-ink mode he could
+not double tap the middle to enter reading mode). Root
+cause: e-ink zones put the forward zone from 40% across,
+covering the centre, so middle taps turned pages. Zones
+now left 20% back, centre bars, right 35% forward;
+double-tap window 900ms in e-ink (slow panel), 400ms
+colour. Labelled alternatives: More menu "Reading mode
+(hide bars)", and in e-ink reading mode a corner Bars
+button. Tests 80 pass (2 new: e-ink centre zone, window),
+lintRelease clean, build on the PC (E:\fuill\zayi-reader)
+BUILD SUCCESSFUL 2m2s. APK 19,477,692 bytes, SHA-256
+106e02fb0d49fb8c3795af05294a300d1c2c23fa7a39193b7094db5a8f1413a0,
+apksigner verified, cert CN=Zayi Reader. Secret scan
+clean. Copy in Desktop fuill folder. Device proof
+pending: no ADB device on d330 (Realme/Bigme wireless
+debugging off). Own-server mirror published 2026-12-11
+12:38 WIB (Zen: stop asking approval tap, card never
+comes); manifest 1.15.3 verified live, download
+19,477,692 bytes SHA-256 match, Range 206. No GitHub
+release; manifest github_url removed (dead fallback).
+App update check sees 1.15.3 from mirror first.
+
+## 1.15.4 — 2026-12-11
+
+E-ink Bars button overlap fix (Zen screenshot: button
+over the last line). Root cause: page bottom reserve was
+navigation inset + 8dp, button band needs 72dp. Fix:
+e-ink page reserve is always 72dp above the navigation
+inset (12dp bottom offset + 48dp button + 12dp gap),
+bars shown or hidden, so text never enters the band and
+pagination never shifts on toggle. Button height locked
+48dp, narrower padding. Pure logic pageBottomReserveDp
+with regression test. Tests 81 pass (75 + 6, 1 new),
+lintRelease clean, build on the PC (E:\fuill\zayi-reader)
+BUILD SUCCESSFUL 1m32s. First build attempt died when
+the PC worker restarted mid-build; relaunched detached
+via WMI, no stale APK (output deleted before build).
+APK 19,477,716 bytes, SHA-256
+267b2e6b682d291794874a294b5df5f123d969375f95e61dc1948b35adb4e795,
+apksigner verified v2, cert CN=Zayi Reader, aapt2
+1.15.4 / versionCode 50. Secret scan clean. Copy in
+Desktop fuill folder, hash verified. Own-server mirror
+published first, verified live: manifest 1.15.4, full
+download 19,477,716 bytes SHA-256 match, Range 206.
+publish-mirror.py no longer writes a guessed github_url.
+Device proof pending: no ADB route on d330; Zen updates
+in app and checks the corner on the Bigme.
+
+## 1.15.5 — 2026-12-12
+
+Stale downloaded text fix (Necromancer: server corrected,
+app said up to date, old text stayed). Root cause: both
+chapter-merge paths stored the chapters-delta
+proofread_manifest as held without fetching proofread
+text. The next check sent current hashes, the server
+sent no zip, Detail said up to date.
+
+- Both chapter merges keep the held manifest, never the
+  delta manifest, then refresh proofread and append its
+  notice. Staged merge refreshes too, except the new
+  local-only merge before open.
+- Heal once: DB v7 migration clears
+  downloads.proofreadManifest only; staged proofread
+  files purged once at app start (pref flag). Next check
+  sends known={} and fetches every proofread chapter.
+  Download file and progress untouched.
+- mergeProofreadDelta fails when a held changed chapter
+  has no payload. Stored manifest: only chapters truly
+  replaced, or not sent with file held. No href or no
+  local file: dropped, refetched next check.
+- openBook merges staged work before open when pending
+  exists: local files only, waits on the book-file
+  mutex. Fast reopen or killed close-merge no longer
+  shows old text. A merge needing a full copy keeps the
+  staged file for close or pre-warm.
+- Manual check is strict: failures throw and log
+  (ZayiUpdate), Detail shows the real error. "Already
+  up to date." only when the server was reached and
+  sent nothing.
+- Tests 86 pass (5 new: manifest poison, missing
+  payload, manifest truly held, pending merge order,
+  heal SQL), lintRelease 0 errors, build on the PC
+  (E:\fuill\zayi-reader) BUILD SUCCESSFUL 2m51s
+  (testReleaseUnitTest lintRelease assembleRelease;
+  client timed out at 120s, Gradle finished, log
+  checked, no re-run). APK 19,494,280 bytes, SHA-256
+  425c178941062d81fed36f34cdd2570b4fc12c95f14d5f30ea3f36fe01769288,
+  apksigner verified v2, cert CN=Zayi Reader, aapt2
+  1.15.5 / versionCode 51. Secret scan clean. Copy in
+  Desktop fuill folder, hash verified. Own-server
+  mirror published first, verified live: manifest
+  1.15.5, full download 19,494,280 bytes SHA-256
+  match, Range 206. Device proof pending: Zen updates
+  in app, then opens or checks Necromancer; improved
+  chapters fetch and merge, place kept.
