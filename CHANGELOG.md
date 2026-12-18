@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.16.1 — 2026-12-18
+
+- Proofread badges on Continue cards now show in full.
+  In 1.16.0 they were cut short beside the info button.
+
 ## 1.16.0 — 2026-12-18
 
 Scroll mode stays scroll mode. Search inside a book.
