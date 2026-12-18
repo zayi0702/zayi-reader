@@ -50,6 +50,7 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -548,20 +549,32 @@ private fun RankingSelector(kind: String, onPick: (String) -> Unit) {
 /** Search entry at the top of Home. One tap opens Browse search. */
 @Composable
 private fun SearchEntry(onOpenSearch: () -> Unit) {
-    val shape = RoundedCornerShape(if (LocalEink.current) 0.dp else House.Radius)
+    val shape = RoundedCornerShape(
+        if (LocalEink.current) 0.dp else House.RadiusCard)
     Row(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp)
             .heightIn(min = 56.dp)
+            .shadow(
+                elevation = if (LocalEink.current) 0.dp else 2.dp,
+                shape = shape)
             .clip(shape)
             .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, MaterialTheme.colorScheme.outline, shape)
+            .border(
+                if (LocalEink.current) 2.dp else 1.dp,
+                if (LocalEink.current) {
+                    MaterialTheme.colorScheme.outline
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant
+                },
+                shape)
             .clickable(role = Role.Button, onClick = onOpenSearch)
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             Icons.Filled.Search, contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(22.dp),
         )
         Spacer(Modifier.width(12.dp))
         Text(

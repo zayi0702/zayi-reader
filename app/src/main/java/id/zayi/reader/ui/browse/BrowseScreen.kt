@@ -1153,14 +1153,11 @@ fun BrowseScreen(
                                                 }
                                             }
                                         }
-                                        page < totalPages -> Button(
-                                            onClick = { loadMore() },
-                                            shape = houseButtonShape(),
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .heightIn(
-                                                    min = House.MinTarget),
-                                        ) { Text("Load more") }
+                                        page < totalPages ->
+                                            id.zayi.reader.ui.common
+                                                .PrimaryAction("Load more") {
+                                                    loadMore()
+                                                }
                                         total > books.size -> Text(
                                             "Showing %,d of %,d books"
                                                 .format(books.size, total),

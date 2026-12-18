@@ -38,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
@@ -393,13 +394,19 @@ fun SettingsScreen(
             app.settings.update { it.copy(showContinueButton = value) }
         }
         Text(
-            "The round button stays at the bottom right. " +
+            "The Continue button stays at the bottom right. " +
                 "One tap opens the book you read last, at the " +
                 "place you left it. It hides while you read. " +
                 "It shows after you read a book.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        SwitchRow(
+            "Show reading stats in Library",
+            settings.showStats,
+        ) { value ->
+            app.settings.update { it.copy(showStats = value) }
+        }
         SwitchRow(
             "Load more books as I scroll",
             settings.autoLoadMore,
@@ -515,6 +522,14 @@ fun SettingsScreen(
             settings.reader.theme != ReaderTheme.EINK) {
             SwitchRow("Scroll instead of pages", settings.reader.scroll) { value ->
                 app.settings.update { it.copy(reader = it.reader.copy(scroll = value)) }
+            }
+            SwitchRow(
+                "Tap sides to turn page in scroll mode",
+                settings.reader.scrollSideTapTurn,
+            ) { value ->
+                app.settings.update {
+                    it.copy(reader = it.reader.copy(scrollSideTapTurn = value))
+                }
             }
         }
         SwitchRow("Volume keys turn pages", settings.reader.volumeKeys) { value ->
@@ -875,8 +890,16 @@ private fun UpdateDot() {
  * With trimmed line heights these gaps are exact on screen.
  */
 private fun Section(title: String, showUpdateDot: Boolean = false) {
-    Spacer(Modifier.height(24.dp))
+    Spacer(Modifier.height(28.dp))
     Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier.width(if (LocalEink.current) 4.dp else 3.dp)
+                .height(22.dp)
+                .clip(RoundedCornerShape(
+                    if (LocalEink.current) 0.dp else 2.dp))
+                .background(MaterialTheme.colorScheme.primary),
+        )
+        Spacer(Modifier.width(10.dp))
         Text(title, style = MaterialTheme.typography.titleLarge)
         if (showUpdateDot) {
             Spacer(Modifier.width(8.dp))

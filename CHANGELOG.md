@@ -1,5 +1,54 @@
 # Changelog
 
+## 1.16.0 — 2026-12-18
+
+Scroll mode stays scroll mode. Search inside a book.
+A calmer, richer look for the whole app.
+
+- New look: covers stand on their own like books on a
+  shelf, with a spine edge and soft shadow. No more
+  boxes inside boxes.
+- Buttons feel solid now. Press, hover, focus, off,
+  and loading states are all clear. Read and Download
+  carry small icons.
+- The floating button now says Continue. It no longer
+  covers book titles as a plain round button.
+- Bottom bar is quieter: copper icon, clear label.
+- Proofread badges no longer hide under the info
+  button on Continue cards.
+- Empty and loading screens, sign-in, Library stats,
+  and section heads share the same bookish style.
+  Light, sepia, dark, and e-ink colours all keep it.
+
+- Search in this book: More menu, type a name, skill,
+  or place. Results show chapter and a short piece of
+  text. Tap one to jump there. Works offline on a
+  downloaded book.
+- Who is this? in the More menu. Name card shows
+  first chapter, other spellings, and first mention.
+  Nothing from chapters ahead. No card yet says so
+  plainly.
+- Book page shows plain offline status: chapters on
+  this device, new chapters waiting. Improved
+  chapters merge on their own.
+- Library reading stats show about how many chapters
+  a day at your pace. Switch in Settings hides stats.
+- Listen keeps speed, sleep timer, and next-chapter
+  continue. Paragraph being read is marked in
+  Quotes and notes.
+
+- Turn on "Scroll instead of pages" and it stays on
+  across chapters. Next chapter, previous chapter,
+  and chapter-list jumps all keep scrolling.
+- Before, the next chapter came back as pages.
+  You had to turn scroll on again.
+- Scroll stays on until you turn it off. It is
+  saved, so reopening the book keeps it too.
+- In scroll mode, tapping the left or right side
+  no longer turns the page. Swipe to scroll.
+  Centre double-tap still shows or hides the bars.
+  A new switch can bring side-tap turns back.
+
 ## 1.15.5 — 2026-12-12
 
 Improved chapters now reach a downloaded book.

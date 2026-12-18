@@ -56,6 +56,8 @@ import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material3.DrawerValue
@@ -117,6 +119,7 @@ import id.zayi.reader.data.FontStore
 import id.zayi.reader.data.ReaderAlignment
 import id.zayi.reader.data.PageBackground
 import id.zayi.reader.data.PageColumns
+import id.zayi.reader.data.BookSearchHit
 import id.zayi.reader.data.ReaderSettings
 import id.zayi.reader.data.TapAction
 import id.zayi.reader.data.db.AnnotationEntity
@@ -128,6 +131,7 @@ import id.zayi.reader.data.forEink
 import id.zayi.reader.data.isDoubleTap
 import id.zayi.reader.data.tapZone
 import id.zayi.reader.data.fullRefreshDue
+import id.zayi.reader.data.shouldReapplyReaderPreferences
 import id.zayi.reader.data.warmActive
 import id.zayi.reader.data.formatRemaining
 import id.zayi.reader.data.findGlossaryInText
@@ -240,6 +244,10 @@ fun ReaderScreen(
         // E-ink colours: paged reading and the large forward
         // tap zone always, whatever colour themes saved.
         .forEink()
+    // Latest settings for callbacks that outlive one recompose,
+    // like the chapter-change preference resend below.
+    val latestReaderSettings =
+        androidx.compose.runtime.rememberUpdatedState(readerSettings)
     val colors = readerColors(readerSettings.theme, readerSettings.background)
     val eink = readerSettings.theme == ReaderTheme.EINK
     val density = LocalDensity.current
@@ -259,6 +267,13 @@ fun ReaderScreen(
     }
     var paragraphs by remember(bookId) { mutableStateOf<List<String>>(emptyList()) }
     var showListenSheet by remember { mutableStateOf(false) }
+    var showSearchSheet by remember { mutableStateOf(false) }
+    var bookSearchQuery by remember(bookId) { mutableStateOf("") }
+    var bookSearchHits by remember(bookId) {
+        mutableStateOf<List<BookSearchHit>>(emptyList())
+    }
+    var bookSearchBusy by remember { mutableStateOf(false) }
+    var bookSearchNote by remember { mutableStateOf<String?>(null) }
     var ttsPlaying by remember { mutableStateOf(false) }
     var ttsParagraph by remember { mutableIntStateOf(0) }
     var ttsChapter by remember(bookId) { mutableLongStateOf(-1L) }
@@ -750,8 +765,11 @@ fun ReaderScreen(
         openBook()
     }
 
-    // Auto day/night flip while reading: push the new theme to Readium.
-    LaunchedEffect(readerSettings.theme, fragment) {
+    // Any reader setting change while reading goes to Readium,
+    // not only the auto day/night theme flip. Scroll mode
+    // toggled in the text sheet must reach the navigator even
+    // when the theme did not change (Zen, 2026-12-18).
+    LaunchedEffect(readerSettings, fragment) {
         fragment?.let { ReadiumGateway.submitPreferences(it, readerSettings) }
     }
 
@@ -788,9 +806,20 @@ fun ReaderScreen(
         val frag = fragment ?: return@LaunchedEffect
         val opened = book ?: return@LaunchedEffect
         val flow = ReadiumGateway.locatorFlow(frag) ?: return@LaunchedEffect
+        var lastChapter: Long? = null
         flow.collect { locator ->
             val pos = ReadiumGateway.positionOf(opened, locator)
             position = pos
+            // Next/previous chapter and chapter-list jumps land
+            // on a page preloaded with the old layout. Send the
+            // settings again so scroll mode stays scroll mode
+            // across chapters until turned off (Zen, 2026-12-18).
+            if (shouldReapplyReaderPreferences(
+                    lastChapter, pos.chapterIndex)) {
+                ReadiumGateway.submitPreferences(
+                    frag, latestReaderSettings.value)
+            }
+            lastChapter = pos.chapterIndex
             if (sessionStartPercent == null) sessionStartPercent = pos.percent
             // Save every page turn. The old throttle (percent moved and
             // 2 s passed) lost the last pages when the app was killed
@@ -1416,6 +1445,62 @@ fun ReaderScreen(
                             )
                             DropdownMenuItem(
                                 text = {
+                                    Text("Search in this book",
+                                        color = colors.text)
+                                },
+                                leadingIcon = {
+                                    Icon(Icons.Filled.Search,
+                                        contentDescription = null,
+                                        tint = colors.text)
+                                },
+                                onClick = {
+                                    showMoreMenu = false
+                                    showSearchSheet = true
+                                },
+                                modifier = Modifier
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    .heightIn(min = 48.dp),
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text("Who is this?",
+                                        color = colors.text)
+                                },
+                                leadingIcon = {
+                                    Icon(Icons.Filled.Person,
+                                        contentDescription = null,
+                                        tint = colors.text)
+                                },
+                                onClick = {
+                                    // Spoiler-safe name card lives
+                                    // in Quotes and notes: first
+                                    // chapter, other spellings,
+                                    // first-mention sentence, all
+                                    // capped at the chapter read.
+                                    showMoreMenu = false
+                                    showNotesSheet = true
+                                    scope.launch {
+                                        annotations =
+                                            app.repository.annotations(bookId)
+                                        val opened = book
+                                        val chapter =
+                                            position?.chapterIndex ?: 0
+                                        if (opened != null) {
+                                            paragraphs =
+                                                withContext(Dispatchers.IO) {
+                                                    ReadiumGateway
+                                                        .chapterParagraphs(
+                                                            opened, chapter)
+                                                }
+                                        }
+                                    }
+                                },
+                                modifier = Modifier
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    .heightIn(min = 48.dp),
+                            )
+                            DropdownMenuItem(
+                                text = {
                                     Text(
                                         if (ttsPlaying) {
                                             "Listen (playing)"
@@ -1924,6 +2009,143 @@ fun ReaderScreen(
                     }
                 }
                 Spacer(Modifier.height(24.dp))
+            }
+        }
+    }
+
+    if (showSearchSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showSearchSheet = false },
+            sheetState = readerSheetState(eink),
+            dragHandle = if (eink) null else {
+                { androidx.compose.material3.BottomSheetDefaults
+                    .DragHandle() }
+            },
+            containerColor = colors.panel, contentColor = colors.text,
+            scrimColor = if (eink) Color.Transparent
+                else MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f),
+            shape = RoundedCornerShape(
+                topStart = if (eink) 0.dp else 12.dp,
+                topEnd = if (eink) 0.dp else 12.dp),
+        ) {
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(
+                    rememberScrollState(),
+                    flingBehavior = einkFlingBehavior(),
+                )
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+            ) {
+                Text("Search in this book",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = colors.text)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Find a name, skill, or place in this book. " +
+                        "Search runs on this device, so a " +
+                        "downloaded book searches offline too.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.muted,
+                )
+                Spacer(Modifier.height(16.dp))
+                OutlinedTextField(
+                    value = bookSearchQuery,
+                    onValueChange = { bookSearchQuery = it },
+                    label = { Text("Name, skill, or place") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                        .heightIn(min = 56.dp),
+                )
+                Spacer(Modifier.height(12.dp))
+                Button(
+                    onClick = {
+                        val opened = book
+                        val query = bookSearchQuery.trim()
+                        if (opened == null || query.isEmpty()) {
+                            bookSearchNote =
+                                "Type a name, skill, or place first."
+                        } else if (!bookSearchBusy) {
+                            bookSearchBusy = true
+                            bookSearchHits = emptyList()
+                            bookSearchNote = "Searching…"
+                            scope.launch {
+                                val hits = withContext(Dispatchers.IO) {
+                                    ReadiumGateway.searchBook(
+                                        opened, query,
+                                    ) { checked, total ->
+                                        scope.launch {
+                                            bookSearchNote =
+                                                "Searching… checked " +
+                                                    "%,d of %,d chapters."
+                                                        .format(checked, total)
+                                        }
+                                    }
+                                }
+                                bookSearchHits = hits
+                                bookSearchBusy = false
+                                bookSearchNote = if (hits.isEmpty()) {
+                                    "No matches in this book."
+                                } else if (hits.size >= 100) {
+                                    "First 100 matches. " +
+                                        "Tap one to jump there."
+                                } else {
+                                    "${hits.size} matches. " +
+                                        "Tap one to jump there."
+                                }
+                            }
+                        }
+                    },
+                    shape = houseButtonShape(),
+                    modifier = Modifier.fillMaxWidth()
+                        .heightIn(min = 56.dp),
+                ) { Text(if (bookSearchBusy) "Searching…" else "Search") }
+                bookSearchNote?.let { note ->
+                    Spacer(Modifier.height(12.dp))
+                    Text(note,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.muted)
+                }
+                Spacer(Modifier.height(8.dp))
+                bookSearchHits.forEach { hit ->
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .padding(vertical = 4.dp)
+                            .background(
+                                colors.panel,
+                                RoundedCornerShape(
+                                    if (eink) 0.dp else 12.dp))
+                            .border(
+                                1.dp, colors.line,
+                                RoundedCornerShape(
+                                    if (eink) 0.dp else 12.dp))
+                            .clickable(role = Role.Button) {
+                                val frag = fragment
+                                val opened = book
+                                if (frag != null && opened != null) {
+                                    contextStrip = null
+                                    ReadiumGateway.goToChapterPosition(
+                                        frag, opened, hit.chapterIndex,
+                                        hit.positionInChapter)
+                                    showSearchSheet = false
+                                }
+                            }
+                            .heightIn(min = 56.dp)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                    ) {
+                        Text(
+                            hit.chapterTitle?.takeIf { it.isNotBlank() }
+                                ?: formatChapterLabel(hit.chapterIndex),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colors.accent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(hit.snippet,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.text)
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
             }
         }
     }
@@ -2459,6 +2681,15 @@ private fun NotesSheet(
                     style = MaterialTheme.typography.bodySmall,
                     color = mutedColor,
                 )
+                if (match.entry.mentions > 0) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Seen %,d times up to here."
+                            .format(match.entry.mentions),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = mutedColor,
+                    )
+                }
                 if (match.alsoWritten.isNotEmpty()) {
                     Spacer(Modifier.height(4.dp))
                     Text(
@@ -2481,6 +2712,15 @@ private fun NotesSheet(
                     }
                 }
             }
+        }
+        if (word.isNotBlank() && glossaryMatch == null) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "No card for this name yet. It may appear " +
+                    "later, or this book has no notes for it.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = mutedColor,
+            )
         }
         Spacer(Modifier.height(8.dp))
         Text(
@@ -3011,6 +3251,11 @@ private fun TextSettingsSheet(
                 "Scroll instead of pages", settings.scroll,
                 textColor, accentColor, panelColor, mutedColor, eink,
             ) { onChange(settings.copy(scroll = it)) }
+            SwitchLine(
+                "Tap sides to turn page in scroll mode",
+                settings.scrollSideTapTurn,
+                textColor, accentColor, panelColor, mutedColor, eink,
+            ) { onChange(settings.copy(scrollSideTapTurn = it)) }
         }
         SwitchLine(
             "Volume keys turn pages", settings.volumeKeys,

@@ -612,15 +612,16 @@ private fun ZayiRoot() {
                                             NavigationBarItem(
                                                 selected = tab == entry,
                                                 onClick = { onTabClick(entry) },
-                                                // Solid accent pill (black in
-                                                // e-ink), never lavender.
+                                                // Quiet raised indicator,
+                                                // copper icon. Never lavender,
+                                                // never a solid copper blob.
                                                 colors = NavigationBarItemDefaults.colors(
                                                     selectedIconColor =
-                                                        MaterialTheme.colorScheme.onPrimary,
+                                                        MaterialTheme.colorScheme.primary,
                                                     selectedTextColor =
                                                         MaterialTheme.colorScheme.onSurface,
                                                     indicatorColor =
-                                                        MaterialTheme.colorScheme.primary,
+                                                        MaterialTheme.colorScheme.surfaceVariant,
                                                     unselectedIconColor =
                                                         MaterialTheme.colorScheme.onSurfaceVariant,
                                                     unselectedTextColor =
@@ -634,7 +635,20 @@ private fun ZayiRoot() {
                                                                 availableUpdateVersion != null,
                                                     )
                                                 },
-                                                label = { Text(entry.label) },
+                                                label = {
+                                                    Text(
+                                                        entry.label,
+                                                        style = MaterialTheme
+                                                            .typography.labelMedium,
+                                                        fontWeight = if (tab == entry) {
+                                                            androidx.compose.ui.text
+                                                                .font.FontWeight.SemiBold
+                                                        } else {
+                                                            androidx.compose.ui.text
+                                                                .font.FontWeight.Medium
+                                                        },
+                                                    )
+                                                },
                                             )
                                         }
                                     }
@@ -660,11 +674,11 @@ private fun ZayiRoot() {
                                                 onClick = { onTabClick(entry) },
                                                 colors = NavigationRailItemDefaults.colors(
                                                     selectedIconColor =
-                                                        MaterialTheme.colorScheme.onPrimary,
+                                                        MaterialTheme.colorScheme.primary,
                                                     selectedTextColor =
                                                         MaterialTheme.colorScheme.onSurface,
                                                     indicatorColor =
-                                                        MaterialTheme.colorScheme.primary,
+                                                        MaterialTheme.colorScheme.surfaceVariant,
                                                     unselectedIconColor =
                                                         MaterialTheme.colorScheme.onSurfaceVariant,
                                                     unselectedTextColor =
@@ -678,7 +692,20 @@ private fun ZayiRoot() {
                                                                 availableUpdateVersion != null,
                                                     )
                                                 },
-                                                label = { Text(entry.label) },
+                                                label = {
+                                                    Text(
+                                                        entry.label,
+                                                        style = MaterialTheme
+                                                            .typography.labelMedium,
+                                                        fontWeight = if (tab == entry) {
+                                                            androidx.compose.ui.text
+                                                                .font.FontWeight.SemiBold
+                                                        } else {
+                                                            androidx.compose.ui.text
+                                                                .font.FontWeight.Medium
+                                                        },
+                                                    )
+                                                },
                                             )
                                         }
                                     }

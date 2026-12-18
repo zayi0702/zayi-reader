@@ -42,6 +42,8 @@ data class ReaderSettings(
     val pageMargins: Double = 1.0,
     val serif: Boolean = true,
     val scroll: Boolean = false,
+    /** Side taps turn pages in scroll mode. Off: swipe only (Zen, 2026-12-18). */
+    val scrollSideTapTurn: Boolean = false,
     val volumeKeys: Boolean = true,
     // V1.x display depth (Moon+ adopt list, 2026-12-07).
     /** Vertical space between paragraphs, in em. 0 is tight. */
@@ -140,6 +142,8 @@ data class AppSettings(
     /** Measured reading pace, words per minute. Starts at a plain guess
      *  and moves toward the real pace as reading sessions are measured. */
     val paceWpm: Double = 250.0,
+    /** Show reading stats in Library. Toggle, never removed. */
+    val showStats: Boolean = true,
     /** The one-time e-ink colours prompt was answered. Never ask again. */
     val einkPromptAnswered: Boolean = false,
 )
@@ -177,6 +181,7 @@ class SettingsStore(context: Context) {
                 pageMargins = prefs.getFloat("page_margins", 1.0f).toDouble(),
                 serif = serif,
                 scroll = prefs.getBoolean("scroll", false),
+                scrollSideTapTurn = prefs.getBoolean("scroll_side_tap_turn", false),
                 volumeKeys = prefs.getBoolean("volume_keys", true),
                 paragraphSpacing = prefs.getFloat("paragraph_spacing", 0.6f).toDouble(),
                 paragraphIndent = prefs.getFloat("paragraph_indent", 1.0f).toDouble(),
@@ -234,6 +239,7 @@ class SettingsStore(context: Context) {
             dayStartHour = prefs.getInt("day_start_hour", 7).coerceIn(0, 23),
             nightStartHour = prefs.getInt("night_start_hour", 19).coerceIn(0, 23),
             paceWpm = prefs.getFloat("pace_wpm", 250f).toDouble().coerceIn(60.0, 1200.0),
+            showStats = prefs.getBoolean("show_stats", true),
             einkPromptAnswered = prefs.getBoolean("eink_prompt_answered", false),
         )
     }
@@ -270,6 +276,7 @@ class SettingsStore(context: Context) {
             .putFloat("page_margins", next.reader.pageMargins.toFloat())
             .putBoolean("serif", next.reader.serif)
             .putBoolean("scroll", next.reader.scroll)
+            .putBoolean("scroll_side_tap_turn", next.reader.scrollSideTapTurn)
             .putBoolean("volume_keys", next.reader.volumeKeys)
             .putFloat("paragraph_spacing", next.reader.paragraphSpacing.toFloat())
             .putFloat("paragraph_indent", next.reader.paragraphIndent.toFloat())
@@ -321,6 +328,7 @@ class SettingsStore(context: Context) {
             .putInt("day_start_hour", next.dayStartHour)
             .putInt("night_start_hour", next.nightStartHour)
             .putFloat("pace_wpm", next.paceWpm.toFloat())
+            .putBoolean("show_stats", next.showStats)
             .putBoolean("eink_prompt_answered", next.einkPromptAnswered)
             .apply()
     }
@@ -351,7 +359,14 @@ data class TapZone(val action: TapAction, val centre: Boolean)
  * could never show or hide the bars (Zen, 2026-12-11).
  */
 fun tapZone(xFraction: Float, settings: ReaderSettings): TapZone =
-    if (settings.einkZones) when {
+    if (settings.scroll && !settings.scrollSideTapTurn) when {
+        // Scroll mode: side taps do nothing, swipe scrolls.
+        // Centre still reaches the bars (Zen, 2026-12-18:
+        // left/right taps kept turning pages while scrolling).
+        xFraction < 0.25f -> TapZone(TapAction.OFF, centre = false)
+        xFraction > 0.75f -> TapZone(TapAction.OFF, centre = false)
+        else -> TapZone(settings.tapCentre, centre = true)
+    } else if (settings.einkZones) when {
         xFraction < 0.2f -> TapZone(TapAction.BACK, centre = false)
         xFraction > 0.65f -> TapZone(TapAction.FORWARD, centre = false)
         else -> TapZone(TapAction.BARS, centre = true)
@@ -371,6 +386,20 @@ fun doubleTapWindowMs(eink: Boolean): Long = if (eink) 900L else 400L
 /** True when a centre tap at [nowMs] completes a double tap. */
 fun isDoubleTap(lastTapMs: Long, nowMs: Long, eink: Boolean): Boolean =
     lastTapMs > 0L && nowMs - lastTapMs in 1..doubleTapWindowMs(eink)
+
+/**
+ * True when reader preferences must be sent to Readium again
+ * because the chapter changed. The next chapter page is
+ * preloaded with the layout from before, so a scroll-mode
+ * toggle only changed the chapter on screen and the next
+ * chapter came back as pages (Zen, 2026-12-18). Re-sending
+ * on every chapter change keeps scroll mode until the
+ * reader turns it off. Same chapter: no resend, scrolling
+ * inside a chapter must not reflow under the reader.
+ */
+fun shouldReapplyReaderPreferences(
+    lastChapter: Long?, chapter: Long,
+): Boolean = lastChapter != null && lastChapter != chapter
 
 /** True when a ghosting full refresh is due after [turns] turns. */
 fun fullRefreshDue(turns: Int, every: Int): Boolean =

@@ -1,6 +1,9 @@
 package id.zayi.reader.ui.login
 
 import android.os.Build
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,11 +15,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
@@ -33,6 +39,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
@@ -211,6 +219,30 @@ fun LoginScreen(onLoggedIn: () -> Unit) {
             ).padding(24.dp),
     ) {
         Spacer(Modifier.height(48.dp))
+        // Brand mark: copper book medallion, serif name.
+        val markShape = if (LocalEink.current) {
+            RoundedCornerShape(0.dp)
+        } else CircleShape
+        Box(
+            Modifier.size(64.dp)
+                .shadow(
+                    elevation = if (LocalEink.current) 0.dp else 4.dp,
+                    shape = markShape)
+                .clip(markShape)
+                .background(MaterialTheme.colorScheme.primary, markShape)
+                .border(
+                    if (LocalEink.current) 2.dp else 1.dp,
+                    MaterialTheme.colorScheme.primary, markShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.AutoMirrored.Filled.MenuBook,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.size(30.dp),
+            )
+        }
+        Spacer(Modifier.height(20.dp))
         Text("Zayi Reader", style = MaterialTheme.typography.headlineMedium)
         Spacer(Modifier.height(8.dp))
         Text(
@@ -423,7 +455,7 @@ fun LoginScreen(onLoggedIn: () -> Unit) {
                 useToken -> "Connect"
                 else -> "Sign in"
             },
-            enabled = !busy,
+            enabled = !busy, loading = busy,
         ) {
             if (useToken) submitTokenLogin() else submitIdLogin()
         }

@@ -3,7 +3,9 @@ package id.zayi.reader.reader
 import android.content.Context
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentFactory
+import id.zayi.reader.data.BookSearchHit
 import id.zayi.reader.data.ReaderSettings
+import id.zayi.reader.data.searchSnippets
 import id.zayi.reader.ui.ReaderTheme
 import id.zayi.reader.ui.readerColors
 import kotlinx.coroutines.flow.StateFlow
@@ -381,6 +383,62 @@ object ReadiumGateway {
                 ?.toString(Charsets.UTF_8)
         }.getOrNull() ?: return emptyList()
         return extractParagraphs(html)
+    }
+
+    /**
+     * Search the whole open book on this device. Works
+     * offline on a downloaded book; no server needed.
+     * Reads each chapter once, stops at [maxHits] hits,
+     * reports chapters checked through [onProgress] so
+     * the sheet can show plain progress. Call from IO.
+     */
+    suspend fun searchBook(
+        book: OpenedBook,
+        query: String,
+        maxHits: Int = 100,
+        onProgress: (checked: Int, total: Int) -> Unit = { _, _ -> },
+    ): List<BookSearchHit> {
+        val hits = mutableListOf<BookSearchHit>()
+        val seenHref = mutableSetOf<String>()
+        for ((index, entry) in book.chapters.withIndex()) {
+            if (hits.size >= maxHits) break
+            if (index % 25 == 0) onProgress(index, book.chapters.size)
+            val href = entry.href.substringBefore('#')
+            if (!seenHref.add(href)) continue
+            val link = book.readingOrder.firstOrNull {
+                it.href.toString().substringBefore('#') == href
+            } ?: continue
+            val html = runCatching {
+                book.publication.get(link)?.read()?.getOrNull()
+                    ?.toString(Charsets.UTF_8)
+            }.getOrNull() ?: continue
+            val text = extractParagraphs(html).joinToString("\n")
+            for ((snippet, position) in searchSnippets(
+                text, query, maxHits = 3)) {
+                hits += BookSearchHit(
+                    chapterIndex = index.toLong(),
+                    chapterTitle = entry.title,
+                    snippet = snippet,
+                    positionInChapter = position,
+                )
+                if (hits.size >= maxHits) break
+            }
+        }
+        onProgress(book.chapters.size, book.chapters.size)
+        return hits
+    }
+
+    /** Jump to a place inside a chapter, for search hits. */
+    fun goToChapterPosition(
+        fragment: Fragment,
+        book: OpenedBook,
+        chapterIndex: Long,
+        positionInChapter: Double,
+    ): Boolean {
+        val nav = fragment as? EpubNavigatorFragment ?: return false
+        val locator = locatorForChapter(
+            book, chapterIndex, positionInChapter) ?: return false
+        return nav.go(locator, animated = false)
     }
 
     internal fun extractParagraphs(html: String): List<String> {

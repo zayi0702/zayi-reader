@@ -22,10 +22,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -43,6 +47,7 @@ import id.zayi.reader.ZayiApp
 import id.zayi.reader.data.BookCard
 import id.zayi.reader.data.newChaptersLabel
 import id.zayi.reader.data.chaptersPerDay
+import id.zayi.reader.data.offlineStatusText
 import id.zayi.reader.data.api.AUTH_ENDED_MESSAGE
 import id.zayi.reader.data.api.BookDetailDto
 import id.zayi.reader.data.api.isAuthError
@@ -96,6 +101,7 @@ fun DetailScreen(
     var planDays by remember(bookId) { mutableStateOf(30) }
     var downloaded by remember(bookId) { mutableStateOf(false) }
     var pendingChapters by remember(bookId) { mutableStateOf(0L) }
+    var heldChapters by remember(bookId) { mutableStateOf(0L) }
     var downloadProgress by remember(bookId) { mutableStateOf<Float?>(null) }
     var error by remember(bookId) { mutableStateOf<String?>(null) }
     var notice by remember(bookId) { mutableStateOf<String?>(null) }
@@ -116,6 +122,7 @@ fun DetailScreen(
             // New chapters since this copy was downloaded. The
             // button below fetches only those, never the whole book.
             val held = app.repository.downloadedChapters(bookId)
+            heldChapters = held
             pendingChapters = if (downloaded && held > 0) {
                 (detail!!.chapters - held).coerceAtLeast(0)
             } else 0
@@ -211,7 +218,17 @@ fun DetailScreen(
                         d?.effectiveTranslationQuality,
                 )
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                    BookCover(card, Modifier.width(132.dp).aspectRatio(2f / 3f))
+                    BookCover(
+                        card,
+                        Modifier.width(132.dp).aspectRatio(2f / 3f)
+                            .shadow(
+                                elevation = if (LocalEink.current) {
+                                    0.dp
+                                } else 8.dp,
+                                shape = RoundedCornerShape(
+                                    if (LocalEink.current) 0.dp else 12.dp),
+                            ),
+                    )
                     Spacer(Modifier.width(16.dp))
                     Column(Modifier.weight(1f)) {
                         Text(title, style = MaterialTheme.typography.headlineMedium)
@@ -365,6 +382,7 @@ fun DetailScreen(
                         if ((localPercent ?: d?.progress?.normalizedPercent
                                 ?: card.progressPercent ?: 0.0) > 0)
                             "Continue reading" else "Read",
+                        icon = Icons.AutoMirrored.Filled.MenuBook,
                     ) { onRead(bookId) }
                     Spacer(Modifier.height(12.dp))
                     if (downloadProgress != null) {
@@ -378,7 +396,8 @@ fun DetailScreen(
                         if (pendingChapters > 0) {
                             SecondaryAction(
                                 "Get ${newChaptersLabel(pendingChapters)}",
-                                enabled = !busy,
+                                enabled = !busy, loading = busy,
+                                icon = Icons.Filled.Download,
                             ) {
                                 scope.launch {
                                     busy = true; notice = null
@@ -408,6 +427,19 @@ fun DetailScreen(
                             }
                             Spacer(Modifier.height(12.dp))
                         }
+                        // Plain offline status: chapters held,
+                        // chapters waiting, improved text state.
+                        // No hashes or technical fields.
+                        Text(
+                            offlineStatusText(
+                                heldChapters,
+                                detail?.chapters ?: card.chapters,
+                                pendingChapters,
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(4.dp))
                         // Plain text, not a dead button.
                         Text(
                             "On this device. You can read offline.",
@@ -419,7 +451,8 @@ fun DetailScreen(
                         if (pendingChapters <= 0) {
                             SecondaryAction(
                                 "Check for improved chapters",
-                                enabled = !busy,
+                                enabled = !busy, loading = busy,
+                                icon = Icons.Filled.Refresh,
                             ) {
                                 scope.launch {
                                     busy = true; notice = null
@@ -452,7 +485,10 @@ fun DetailScreen(
                             confirmDeleteDownload = true
                         }
                     } else {
-                        SecondaryAction("Download for offline", enabled = !busy) {
+                        SecondaryAction(
+                            "Download for offline", enabled = !busy,
+                            loading = busy, icon = Icons.Filled.Download,
+                        ) {
                             scope.launch {
                                 busy = true; notice = null; downloadProgress = 0f
                                 try {

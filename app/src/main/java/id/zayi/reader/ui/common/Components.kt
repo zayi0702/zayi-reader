@@ -1,10 +1,17 @@
 package id.zayi.reader.ui.common
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -34,22 +41,27 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ColorMatrix
@@ -83,7 +95,12 @@ import id.zayi.reader.ui.LocalEink
  * a loaded cover (films-site stacking bug, 6 Dec 2026).
  */
 @Composable
-fun BookCover(book: BookCard, modifier: Modifier = Modifier) {
+fun BookCover(
+    book: BookCard, modifier: Modifier = Modifier,
+    // Space kept clear at the top right for an overlay button,
+    // so a chip never slides under it and clips ("Proofrea").
+    topEndReserve: Dp = 0.dp,
+) {
     val context = LocalContext.current
     val app = context.applicationContext as? ZayiApp
     val appSettings = app?.settings?.state?.collectAsState()?.value
@@ -134,7 +151,7 @@ fun BookCover(book: BookCard, modifier: Modifier = Modifier) {
             Spacer(Modifier.height(8.dp))
             Box(
                 Modifier.width(32.dp).height(2.dp)
-                    .background(MaterialTheme.colorScheme.outline),
+                    .background(MaterialTheme.colorScheme.primary),
             )
         }
         Icon(
@@ -181,6 +198,22 @@ fun BookCover(book: BookCard, modifier: Modifier = Modifier) {
                 modifier = Modifier.fillMaxSize(),
             )
         }
+        // Spine edge: a dark hinge line and a light fold line
+        // at the left, so the cover reads as a bound book, not
+        // a flat tile. E-ink keeps a plain hard border only.
+        if (!LocalEink.current) {
+            Box(
+                Modifier.align(Alignment.CenterStart)
+                    .fillMaxHeight().width(3.dp)
+                    .background(Color.Black.copy(alpha = 0.22f)),
+            )
+            Box(
+                Modifier.align(Alignment.CenterStart)
+                    .padding(start = 3.dp)
+                    .fillMaxHeight().width(1.dp)
+                    .background(Color.White.copy(alpha = 0.10f)),
+            )
+        }
         // Top-left chips stack: New first, proofread or MTL
         // under it. The rating bar owns the bottom. The info
         // button owns the top right on Continue cards. This
@@ -208,7 +241,16 @@ fun BookCover(book: BookCard, modifier: Modifier = Modifier) {
             (showNewChip || proofBadge != null)) {
             Column(
                 Modifier.align(Alignment.TopStart)
-                    .padding(if (narrowCover) 6.dp else 8.dp),
+                    .padding(
+                        start = if (narrowCover) 6.dp else 8.dp,
+                        // With an info button at the top right,
+                        // chips sit below it at full width. Beside
+                        // it, "Proofread" ellipsised to "Proofr...".
+                        top = if (topEndReserve > 0.dp) {
+                            54.dp
+                        } else if (narrowCover) 6.dp else 8.dp,
+                        end = 8.dp,
+                    ),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 if (showNewChip) {
@@ -329,6 +371,7 @@ private fun CoverChip(
                 else -> Color.White
             },
             maxLines = 1, softWrap = false,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -351,10 +394,16 @@ fun ThinProgressBar(
     val shown = if (LocalEink.current) {
         (fraction.coerceIn(0f, 1f) * 20).toInt() / 20f
     } else fraction.coerceIn(0f, 1f)
-    Box(modifier.fillMaxWidth().height(3.dp).background(trackColor)) {
+    val barShape = RoundedCornerShape(
+        if (LocalEink.current) 0.dp else 2.dp)
+    Box(
+        modifier.fillMaxWidth().height(4.dp)
+            .clip(barShape).background(trackColor),
+    ) {
         Box(
             Modifier.fillMaxHeight()
                 .fillMaxWidth(shown)
+                .clip(barShape)
                 .background(color),
         )
     }
@@ -411,21 +460,36 @@ fun BookRowCard(
     onInfoClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
-    val cardShape = RoundedCornerShape(if (LocalEink.current) 0.dp else House.Radius)
+    val eink = LocalEink.current
+    val cardShape = RoundedCornerShape(if (eink) 0.dp else House.Radius)
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val cardScale by animateFloatAsState(
+        targetValue = if (pressed && !eink && !rememberReducedMotion()) 0.98f else 1f,
+        animationSpec = tween(120), label = "cardScale",
+    )
     Column(
         Modifier.width(132.dp)
+            .scale(cardScale)
             .clip(cardShape)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .border(1.dp, MaterialTheme.colorScheme.outline, cardShape)
             .combinedClickable(
+                interactionSource = interaction,
+                indication = if (eink) null else ripple(),
                 onClick = onClick,
                 onLongClick = onInfoClick,
                 role = Role.Button,
-            )
-            .padding(6.dp),
+            ),
     ) {
         Box(Modifier.fillMaxWidth()) {
-            BookCover(book, Modifier.fillMaxWidth().aspectRatio(2f / 3f))
+            BookCover(
+                book,
+                Modifier.fillMaxWidth().aspectRatio(2f / 3f)
+                    .shadow(
+                        elevation = if (eink) 0.dp else 6.dp,
+                        shape = cardShape,
+                    ),
+                topEndReserve = if (onInfoClick != null) 46.dp else 0.dp,
+            )
             if (onInfoClick != null) {
                 // 48dp target, 32dp visual circle with a boundary
                 // line, so it covers less of the cover art.
@@ -433,23 +497,22 @@ fun BookRowCard(
                     onClick = onInfoClick,
                     modifier = Modifier.align(Alignment.TopEnd)
                         .padding(2.dp).size(
-                            if (LocalEink.current) 52.dp
-                            else House.MinTarget),
+                            if (eink) 52.dp else House.MinTarget),
                 ) {
-                    val infoShape = if (LocalEink.current) {
+                    val infoShape = if (eink) {
                         RoundedCornerShape(0.dp)
                     } else CircleShape
                     Box(
                         Modifier.size(32.dp).clip(infoShape)
                             .background(
-                                if (LocalEink.current) {
+                                if (eink) {
                                     MaterialTheme.colorScheme.surface
                                 } else {
                                     MaterialTheme.colorScheme.surface
                                         .copy(alpha = 0.92f)
                                 })
                             .border(
-                                if (LocalEink.current) 2.dp else 1.dp,
+                                if (eink) 2.dp else 1.dp,
                                 MaterialTheme.colorScheme.outline,
                                 infoShape),
                         contentAlignment = Alignment.Center,
@@ -470,7 +533,7 @@ fun BookRowCard(
         Text(
             book.title, style = MaterialTheme.typography.titleMedium,
             maxLines = 2, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.height(
+            modifier = Modifier.padding(horizontal = 2.dp).height(
                 textAreaHeight(
                     MaterialTheme.typography.titleMedium, 2)),
         )
@@ -513,15 +576,31 @@ fun BookRowCard(
  */
 @Composable
 fun BookGridCard(book: BookCard, onClick: () -> Unit) {
-    val cardShape = RoundedCornerShape(if (LocalEink.current) 0.dp else House.Radius)
+    val eink = LocalEink.current
+    val cardShape = RoundedCornerShape(if (eink) 0.dp else House.Radius)
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val cardScale by animateFloatAsState(
+        targetValue = if (pressed && !eink && !rememberReducedMotion()) 0.98f else 1f,
+        animationSpec = tween(120), label = "gridCardScale",
+    )
     Column(
-        Modifier.clip(cardShape)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .border(1.dp, MaterialTheme.colorScheme.outline, cardShape)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 6.dp),
+        Modifier.scale(cardScale)
+            .clip(cardShape)
+            .clickable(
+                interactionSource = interaction,
+                indication = if (eink) null else ripple(),
+                role = Role.Button, onClick = onClick,
+            ),
     ) {
-        BookCover(book, Modifier.fillMaxWidth().aspectRatio(2f / 3f))
+        BookCover(
+            book,
+            Modifier.fillMaxWidth().aspectRatio(2f / 3f)
+                .shadow(
+                    elevation = if (eink) 0.dp else 6.dp,
+                    shape = cardShape,
+                ),
+        )
         Spacer(Modifier.height(House.BoxGap))
         // Fixed two-line title area, fixed fact lines
         // below. Grid cards in a row stay the same
@@ -530,27 +609,180 @@ fun BookGridCard(book: BookCard, onClick: () -> Unit) {
             book.seriesTitle ?: book.title,
             style = MaterialTheme.typography.titleSmall,
             maxLines = 2, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.height(
+            modifier = Modifier.padding(horizontal = 2.dp).height(
                 textAreaHeight(
                     MaterialTheme.typography.titleSmall, 2)),
         )
-        CardFact(
-            when {
-                book.seriesCount > 1 -> "${book.seriesCount} volumes"
-                book.volumeLabel != null -> book.volumeLabel
-                else -> statusLabel(book.status)
-            },
-        )
-        CardFact("${formatChaptersShort(book.chapters)} · ${formatSize(book.sizeBytes)}")
+        Box(Modifier.padding(horizontal = 2.dp)) {
+            Column {
+                CardFact(
+                    when {
+                        book.seriesCount > 1 -> "${book.seriesCount} volumes"
+                        book.volumeLabel != null -> book.volumeLabel
+                        else -> statusLabel(book.status)
+                    },
+                )
+                CardFact("${formatChaptersShort(book.chapters)} · ${formatSize(book.sizeBytes)}")
+            }
+        }
     }
 }
 
 @Composable
 fun SectionTitle(text: String) {
-    Text(
-        text, style = MaterialTheme.typography.titleLarge,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp),
+    Row(
+        Modifier.padding(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // Copper spine tick: the identity mark on every shelf.
+        Box(
+            Modifier.width(if (LocalEink.current) 4.dp else 3.dp)
+                .height(22.dp)
+                .clip(RoundedCornerShape(
+                    if (LocalEink.current) 0.dp else 2.dp))
+                .background(MaterialTheme.colorScheme.primary),
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(text, style = MaterialTheme.typography.titleLarge)
+    }
+}
+
+/**
+ * Reduced motion: the system animator scale is 0. Buttons and
+ * cards then change state in one frame, like e-ink.
+ */
+@Composable
+fun rememberReducedMotion(): Boolean {
+    val context = LocalContext.current
+    return remember(context) {
+        android.provider.Settings.Global.getFloat(
+            context.contentResolver,
+            android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
+            1f,
+        ) == 0f
+    }
+}
+
+/**
+ * One premium button surface for the whole app. Every state is
+ * designed, not a Material default: pressed darkens, drops the
+ * shadow and scales to 0.98; hover lifts with a light wash;
+ * keyboard focus gets a 2dp accent border; disabled fades and
+ * does not click; loading shows a spinner beside the label and
+ * does not click. E-ink and reduced motion: no scale, no
+ * ripple, state change in one frame. Targets are 48dp or more,
+ * 52-56dp on e-ink.
+ */
+@Composable
+fun HouseButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    loading: Boolean = false,
+    primary: Boolean = false,
+    quiet: Boolean = false,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val eink = LocalEink.current
+    val reduced = rememberReducedMotion()
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val focused by interaction.collectIsFocusedAsState()
+    val hovered by interaction.collectIsHoveredAsState()
+    val shape = RoundedCornerShape(
+        if (eink) 0.dp else House.RadiusButton)
+    val container = when {
+        primary -> MaterialTheme.colorScheme.primary
+        quiet -> MaterialTheme.colorScheme.surfaceVariant
+        else -> MaterialTheme.colorScheme.surface
+    }
+    val contentColor = when {
+        primary -> MaterialTheme.colorScheme.onPrimary
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    val borderColor = when {
+        focused && enabled -> MaterialTheme.colorScheme.primary
+        primary -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.outline
+    }
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled && !loading && !eink && !reduced) {
+            0.98f
+        } else 1f,
+        animationSpec = tween(120), label = "buttonScale",
     )
+    Box(
+        modifier
+            .scale(scale)
+            .alpha(if (enabled) 1f else 0.55f)
+            .shadow(
+                elevation = when {
+                    eink || !enabled || pressed -> 0.dp
+                    primary -> 3.dp
+                    quiet -> 0.dp
+                    else -> 1.dp
+                },
+                shape = shape,
+            )
+            .clip(shape)
+            .background(container, shape)
+            .border(
+                width = when {
+                    eink -> 2.dp
+                    focused && enabled -> 2.dp
+                    else -> 1.dp
+                },
+                color = borderColor, shape = shape,
+            )
+            .clickable(
+                interactionSource = interaction,
+                indication = if (eink) null
+                    else ripple(color = contentColor),
+                enabled = enabled && !loading,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .heightIn(
+                min = when {
+                    eink && !quiet -> House.EinkRow
+                    eink -> House.EinkTarget
+                    quiet -> House.MinTarget
+                    else -> 52.dp
+                })
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        // State wash over the container, under the label.
+        if (enabled && (pressed || hovered) && !eink) {
+            Box(
+                Modifier.matchParentSize()
+                    .background(
+                        if (pressed) {
+                            Color.Black.copy(alpha = 0.14f)
+                        } else {
+                            Color.White.copy(alpha = 0.07f)
+                        },
+                        shape,
+                    ),
+            )
+        }
+        CompositionLocalProvider(LocalContentColor provides contentColor) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement =
+                    Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            ) {
+                if (loading && !eink) {
+                    CircularProgressIndicator(
+                        color = contentColor,
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                    )
+                }
+                content()
+            }
+        }
+    }
 }
 
 @Composable
@@ -560,10 +792,30 @@ fun EmptyState(
     onSecond: (() -> Unit)? = null,
 ) {
     Column(
-        Modifier.fillMaxWidth().heightIn(min = 280.dp).padding(32.dp),
+        Modifier.fillMaxWidth().heightIn(min = 300.dp).padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
+        // Book medallion: a quiet ring with the book mark.
+        val medallionShape = if (LocalEink.current) {
+            RoundedCornerShape(0.dp)
+        } else CircleShape
+        Box(
+            Modifier.size(72.dp).clip(medallionShape)
+                .background(MaterialTheme.colorScheme.surface)
+                .border(
+                    if (LocalEink.current) 2.dp else 1.dp,
+                    MaterialTheme.colorScheme.outline, medallionShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.AutoMirrored.Filled.MenuBook,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(32.dp),
+            )
+        }
+        Spacer(Modifier.height(20.dp))
         Text(title, style = MaterialTheme.typography.titleLarge,
             textAlign = TextAlign.Center)
         Spacer(Modifier.height(8.dp))
@@ -571,28 +823,27 @@ fun EmptyState(
             body, style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
+            modifier = Modifier.widthIn(max = 420.dp),
         )
         if (actionLabel != null && onAction != null) {
-            Spacer(Modifier.height(16.dp))
-            Button(
-                onClick = onAction,
-                shape = RoundedCornerShape(if (LocalEink.current) 0.dp else House.Radius),
-                modifier = Modifier.heightIn(min = House.MinTarget),
+            Spacer(Modifier.height(24.dp))
+            HouseButton(
+                onClick = onAction, primary = true,
+                modifier = Modifier.widthIn(min = 220.dp),
             ) {
-                Text(actionLabel)
+                Text(actionLabel,
+                    style = MaterialTheme.typography.labelLarge)
             }
         }
         if (secondLabel != null && onSecond != null) {
-            Spacer(Modifier.height(8.dp))
-            OutlinedButton(
+            Spacer(Modifier.height(12.dp))
+            HouseButton(
                 onClick = onSecond,
-                shape = RoundedCornerShape(if (LocalEink.current) 0.dp else House.Radius),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                colors = androidx.compose.material3.ButtonDefaults
-                    .outlinedButtonColors(
-                        contentColor = MaterialTheme.colorScheme.onSurface),
-                modifier = Modifier.heightIn(min = House.MinTarget),
-            ) { Text(secondLabel) }
+                modifier = Modifier.widthIn(min = 220.dp),
+            ) {
+                Text(secondLabel,
+                    style = MaterialTheme.typography.labelLarge)
+            }
         }
     }
 }
@@ -612,20 +863,29 @@ fun ErrorState(
 @Composable
 fun LoadingState(label: String = "Loading") {
     Column(
-        Modifier.fillMaxWidth().heightIn(min = 200.dp).padding(32.dp),
+        Modifier.fillMaxWidth().heightIn(min = 220.dp).padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         if (LocalEink.current) {
             Text(label, style = MaterialTheme.typography.bodyLarge)
         } else {
-            CircularProgressIndicator(
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(56.dp),
-                strokeWidth = 5.dp,
-            )
-            Spacer(Modifier.height(12.dp))
-            Text(label, style = MaterialTheme.typography.bodyLarge)
+            Box(
+                Modifier.size(72.dp).clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant,
+                        CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator(
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(36.dp),
+                    strokeWidth = 4.dp,
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+            Text(label, style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -646,7 +906,7 @@ fun SkeletonRow(showProgress: Boolean = false) {
         if (LocalEink.current) 0.dp else 6.dp)
     Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         repeat(4) {
-            Column(Modifier.width(132.dp).padding(6.dp)) {
+            Column(Modifier.width(132.dp)) {
                 Box(
                     Modifier.fillMaxWidth().aspectRatio(2f / 3f)
                         .clip(RoundedCornerShape(if (LocalEink.current) 0.dp else House.Radius))
@@ -656,6 +916,7 @@ fun SkeletonRow(showProgress: Boolean = false) {
                 Box(Modifier.fillMaxWidth().height(titleHeight)
                     .clip(barShape)
                     .background(MaterialTheme.colorScheme.surfaceVariant))
+                Spacer(Modifier.height(4.dp))
                 Box(Modifier.width(80.dp).height(factHeight)
                     .clip(barShape)
                     .background(MaterialTheme.colorScheme.surfaceVariant))
@@ -664,7 +925,7 @@ fun SkeletonRow(showProgress: Boolean = false) {
                     .background(MaterialTheme.colorScheme.surfaceVariant))
                 if (showProgress) {
                     Spacer(Modifier.height(4.dp))
-                    Box(Modifier.fillMaxWidth().height(3.dp)
+                    Box(Modifier.fillMaxWidth().height(4.dp)
                         .background(
                             MaterialTheme.colorScheme.surfaceVariant))
                     Box(Modifier.width(80.dp).height(factHeight)
@@ -682,14 +943,20 @@ fun PrimaryAction(
     text: String,
     enabled: Boolean = true,
     modifier: Modifier = Modifier.fillMaxWidth(),
+    loading: Boolean = false,
+    icon: ImageVector? = null,
     onClick: () -> Unit,
 ) {
-    Button(
-        onClick = onClick, enabled = enabled,
-        modifier = modifier.heightIn(
-            min = if (LocalEink.current) 56.dp else House.MinTarget),
-        shape = RoundedCornerShape(if (LocalEink.current) 0.dp else House.Radius),
-    ) { Text(text, style = MaterialTheme.typography.labelLarge) }
+    HouseButton(
+        onClick = onClick, enabled = enabled, loading = loading,
+        primary = true, modifier = modifier,
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null,
+                modifier = Modifier.size(20.dp))
+        }
+        Text(text, style = MaterialTheme.typography.labelLarge)
+    }
 }
 
 @Composable
@@ -697,22 +964,22 @@ fun SecondaryAction(
     text: String,
     enabled: Boolean = true,
     modifier: Modifier = Modifier.fillMaxWidth(),
+    loading: Boolean = false,
+    icon: ImageVector? = null,
     onClick: () -> Unit,
 ) {
     // Secondary text is the text colour, not copper. Copper is
     // for the primary action and the selected state only.
-    OutlinedButton(
-        onClick = onClick, enabled = enabled,
-        modifier = modifier.heightIn(
-            min = if (LocalEink.current) 56.dp else House.MinTarget),
-        shape = RoundedCornerShape(if (LocalEink.current) 0.dp else House.Radius),
-        border = BorderStroke(
-            if (LocalEink.current) 2.dp else 1.dp,
-            MaterialTheme.colorScheme.outline),
-        colors = androidx.compose.material3.ButtonDefaults
-            .outlinedButtonColors(
-                contentColor = MaterialTheme.colorScheme.onSurface),
-    ) { Text(text, style = MaterialTheme.typography.labelLarge) }
+    HouseButton(
+        onClick = onClick, enabled = enabled, loading = loading,
+        modifier = modifier,
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null,
+                modifier = Modifier.size(20.dp))
+        }
+        Text(text, style = MaterialTheme.typography.labelLarge)
+    }
 }
 
 /**
@@ -725,35 +992,19 @@ fun HouseTextButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    loading: Boolean = false,
     content: @Composable RowScope.() -> Unit,
 ) {
-    OutlinedButton(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier.heightIn(
-            min = if (LocalEink.current) 52.dp else House.MinTarget),
-        shape = RoundedCornerShape(if (LocalEink.current) 0.dp else House.Radius),
-        border = BorderStroke(
-            if (LocalEink.current) 2.dp else 1.dp,
-            MaterialTheme.colorScheme.outline),
-        colors = androidx.compose.material3.ButtonDefaults
-            .outlinedButtonColors(
-                containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                disabledContainerColor =
-                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                disabledContentColor =
-                    MaterialTheme.colorScheme.onSurfaceVariant,
-            ),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-        content = content,
+    HouseButton(
+        onClick = onClick, enabled = enabled, loading = loading,
+        quiet = true, modifier = modifier, content = content,
     )
 }
 
-/** House button shape: radius 12, square in e-ink. Never a pill. */
+/** House button shape: radius 14, square in e-ink. Never a pill. */
 @Composable
 fun houseButtonShape() =
-    RoundedCornerShape(if (LocalEink.current) 0.dp else House.Radius)
+    RoundedCornerShape(if (LocalEink.current) 0.dp else House.RadiusButton)
 
 /**
  * One choice control for the whole app. Equal segments in a panel,
@@ -782,12 +1033,20 @@ fun SegmentedChoice(
     ) {
         labels.forEachIndexed { index, label ->
             val selected = index == selectedIndex
+            val segInteraction = remember { MutableInteractionSource() }
+            val segPressed by segInteraction.collectIsPressedAsState()
             Box(
                 Modifier.weight(1f)
                     .heightIn(min = if (LocalEink.current) 52.dp else 48.dp)
+                    .shadow(
+                        elevation = if (selected && !LocalEink.current && !segPressed) 2.dp else 0.dp,
+                        shape = shape,
+                    )
                     .clip(shape)
                     .background(if (selected) selectedColor else Color.Transparent)
                     .selectable(
+                        interactionSource = segInteraction,
+                        indication = if (LocalEink.current) null else ripple(),
                         selected = selected, role = Role.RadioButton,
                     ) { onSelect(index) }
                     .padding(horizontal = 4.dp, vertical = 8.dp),

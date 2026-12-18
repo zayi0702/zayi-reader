@@ -14,6 +14,10 @@ import id.zayi.reader.data.forEink
 import id.zayi.reader.data.isDoubleTap
 import id.zayi.reader.data.tapZone
 import id.zayi.reader.data.fullRefreshDue
+import id.zayi.reader.data.shouldReapplyReaderPreferences
+import id.zayi.reader.data.searchSnippets
+import id.zayi.reader.data.offlineStatusText
+import id.zayi.reader.data.finishEstimateDays
 import id.zayi.reader.ui.ReaderTheme
 import id.zayi.reader.ui.browse.browsePageTarget
 import id.zayi.reader.ui.common.displayPercent
@@ -1364,6 +1368,80 @@ class CoreLogicTest {
         assertTrue(isDoubleTap(1_000L, 1_300L, eink = false))
         assertFalse(isDoubleTap(0L, 1_300L, eink = true))
         assertFalse(isDoubleTap(1_000L, 2_500L, eink = true))
+    }
+
+    @Test
+    fun scrollModePreferencesReapplyOnChapterChange() {
+        // Zen 2026-12-18: scroll mode on, next chapter came
+        // back as pages. Preferences must resend on every
+        // chapter change, forward, back, or list jump.
+        assertTrue(shouldReapplyReaderPreferences(10L, 11L))
+        assertTrue(shouldReapplyReaderPreferences(11L, 10L))
+        assertTrue(shouldReapplyReaderPreferences(10L, 400L))
+        // Same chapter: no resend. Scrolling inside one
+        // chapter must not reflow under the reader.
+        assertFalse(shouldReapplyReaderPreferences(10L, 10L))
+        // First position after open: initial preferences
+        // already carry the saved scroll choice.
+        assertFalse(shouldReapplyReaderPreferences(null, 10L))
+        // The saved choice itself survives: scroll stays on
+        // in settings until the reader toggles it off, and
+        // only e-ink colours force pages.
+        val scroll = ReaderSettings(scroll = true)
+        assertTrue(scroll.scroll)
+        assertFalse(scroll.copy(
+            theme = ReaderTheme.EINK).forEink().scroll)
+    }
+
+    @Test
+    fun scrollModeSideTapsDoNotTurnPages() {
+        // Zen 2026-12-18: while scrolling, left/right taps
+        // still turned pages. Default off: swipe only.
+        val scroll = ReaderSettings(scroll = true)
+        assertEquals(TapAction.OFF, tapZone(0.1f, scroll).action)
+        assertEquals(TapAction.OFF, tapZone(0.9f, scroll).action)
+        // Centre still reaches the bars / reading mode.
+        assertEquals(TapAction.BARS, tapZone(0.5f, scroll).action)
+        assertTrue(tapZone(0.5f, scroll).centre)
+        // Toggle on restores side-tap page turns.
+        val tapTurn = scroll.copy(scrollSideTapTurn = true)
+        assertEquals(TapAction.BACK, tapZone(0.1f, tapTurn).action)
+        assertEquals(TapAction.FORWARD, tapZone(0.9f, tapTurn).action)
+        // Page mode zones unchanged.
+        val page = ReaderSettings(scroll = false)
+        assertEquals(TapAction.BACK, tapZone(0.1f, page).action)
+        assertEquals(TapAction.FORWARD, tapZone(0.9f, page).action)
+    }
+
+    @Test
+    fun searchInBookFindsSnippetsAndPlace() {
+        val text = "Lin Moyu raised the Wight General. " +
+            "Later, the wight general held the gate."
+        val hits = searchSnippets(text, "Wight General")
+        assertEquals(2, hits.size)
+        assertTrue(hits[0].first.contains("Wight General"))
+        assertTrue(hits[0].second < hits[1].second)
+        assertTrue(searchSnippets(text, "  ").isEmpty())
+        assertTrue(searchSnippets(text, "Dragon King").isEmpty())
+        assertEquals(1, searchSnippets(text, "wight", maxHits = 1).size)
+    }
+
+    @Test
+    fun offlineStatusPlainWords() {
+        assertTrue(offlineStatusText(4851, 4851, 0)
+            .startsWith("All 4,851 chapters"))
+        assertTrue(offlineStatusText(4800, 4851, 51)
+            .contains("51 new chapters waiting"))
+        assertEquals("Downloaded copy on this device.",
+            offlineStatusText(0, 4851, 0))
+    }
+
+    @Test
+    fun finishEstimateRoundsUp() {
+        assertEquals(10, finishEstimateDays(100, 10.0))
+        assertEquals(11, finishEstimateDays(101, 10.0))
+        assertEquals(0, finishEstimateDays(0, 10.0))
+        assertEquals(null, finishEstimateDays(100, 0.0))
     }
 
     @Test

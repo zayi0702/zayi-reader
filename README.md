@@ -140,6 +140,16 @@ novels. Main job: resume reading fast, then find the next book.
 - Rail arrows (1.13.3): Home row arrows show only for mouse
   or stylus hover input, detected from pointer type. Touch
   hides them and swipes instead.
+- Scroll, search, and stats (1.16.0): scroll mode stays on
+  across chapters and reopen; side taps do not turn pages
+  in scroll mode (switch in Settings, default off). Search
+  in this book from the More menu, offline on a downloaded
+  book. Who is this? shows a spoiler-safe name card. Book
+  page shows plain offline status. Library stats show
+  chapters a day at your pace, with a Settings switch.
+  Listen keeps speed, sleep timer, and next-chapter
+  continue; the paragraph being read is marked in Quotes
+  and notes. Sentence highlight is not shipped.
 
 ## Design choices, with reasons
 

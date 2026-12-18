@@ -66,6 +66,12 @@ object House {
     val SepiaLine = Color(0xFFD8C49C)
 
     val Radius = 12.dp
+    // Shape scale (premium pass 2026-12-18): one radius for
+    // everything read generic. Chips stay tight, buttons and
+    // rows open up, sheets get the largest curve. E-ink square.
+    val RadiusButton = 14.dp
+    val RadiusCard = 16.dp
+    val RadiusSheet = 24.dp
     // Boxed rows and buttons never touch (Zen screenshot,
     // 2026-12-07: drawer button boxes stuck to each other).
     // The gap between two boxes is 8-12dp, everywhere: drawer,
@@ -163,9 +169,11 @@ private fun schemeFor(theme: AppTheme): ColorScheme = when (theme) {
 private fun houseStyle(
     family: FontFamily, size: Int, lineHeight: Int,
     weight: FontWeight = FontWeight.Normal,
+    letterSpacing: Double = 0.0,
 ) = TextStyle(
     fontFamily = family, fontSize = size.sp,
     lineHeight = lineHeight.sp, fontWeight = weight,
+    letterSpacing = letterSpacing.sp,
     platformStyle = PlatformTextStyle(includeFontPadding = false),
     lineHeightStyle = LineHeightStyle(
         alignment = LineHeightStyle.Alignment.Center,
@@ -178,15 +186,15 @@ private val houseTypography = Typography(
     displayMedium = houseStyle(FontFamily.Serif, 45, 52),
     displaySmall = houseStyle(FontFamily.Serif, 36, 44),
     headlineLarge = houseStyle(FontFamily.Serif, 32, 40, FontWeight.SemiBold),
-    headlineMedium = houseStyle(FontFamily.Serif, 24, 32, FontWeight.SemiBold),
+    headlineMedium = houseStyle(FontFamily.Serif, 28, 34, FontWeight.SemiBold, -0.3),
     headlineSmall = houseStyle(FontFamily.Serif, 24, 32, FontWeight.SemiBold),
-    titleLarge = houseStyle(FontFamily.Serif, 20, 28, FontWeight.SemiBold),
+    titleLarge = houseStyle(FontFamily.Serif, 22, 28, FontWeight.SemiBold, -0.2),
     titleMedium = houseStyle(FontFamily.Serif, 16, 24, FontWeight.SemiBold),
     titleSmall = houseStyle(FontFamily.Serif, 14, 20, FontWeight.SemiBold),
     bodyLarge = houseStyle(FontFamily.SansSerif, 16, 24),
     bodyMedium = houseStyle(FontFamily.SansSerif, 14, 20),
     bodySmall = houseStyle(FontFamily.SansSerif, 12, 16),
-    labelLarge = houseStyle(FontFamily.SansSerif, 14, 20, FontWeight.Medium),
+    labelLarge = houseStyle(FontFamily.SansSerif, 15, 20, FontWeight.SemiBold, 0.1),
     labelMedium = houseStyle(FontFamily.SansSerif, 12, 16, FontWeight.Medium),
     labelSmall = houseStyle(FontFamily.SansSerif, 11, 16, FontWeight.Medium),
 )
@@ -250,11 +258,11 @@ fun ZayiTheme(theme: AppTheme, content: @Composable () -> Unit) {
             // All five shapes: dialogs and sheets use extraLarge,
             // chips and buttons use small. Radius 12, square in e-ink.
             shapes = Shapes(
-                extraSmall = RoundedCornerShape(if (theme == AppTheme.EINK) 0.dp else House.Radius),
-                small = RoundedCornerShape(if (theme == AppTheme.EINK) 0.dp else House.Radius),
-                medium = RoundedCornerShape(if (theme == AppTheme.EINK) 0.dp else House.Radius),
-                large = RoundedCornerShape(if (theme == AppTheme.EINK) 0.dp else House.Radius),
-                extraLarge = RoundedCornerShape(if (theme == AppTheme.EINK) 0.dp else House.Radius),
+                extraSmall = RoundedCornerShape(if (eink) 0.dp else 6.dp),
+                small = RoundedCornerShape(if (eink) 0.dp else 10.dp),
+                medium = RoundedCornerShape(if (eink) 0.dp else House.RadiusButton),
+                large = RoundedCornerShape(if (eink) 0.dp else House.RadiusCard),
+                extraLarge = RoundedCornerShape(if (eink) 0.dp else House.RadiusSheet),
             ),
             content = content,
         )

@@ -1050,3 +1050,25 @@ sent no zip, Detail said up to date.
   match, Range 206. Device proof pending: Zen updates
   in app, then opens or checks Necromancer; improved
   chapters fetch and merge, place kept.
+
+## 1.16.0 — 2026-12-18
+
+Scroll stays across chapters. Side taps off in scroll
+mode, toggle default off. Search in book, Who is this,
+offline status, reading stats, TTS polish. Sentence
+highlight not shipped. E-ink device proof pending.
+
+- Tests 91 pass (80 CoreLogicTest + 11 EpubDeltaTest,
+  0 failures), lintRelease 0 errors, 62 warnings.
+  Build on the PC (E:\fuill\zayi-reader)
+  testReleaseUnitTest lintRelease assembleRelease;
+  client timed out at 120s, Gradle finished on the PC,
+  test XML, lint report, and APK checked, no re-run.
+  APK 19,511,380 bytes, SHA-256
+  dee4453d8d704cd47154f5b75b0dd45c509967a0c3cb3b8f9834627979b11072,
+  apksigner verified v2, cert CN=Zayi Reader,
+  versionName 1.16.0 / versionCode 52. Secret scan
+  clean. Copy in Desktop fuill folder, hash verified.
+  Own-server mirror published first, verified live:
+  manifest 1.16.0, full download 19,511,380 bytes
+  SHA-256 match, Range 206. Device proof pending.

@@ -4,6 +4,7 @@ import id.zayi.reader.data.db.SessionEntity
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.Locale
 import kotlin.math.ceil
 
 /**
@@ -85,4 +86,40 @@ fun formatMinutes(minutes: Double): String = when {
         if (m == 0) "$h h" else "$h h $m min"
     }
     else -> "${kotlin.math.round(minutes / 60).toInt()} hours"
+}
+
+/**
+ * Plain offline status for a downloaded book. Chapters on
+ * this device, chapters still waiting, nothing technical.
+ */
+fun offlineStatusText(
+    heldChapters: Long,
+    totalChapters: Long,
+    pendingChapters: Long,
+): String = when {
+    heldChapters <= 0L ->
+        "Downloaded copy on this device."
+    pendingChapters > 0L -> String.format(
+        Locale.US,
+        "%,d of %,d chapters on this device. " +
+            "%,d new chapters waiting.",
+        heldChapters, totalChapters, pendingChapters)
+    totalChapters > 0L -> String.format(
+        Locale.US,
+        "All %,d chapters on this device. " +
+            "Improved chapters merge on their own.",
+        heldChapters)
+    else -> String.format(
+        Locale.US, "%,d chapters on this device.", heldChapters)
+}
+
+/** Days to finish at a steady chapters-per-day pace. */
+fun finishEstimateDays(
+    chaptersLeft: Long,
+    chaptersPerDay: Double,
+): Int? {
+    if (chaptersLeft <= 0L) return 0
+    if (chaptersPerDay <= 0.0) return null
+    return kotlin.math.ceil(chaptersLeft / chaptersPerDay)
+        .toInt().coerceAtLeast(1)
 }

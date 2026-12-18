@@ -110,6 +110,7 @@ fun LibraryScreen(
     var confirmDelete by remember { mutableStateOf<Long?>(null) }
     var stats by state::stats
     var pace by state::pace
+    val appSettings by app.settings.state.collectAsState()
     var query by state::query
     var sort by state::sort
 
@@ -160,9 +161,23 @@ fun LibraryScreen(
         )
         Spacer(Modifier.height(8.dp))
         stats?.let { st ->
-            if (st.totalMinutes >= 1.0) {
+            if (appSettings.showStats && st.totalMinutes >= 1.0) {
                 Column(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    Modifier.fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .clip(RoundedCornerShape(
+                            if (LocalEink.current) 0.dp else 16.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .border(
+                            if (LocalEink.current) 2.dp else 1.dp,
+                            if (LocalEink.current) {
+                                MaterialTheme.colorScheme.outline
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant
+                            },
+                            RoundedCornerShape(
+                                if (LocalEink.current) 0.dp else 16.dp))
+                        .padding(16.dp),
                 ) {
                     Text("Your reading", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(4.dp))
@@ -186,6 +201,22 @@ fun LibraryScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (st.weekMinutes > 0 && pace > 0) {
+                        // Rough chapters a day: week minutes at
+                        // measured pace, about 1,500 words a
+                        // chapter. Plain estimate, labelled so.
+                        val chaptersDay =
+                            st.weekMinutes / 7.0 * pace / 1500.0
+                        if (chaptersDay >= 0.5) {
+                            Text(
+                                "About %.0f chapters a day at " +
+                                    "your pace.".format(chaptersDay),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme
+                                    .onSurfaceVariant,
+                            )
+                        }
+                    }
                     if (pace > 0) {
                         Text(
                             "Your pace is about ${pace.toInt()} words a minute.",
@@ -280,13 +311,18 @@ fun LibraryScreen(
                         Modifier.fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 4.dp)
                             .clip(RoundedCornerShape(
-                                if (LocalEink.current) 0.dp else 12.dp))
+                                if (LocalEink.current) 0.dp else 16.dp))
                             .background(
-                                MaterialTheme.colorScheme.surfaceVariant)
+                                MaterialTheme.colorScheme.surface)
                             .border(
-                                1.dp, MaterialTheme.colorScheme.outline,
+                                if (LocalEink.current) 2.dp else 1.dp,
+                                if (LocalEink.current) {
+                                    MaterialTheme.colorScheme.outline
+                                } else {
+                                    MaterialTheme.colorScheme.outlineVariant
+                                },
                                 RoundedCornerShape(
-                                    if (LocalEink.current) 0.dp else 12.dp))
+                                    if (LocalEink.current) 0.dp else 16.dp))
                             .clickable(role = Role.Button) { onRead(download.bookId) }
                             .heightIn(min = if (LocalEink.current) 56.dp else 48.dp)
                             .padding(horizontal = 12.dp, vertical = 8.dp),
