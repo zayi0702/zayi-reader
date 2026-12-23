@@ -174,7 +174,11 @@ fun BookCover(
             // full size. On a slow connection the title
             // placeholder below shows first and the art folds
             // in when it lands. Nothing waits on the cover.
-            val coverPx = 300 to 450
+            val density = LocalDensity.current.density
+            val coverPx = ((coverWidth.value * density)
+                .toInt().coerceIn(150, 660)) to
+                ((coverWidth.value * 1.5f * density)
+                    .toInt().coerceIn(225, 990))
             val request = remember(
                 book.coverUrl, eink, auth, coverPx,
             ) {
@@ -1185,7 +1189,7 @@ fun HouseAlertDialog(
             contentAlignment = Alignment.Center,
         ) {
             Column(
-                Modifier.fillMaxWidth()
+                Modifier.widthIn(max = 560.dp).fillMaxWidth()
                     .background(MaterialTheme.colorScheme.surface)
                     .border(2.dp, MaterialTheme.colorScheme.outline)
                     .clickable(

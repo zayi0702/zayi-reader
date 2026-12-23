@@ -174,6 +174,7 @@ import id.zayi.reader.ui.chapterDrawerWidthDp
 import id.zayi.reader.ui.pagePaddingDp
 import id.zayi.reader.ui.readerPageMaxWidthDp
 import id.zayi.reader.ui.readerSheetMaxWidthDp
+import id.zayi.reader.ui.effectiveColumns
 import id.zayi.reader.ui.ReaderColors
 import id.zayi.reader.ui.ReaderTheme
 import id.zayi.reader.ui.einkFlingBehavior
@@ -433,12 +434,24 @@ fun ReaderScreen(
     val scope = rememberCoroutineScope()
     val settings by app.settings.state.collectAsState()
     val storedReader = settings.reader
+    val config0 = androidx.compose.ui.platform
+        .LocalConfiguration.current
     val readerSettings = (if (autoReaderTheme != null &&
         storedReader.theme != ReaderTheme.EINK
     ) storedReader.copy(theme = autoReaderTheme) else storedReader)
         // E-ink colours: paged reading and the large forward
         // tap zone always, whatever colour themes saved.
         .forEink()
+        // Resolve columns in app code. Readium AUTO is
+        // opaque; TWO on a phone or e-ink is unreadable.
+        .let { base ->
+            val cols = if (base.theme == ReaderTheme.EINK) 1
+            else effectiveColumns(base.columns,
+                config0.screenWidthDp, config0.screenHeightDp)
+            base.copy(columns = if (cols == 2) {
+                PageColumns.TWO
+            } else PageColumns.ONE)
+        }
     // Latest settings for callbacks that outlive one recompose,
     // like the chapter-change preference resend below.
     val latestReaderSettings =
@@ -580,7 +593,9 @@ fun ReaderScreen(
     // Keep-one-line strip gets its own reserved band at the
     // top of the page, sized from the current font and line
     // spacing, so pagination never shifts when it appears.
-    val stripBand = if (readerSettings.keepOneLine && !readerSettings.scroll) {
+    val stripBand = if (readerSettings.keepOneLine &&
+        !readerSettings.scroll &&
+        readerSettings.columns != PageColumns.TWO) {
         (readerSettings.fontScale * 16 * readerSettings.lineHeight * 1.05).dp + 5.dp
     } else 0.dp
 
@@ -655,7 +670,9 @@ fun ReaderScreen(
     fun turn(forward: Boolean) {
         val frag = fragment ?: return
         val view = containerView
-        val capture = readerSettings.keepOneLine && !readerSettings.scroll &&
+        val capture = readerSettings.keepOneLine &&
+            !readerSettings.scroll &&
+            readerSettings.columns != PageColumns.TWO &&
             view != null && view.width > 0 && view.height > 0
         if (!capture) {
             contextStrip = null
@@ -2245,7 +2262,8 @@ fun ReaderScreen(
                     (lineHeightPx() * 2).toDp()
                 }
                 Box(
-                    Modifier.fillMaxWidth().height(rulerHeight)
+                    Modifier.widthIn(max = 760.dp).fillMaxWidth()
+                        .height(rulerHeight)
                         .align(Alignment.TopCenter)
                         .padding(
                             top = (pageTopReserve + stripBand) +
@@ -2316,12 +2334,21 @@ fun ReaderScreen(
                 onChange = { next ->
                     app.settings.update { it.copy(reader = next) }
                     fragment?.let {
+                        // Submit resolved settings, so column
+                        // choice follows width and e-ink rules.
+                        val themed = if (autoReaderTheme != null &&
+                            next.theme != ReaderTheme.EINK
+                        ) next.copy(theme = autoReaderTheme) else next
+                        val cols = if (
+                            themed.theme == ReaderTheme.EINK) 1
+                        else effectiveColumns(themed.columns,
+                            config.screenWidthDp,
+                            config.screenHeightDp)
                         ReadiumGateway.submitPreferences(
-                            it,
-                            if (autoReaderTheme != null &&
-                                next.theme != ReaderTheme.EINK
-                            ) next.copy(theme = autoReaderTheme) else next,
-                        )
+                            it, themed.forEink().copy(
+                                columns = if (cols == 2) {
+                                    PageColumns.TWO
+                                } else PageColumns.ONE))
                     }
                 },
             )

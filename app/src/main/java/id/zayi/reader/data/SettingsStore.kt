@@ -350,6 +350,7 @@ fun ReaderSettings.forEink(): ReaderSettings =
         // band, narrow margins, tight spacing. Saved colour
         // choices return when e-ink colours end.
         keepOneLine = false,
+        columns = PageColumns.ONE,
         pageMargins = minOf(pageMargins, 0.5),
         paragraphSpacing = minOf(paragraphSpacing, 0.35),
         lineHeight = minOf(lineHeight, 1.4),

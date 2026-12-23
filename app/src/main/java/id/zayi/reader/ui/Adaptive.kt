@@ -54,8 +54,11 @@ fun homeCardWidthDp(widthDp: Int, eink: Boolean): Int = when {
 }
 
 /** Library download rows: one column, then two on tablet. */
-fun libraryColumnCount(widthDp: Int): Int =
-    if (widthDp >= 700) 2 else 1
+fun libraryColumnCount(widthDp: Int): Int = when {
+    widthDp >= 1180 -> 3
+    widthDp >= 700 -> 2
+    else -> 1
+}
 
 /** Detail cover width. Phone keeps 132dp. */
 fun detailCoverWidthDp(widthDp: Int): Int = when (windowClass(widthDp)) {

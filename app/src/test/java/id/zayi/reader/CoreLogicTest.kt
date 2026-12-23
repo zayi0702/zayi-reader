@@ -831,6 +831,7 @@ class CoreLogicTest {
         assertEquals(148, homeCardWidthDp(800, eink = false))
         assertEquals(164, homeCardWidthDp(1280, eink = false))
         assertEquals(2, libraryColumnCount(800))
+        assertEquals(3, libraryColumnCount(1280))
         assertEquals(220, detailCoverWidthDp(1280))
         assertEquals(400, chapterDrawerWidthDp(1280))
         assertEquals(720, readerSheetMaxWidthDp(1280))

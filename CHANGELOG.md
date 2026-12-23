@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.17.7 — 2026-12-23
+
+- Tablet audit fixes. Two-page reading now follows
+  screen width: wide landscape only for Auto, never
+  on phone or e-ink.
+- Keep-one-line strip turns off in two-page mode.
+  It mixed both pages into one line.
+- Browse loads more books earlier on tablet, three
+  rows from the end at any column count.
+- Home shelf arrows jump one visible page.
+- Big tablet covers decode sharper. E-ink dialogs
+  cap at a readable width. Library uses three
+  columns on wide landscape.
+
 ## 1.17.6 — 2026-12-23
 
 - Phone, e-ink, and tablet layouts are all tuned.

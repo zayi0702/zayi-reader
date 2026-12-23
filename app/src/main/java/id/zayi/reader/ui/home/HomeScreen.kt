@@ -672,7 +672,8 @@ private fun BookRow(
         if (showArrows && state.canScrollBackward) {
             RowArrow(Modifier.align(Alignment.CenterStart), forward = false) {
                 scope.launch {
-                    val target = (state.firstVisibleItemIndex - 4).coerceAtLeast(0)
+                    val jump = state.layoutInfo.visibleItemsInfo.size.coerceAtLeast(1)
+                    val target = (state.firstVisibleItemIndex - jump).coerceAtLeast(0)
                     if (eink) state.scrollToItem(target) else state.animateScrollToItem(target)
                 }
             }
@@ -680,7 +681,8 @@ private fun BookRow(
         if (showArrows && state.canScrollForward) {
             RowArrow(Modifier.align(Alignment.CenterEnd), forward = true) {
                 scope.launch {
-                    val target = (state.firstVisibleItemIndex + 4)
+                    val jump = state.layoutInfo.visibleItemsInfo.size.coerceAtLeast(1)
+                    val target = (state.firstVisibleItemIndex + jump)
                         .coerceAtMost((books.size - 1).coerceAtLeast(0))
                     if (eink) state.scrollToItem(target) else state.animateScrollToItem(target)
                 }

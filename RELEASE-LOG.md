@@ -1230,3 +1230,27 @@ that evening, sync cap likely hit.
 - Not device proof. Zen device verdict final: update,
   open big book twice, second open should be fast and
   show no download.
+
+## 1.17.5 — 2026-12-23
+
+Sync fix: opening a book no longer claims the stale
+place newest. Every open merges first. Newer remote
+place prompts. See SYNC-FIX-1175-20261223.md.
+Mirror live, GitHub v1.17.5 digest match.
+Device proof owed.
+
+## 1.17.6 — 2026-12-23
+
+Adaptive phone, e-ink, tablet layouts. Compact phone
+values unchanged. E-ink rules unchanged at all widths.
+Tablet: bigger Home cards, Library two columns,
+Detail/Settings/Login centred caps, reader one-column
+measure cap 760dp, two columns wide landscape, drawer
+and sheet tablet widths. See ADAPTIVE-1176-20261223.md.
+Tests 100 pass, lint pass, signed Oracle build.
+APK 19,528,764 bytes, SHA-256
+038a14dc84767b476afd89ae3f3946d6b43756e3874bf0ff9f35709274ea2d9e.
+Mirror live verified (manifest, download hash, Range
+206). GitHub source a54cea2b, release v1.17.6 asset
+digest match. Device proof owed: phone, Y700,
+Tab A11+, Bigme.

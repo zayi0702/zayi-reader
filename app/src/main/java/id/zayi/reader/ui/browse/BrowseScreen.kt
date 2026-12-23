@@ -667,6 +667,7 @@ fun BrowseScreen(
     // and shows the loading state in a fixed-height row,
     // so the grid does not jump when a page lands.
     val einkBrowse = LocalEink.current
+    val browseWidthDp = LocalConfiguration.current.screenWidthDp
     val shouldLoadMore by remember(appSettings.autoLoadMore, einkBrowse) {
         derivedStateOf {
             shouldLoadMore(
@@ -675,6 +676,7 @@ fun BrowseScreen(
                 autoLoad = appSettings.autoLoadMore && !einkBrowse,
                 lastVisibleIndex = state.gridState.layoutInfo
                     .visibleItemsInfo.lastOrNull()?.index ?: -1,
+                columns = browseColumnCount(browseWidthDp),
                 itemCount = books.size,
                 page = page,
                 totalPages = totalPages,
@@ -1493,10 +1495,12 @@ fun shouldLoadMore(
     loadingMore: Boolean,
     searching: Boolean,
     hasError: Boolean = false,
+    columns: Int = 3,
 ): Boolean =
     autoLoad && !searching && !loading && !loadingMore && !hasError &&
         itemCount > 0 && page < totalPages &&
-        lastVisibleIndex >= itemCount - 9
+        // Three rows from the end, at any column count.
+        lastVisibleIndex >= itemCount - maxOf(9, columns * 3)
 
 /**
  * Browse columns for the width on offer. A phone gets 3 books
