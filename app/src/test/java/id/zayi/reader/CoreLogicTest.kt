@@ -129,6 +129,7 @@ import id.zayi.reader.ui.home.rowArrowsVisible
 import id.zayi.reader.ui.reader.DrawerCloseMode
 import id.zayi.reader.ui.reader.drawerCloseMode
 import id.zayi.reader.ui.reader.pageBottomReserveDp
+import id.zayi.reader.ui.reader.readerBands
 import id.zayi.reader.ui.reader.pageGridRemainderDp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -382,14 +383,14 @@ class CoreLogicTest {
     @Test
     fun remainingTimeSaysAbout() {
         assertEquals(
-            "about 12 min left in chapter · about 9 h 20 min left in book",
+            "12 min in chapter · 9 h 20 min in book",
             formatRemaining(12.4, 560.0),
         )
-        assertEquals("about under 1 min left in chapter",
+        assertEquals("under 1 min in chapter",
             formatRemaining(0.4, null))
         assertEquals("", formatRemaining(null, null))
         // Long books: whole hours, no false precision.
-        assertEquals("about 180 hours left in book",
+        assertEquals("180 h in book",
             formatRemaining(null, 10809.0))
     }
 
@@ -1303,6 +1304,45 @@ class CoreLogicTest {
     }
 
     @Test
+    fun barsNeverCoverPageText() {
+        // Zen screenshot 2026-12-23: footer clipped the
+        // last line, header sat under the camera.
+        for (eink in listOf(false, true)) {
+            for (remaining in listOf(false, true)) {
+                for (topSafe in listOf(0f, 24f, 32f)) {
+                    val open = readerBands(
+                        chrome = true, eink = eink,
+                        showRemainingTime = remaining,
+                        topSafeDp = topSafe, bottomSafeDp = 0f)
+                    assertEquals(open.topBand,
+                        open.pageTopReserve, 0.001f)
+                    assertEquals(open.bottomBand,
+                        open.pageBottomReserve, 0.001f)
+                    assertTrue(open.infoRowHeight >= 24f)
+                    assertTrue(open.infoRowHeight >= topSafe)
+                    val closed = readerBands(
+                        chrome = false, eink = eink,
+                        showRemainingTime = remaining,
+                        topSafeDp = topSafe, bottomSafeDp = 0f)
+                    // Full page closed: info row only on top.
+                    assertEquals(closed.infoRowHeight,
+                        closed.pageTopReserve, 0.001f)
+                    assertEquals(
+                        pageBottomReserveDp(eink),
+                        closed.pageBottomReserve, 0.001f)
+                }
+            }
+        }
+        // Edge toggle is centre only: bottom-right turns.
+        assertTrue(edgeTapTogglesBars(0.98f, false, 0.5f))
+        assertFalse(edgeTapTogglesBars(0.98f, false, 0.9f))
+        assertFalse(edgeTapTogglesBars(0.02f, false, 0.1f))
+        // Footer line fits: short form, no estimate tail.
+        assertEquals("3 min in chapter · 250 h in book",
+            formatRemaining(3.0, 15000.0))
+    }
+
+    @Test
     fun einkRightTapTurnsPageEvenAtEdges() {
         val eink = ReaderSettings(theme = ReaderTheme.EINK).forEink()
         // Right 45% is next page, centre stays bars.
@@ -1316,7 +1356,7 @@ class CoreLogicTest {
         assertFalse(edgeTapTogglesBars(0.5f, eink = false))
         // Battery in the info row: percent only,
         // nonsense hidden.
-        assertEquals("31%", batteryLabel(31))
+        assertEquals("Battery 31%", batteryLabel(31))
         assertEquals("", batteryLabel(-1))
         assertEquals("", batteryLabel(101))
     }

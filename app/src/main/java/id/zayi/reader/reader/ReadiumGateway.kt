@@ -269,7 +269,9 @@ object ReadiumGateway {
         ) as EpubNavigatorFragment
         fragment.addInputListener(object : InputListener {
             override fun onTap(event: TapEvent): Boolean =
-                onTap(event.point.x, event.point.y, 0, 0)
+                onTap(event.point.x, event.point.y,
+                    fragment.view?.width ?: 0,
+                    fragment.view?.height ?: 0)
             override fun onDrag(event: DragEvent): Boolean = false
             override fun onKey(event: KeyEvent): Boolean = false
         })

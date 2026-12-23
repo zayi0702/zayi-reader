@@ -28,8 +28,9 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -194,6 +195,48 @@ internal fun pageGridRemainderDp(availableDp: Float, lineDp: Float): Float =
 internal fun pageBottomReserveDp(eink: Boolean): Float =
     if (eink) 4f else 8f
 
+/** Reader bands in dp. One source for chrome and page. */
+internal data class ReaderBands(
+    val topBand: Float,
+    val bottomBand: Float,
+    val pageTopReserve: Float,
+    val pageBottomReserve: Float,
+    val infoRowHeight: Float,
+)
+
+/**
+ * Bars never cover text (Zen screenshot, 2026-12-23).
+ * Bars open: page fits between the bars. Bars closed:
+ * full page, one info row in the top safe area only.
+ * Top safe area covers status bar and camera cutout,
+ * even while system bars are hidden. Moon+ parity:
+ * header carries its own cutout spacer; battery and
+ * clock keep full width; chapter text yields first.
+ */
+internal fun readerBands(
+    chrome: Boolean,
+    eink: Boolean,
+    showRemainingTime: Boolean,
+    topSafeDp: Float,
+    bottomSafeDp: Float,
+): ReaderBands {
+    val info = maxOf(24f, topSafeDp)
+    val top = info + 49f
+    val bottom = (if (showRemainingTime) 62f else 44f) +
+        bottomSafeDp
+    return if (chrome) ReaderBands(
+        topBand = top, bottomBand = bottom,
+        pageTopReserve = top, pageBottomReserve = bottom,
+        infoRowHeight = info,
+    ) else ReaderBands(
+        topBand = top, bottomBand = bottom,
+        pageTopReserve = info,
+        pageBottomReserve = bottomSafeDp +
+            pageBottomReserveDp(eink),
+        infoRowHeight = info,
+    )
+}
+
 /** How the chapter drawer closes. E-ink snaps; colour slides. */
 internal enum class DrawerCloseMode { SNAP, SLIDE }
 
@@ -220,7 +263,7 @@ internal fun drawerCloseMode(eink: Boolean): DrawerCloseMode =
  * is the day/night override from the auto theme switch; null means use
  * the reader theme setting. E-ink never gets the filter or animation.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ReaderScreen(
     bookId: Long,
@@ -335,31 +378,36 @@ fun ReaderScreen(
     // the top actions sat under the status bar. The chrome
     // bands include the system bar insets. The page bands
     // below use the same values, so pagination never shifts.
-    val topInset = WindowInsets.statusBars.asPaddingValues()
-        .calculateTopPadding()
-    val bottomInset = WindowInsets.navigationBars.asPaddingValues()
-        .calculateBottomPadding()
-    // Chrome bar heights. The bars overlay the page; they do
-    // not reserve page height. Reserving them left a large
-    // blank band at the bottom (and top) in read mode with
-    // the bars hidden (Zen screenshot, 2026-12-07). Overlay
-    // keeps pagination fixed: the page area below never
-    // changes when the bars show or hide, and hiding the bars
-    // reveals the lines under them.
-    // 48dp row plus its 1dp divider, over the status bar.
-    val topBand = 49.dp + topInset
-    val bottomBand = (if (readerSettings.showRemainingTime) 62.dp
-        else 44.dp) + bottomInset
-    // The page itself reserves only the system bars plus a
-    // small breathing margin, so text fills the height. In
-    // E-ink bottom reserve is 4dp; no button band.
-    // System bars hidden: top reserve is the one info
-    // row only (20dp), not the status bar. The row is
-    // exactly this height, so book text never sits
-    // under it and no extra space is wasted.
-    val pageTopReserve = 20.dp
-    val pageBottomReserve = bottomInset +
-        pageBottomReserveDp(eink).dp
+    // Cutout-safe insets (Zen, 2026-12-23): header sat
+    // under the camera. Status inset ignoring visibility
+    // stays stable while system bars hide; display
+    // cutout covers punch-hole and landscape side holes.
+    val statusPad = WindowInsets.statusBarsIgnoringVisibility
+        .asPaddingValues()
+    val cutoutPad = WindowInsets.displayCutout.asPaddingValues()
+    val navPad = WindowInsets.navigationBars.asPaddingValues()
+    val topInset = maxOf(
+        statusPad.calculateTopPadding(),
+        cutoutPad.calculateTopPadding())
+    val bottomInset = maxOf(
+        navPad.calculateBottomPadding(),
+        cutoutPad.calculateBottomPadding())
+    val leftInset = cutoutPad.calculateLeftPadding(
+        androidx.compose.ui.unit.LayoutDirection.Ltr)
+    val rightInset = cutoutPad.calculateRightPadding(
+        androidx.compose.ui.unit.LayoutDirection.Ltr)
+    // Bars reserve page height while open, so no line
+    // hides under header or footer. Closed: full page
+    // with one info row. See readerBands.
+    val bands = readerBands(
+        chrome = chrome, eink = eink,
+        showRemainingTime = readerSettings.showRemainingTime,
+        topSafeDp = topInset.value,
+        bottomSafeDp = bottomInset.value)
+    val topBand = bands.topBand.dp
+    val bottomBand = bands.bottomBand.dp
+    val pageTopReserve = bands.pageTopReserve.dp
+    val pageBottomReserve = bands.pageBottomReserve.dp
     // Keep-one-line strip gets its own reserved band at the
     // top of the page, sized from the current font and line
     // spacing, so pagination never shifts when it appears.
@@ -666,12 +714,16 @@ fun ReaderScreen(
                 initialLocatorJson = local?.locatorJson,
                 initialChapter = local?.chapterIndex ?: 0,
                 initialPosition = local?.positionInChapter ?: 0.0,
-            ) { x, y, _, _ ->
-                val w = containerSize.width.toFloat()
-                val h = containerSize.height.toFloat()
+            ) { x, y, viewW, viewH ->
+                // Tap point is in page-view pixels. Use the
+                // page box, not the full screen box.
+                val w = if (viewW > 0) viewW.toFloat()
+                    else containerSize.width.toFloat()
+                val h = if (viewH > 0) viewH.toFloat()
+                    else containerSize.height.toFloat()
                 if (w <= 0f || h <= 0f) {
                     false
-                } else if (edgeTapTogglesBars(y / h, eink)) {
+                } else if (edgeTapTogglesBars(y / h, eink, x / w)) {
                     chrome = !chrome
                     lastCentreTapMs = 0L
                     true
@@ -933,7 +985,7 @@ fun ReaderScreen(
         val chapterLeft = counts[idx] * (1.0 - pos.positionInChapter) / pace
         val bookLeft = (counts.drop(idx + 1).sum() +
             counts[idx] * (1.0 - pos.positionInChapter)) / pace
-        return formatRemaining(chapterLeft, bookLeft) + " (estimate)"
+        return formatRemaining(chapterLeft, bookLeft)
     }
 
     // E-ink: the drawer snaps, it does not slide.
@@ -1270,6 +1322,7 @@ fun ReaderScreen(
                             }
                         },
                         modifier = Modifier.fillMaxSize().padding(
+                            start = leftInset, end = rightInset,
                             top = pageTopReserve + stripBand +
                                 (remainderDp / 2).dp,
                             bottom = pageBottomReserve +
@@ -1395,12 +1448,20 @@ fun ReaderScreen(
                 // live in the menu with words, not icons to learn.
                 Column(
                     Modifier.align(Alignment.TopCenter).fillMaxWidth()
-                        .height(topBand).background(colors.panel),
+                        .height(topBand).background(colors.panel)
+                        .clickable(
+                            interactionSource = remember {
+                                androidx.compose.foundation.interaction
+                                    .MutableInteractionSource()
+                            },
+                            indication = null) {},
                 ) {
-                Spacer(Modifier.height(topInset))
+                Spacer(Modifier.height(bands.infoRowHeight.dp))
                 Row(
                     Modifier.fillMaxWidth().height(48.dp)
-                        .padding(horizontal = 8.dp),
+                        .padding(
+                            start = 8.dp + leftInset,
+                            end = 8.dp + rightInset),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(onClick = onBack) {
@@ -1409,8 +1470,8 @@ fun ReaderScreen(
                     }
                     Text(
                         book?.title ?: "", color = colors.text,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
                     IconButton(onClick = { scope.launch { openDrawer() } }) {
@@ -1654,11 +1715,17 @@ fun ReaderScreen(
                 Column(
                     Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                         .height(bottomBand)
-                        .background(colors.panel),
+                        .background(colors.panel)
+                        .clickable(
+                            interactionSource = remember {
+                                androidx.compose.foundation.interaction
+                                    .MutableInteractionSource()
+                            },
+                            indication = null) {},
                 ) {
                     Box(Modifier.fillMaxWidth().height(1.dp)
                         .background(colors.line))
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                    Column(Modifier.padding(start = 16.dp + leftInset, end = 16.dp + rightInset, top = 6.dp, bottom = 6.dp + bottomInset)) {
                     ThinProgressBar(
                         fraction = (position?.percent ?: 0.0).toFloat(),
                         color = colors.accent,
@@ -1694,6 +1761,7 @@ fun ReaderScreen(
             }
             // One info row replaces the notification bar
             // (Zen, 2026-12-23): progress, clock, battery.
+            // Every theme, labelled battery.
             // Read on entering the reader and on page
             // turns. No receiver, no timer, so e-ink
             // never wakes for the row alone. Progress
@@ -1716,49 +1784,44 @@ fun ReaderScreen(
                     battery to clock
                 }
                 val (battery, clock) = batteryAndClock
-                if (eink) {
-                    val infoStyle = MaterialTheme.typography
-                        .bodySmall.copy(
-                            fontSize = 13.sp, lineHeight = 16.sp)
-                    Row(
-                        Modifier.align(Alignment.TopCenter)
-                            .fillMaxWidth()
-                            .height(pageTopReserve)
-                            .padding(horizontal = 10.dp),
-                        verticalAlignment =
-                            Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            readerProgressLabel(
-                                position?.chapterIndex,
-                                position?.percent),
-                            color = colors.muted,
-                            style = infoStyle,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            clock, color = colors.muted,
-                            style = infoStyle, maxLines = 1,
-                        )
-                        Text(
-                            if (battery.isEmpty()) ""
-                            else "Battery $battery",
-                            color = colors.muted,
-                            style = infoStyle, maxLines = 1,
-                            textAlign = TextAlign.End,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                } else if (battery.isNotEmpty()) {
-                    // Colour themes keep the old corner
-                    // percent. Only e-ink gets the row.
+                // One info row, every theme (Zen, 2026-12-23):
+                // chapter and percent read, clock, labelled
+                // battery. Battery and clock never shrink;
+                // chapter text yields first. Row sits in the
+                // cutout-safe top reserve, over no text.
+                val infoStyle = MaterialTheme.typography
+                    .bodySmall.copy(
+                        fontSize = 13.sp, lineHeight = 16.sp)
+                Row(
+                    Modifier.align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(bands.infoRowHeight.dp)
+                        .padding(
+                            start = 10.dp + leftInset,
+                            end = 10.dp + rightInset),
+                    verticalAlignment =
+                        Alignment.CenterVertically,
+                ) {
                     Text(
-                        battery, color = colors.muted,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.align(Alignment.TopEnd)
-                            .padding(end = 10.dp, top = 2.dp),
+                        readerProgressLabel(
+                            position?.chapterIndex,
+                            position?.percent),
+                        color = colors.muted,
+                        style = infoStyle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        clock, color = colors.muted,
+                        style = infoStyle, maxLines = 1,
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        battery, color = colors.text,
+                        style = infoStyle.copy(
+                            fontWeight = FontWeight.Bold),
+                        maxLines = 1,
                     )
                 }
             }

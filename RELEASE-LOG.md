@@ -1118,3 +1118,28 @@ sync status, tap-zone preview. No ads.
   GitHub release v1.17.0 asset digest verified.
 - Device proof pending: Y700/Bigme B6 update not yet done.
   Exact locator sync still needs server work.
+
+## 1.17.1 — 2026-12-23
+
+Reader bars fix (Zen screenshots): bars reserve page
+height while open, header below camera cutout
+(status ignoring visibility + displayCutout, side
+insets landscape), footer never clips last line.
+Reading mode one info row every theme: chapter,
+percent read, clock, Battery percent. Footer time
+short one line. Title two lines. Tap fractions in
+page space; edge toggle centre only; bars consume
+taps. Moon+ 10.8 REA benchmark, no code copied.
+
+- Signed on Oracle. Tests 96 pass (85 CoreLogic +
+  11 EpubDelta), lintRelease pass, BUILD SUCCESSFUL.
+  APK 19,511,692 bytes, SHA-256
+  966f065df0f81286fa36ffd27343004dc2a36f8c3df3db1547db5fb9de53664b,
+  cert CN=Zayi Reader SHA-256 2b162bd0…73b7 match,
+  versionCode 56, assets/CHANGELOG.md inside.
+- Mirror published first, verified live manifest
+  1.17.1, full download SHA-256 match, Range 206.
+  Desktop fuill copy hash verified.
+- Proof: proofs-1171-reader-bands.png geometry mock
+  360/390 light/dark/e-ink bars open/closed with
+  cutout. Not device proof. Y700/B6/Realme owed.

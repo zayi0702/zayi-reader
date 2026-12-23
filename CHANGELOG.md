@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.17.1 — 2026-12-23
+
+- Reader bars no longer cover the page. Header sits
+  below the camera cutout. Footer never clips the
+  last line.
+- Reading mode shows chapter, percent read, time,
+  and Battery percent in one clear row, every theme.
+- Footer time left is short and fits one line.
+  Long book titles show two lines in the header.
+
 ## 1.17.0 — 2026-12-23
 
 - E-ink reader fills the page. No Bars button, no

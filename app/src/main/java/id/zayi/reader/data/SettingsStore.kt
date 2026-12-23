@@ -421,7 +421,7 @@ fun isDaytime(hour: Int, dayStartHour: Int, nightStartHour: Int): Boolean =
     if (dayStartHour <= nightStartHour) hour in dayStartHour until nightStartHour
     else hour >= dayStartHour || hour < nightStartHour
 
-/** Plain remaining-time text. Always an estimate, and it says so. */
+/** Short remaining-time text. Fits one footer line. */
 fun formatRemaining(chapterMinutes: Double?, bookMinutes: Double?): String {
     fun span(minutes: Double): String = when {
         minutes < 1.0 -> "under 1 min"
@@ -429,15 +429,15 @@ fun formatRemaining(chapterMinutes: Double?, bookMinutes: Double?): String {
         minutes >= 600.0 ->
             // Long books: whole hours only. "180 h 9 min" is false
             // precision for an estimate.
-            "${kotlin.math.round(minutes / 60).toInt()} hours"
+            "${kotlin.math.round(minutes / 60).toInt()} h"
         else -> {
             val h = (minutes / 60).toInt()
             val m = (minutes % 60).toInt()
             if (m == 0) "$h h" else "$h h $m min"
         }
     }
-    val chapter = chapterMinutes?.let { "about ${span(it)} left in chapter" }
-    val book = bookMinutes?.let { "about ${span(it)} left in book" }
+    val chapter = chapterMinutes?.let { "${span(it)} in chapter" }
+    val book = bookMinutes?.let { "${span(it)} in book" }
     return listOfNotNull(chapter, book).joinToString(" · ")
 }
 
@@ -452,9 +452,13 @@ fun warmActive(hour: Int, startHour: Int, endHour: Int): Boolean =
  * page, not open bars (Zen, 2026-12-23). Centre double
  * tap is the e-ink way to the bars.
  */
-fun edgeTapTogglesBars(yFraction: Float, eink: Boolean): Boolean =
-    !eink && (yFraction < 1f / 8f || yFraction > 7f / 8f)
+fun edgeTapTogglesBars(
+    yFraction: Float, eink: Boolean,
+    xFraction: Float = 0.5f,
+): Boolean =
+    !eink && xFraction in 0.25f..0.75f &&
+        (yFraction < 1f / 8f || yFraction > 7f / 8f)
 
-/** Battery label for the reader info row. Percent only. */
+/** Battery label. Word plus percent, never bare. */
 fun batteryLabel(percent: Int): String =
-    if (percent in 0..100) "$percent%" else ""
+    if (percent in 0..100) "Battery $percent%" else ""
