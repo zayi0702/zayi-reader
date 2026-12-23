@@ -808,8 +808,16 @@ fun ReaderScreen(
             if (app.repository.hasPendingDelta(bookId)) {
                 status = "Adding improved chapters"
                 try {
-                    app.repository.applyPendingDelta(
-                        bookId, localOnly = true)
+                    // Bounded wait. A background stage or
+                    // close merge holding the book-file mutex
+                    // must not hold this open hostage; the
+                    // staged work merges on close or
+                    // pre-warm instead (Zen, 2026-12-23).
+                    kotlinx.coroutines.withTimeoutOrNull(4000) {
+                        app.repository.applyPendingDelta(
+                            bookId, localOnly = true)
+                    } ?: Log.w("ZayiOpen",
+                        "pending merge book=$bookId deferred")
                 } catch (e: kotlinx.coroutines
                         .CancellationException) {
                     throw e
@@ -832,17 +840,25 @@ fun ReaderScreen(
             // Merge before choosing the opening place. A tablet
             // process can outlive phone reading by days; merging
             // after open (old behaviour) opened the stale place.
-            // Short timeout: offline opens local place, no hang.
+            // But app start and Home just merged, so a fresh
+            // merge is skipped, and a stale one gets a short
+            // cap only: a busy server must not add seconds to
+            // every open (Zen, 2026-12-23).
+            val syncStarted = SystemClock.elapsedRealtime()
             runCatching {
-                kotlinx.coroutines.withTimeoutOrNull(2500) {
-                    app.repository.mergeServerProgress()
+                kotlinx.coroutines.withTimeoutOrNull(800) {
+                    app.repository.mergeServerProgressIfStale()
                 }
             }
+            val syncMs =
+                SystemClock.elapsedRealtime() - syncStarted
             status = "Opening book"
             val local = app.repository.localProgress(bookId)
             val fontFile = FontStore.fontFile(context, storedReader.customFontFile)
             val opened = try {
-                ReadiumGateway.open(context, file, fontFile)
+                ReadiumGateway.open(context, file, fontFile) {
+                    status = "Preparing book copy"
+                }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 // The reader left. Never delete or download
                 // behind their back.
@@ -931,7 +947,7 @@ fun ReaderScreen(
                 "ZayiOpen",
                 "open book=$bookId " +
                     "source=${if (localFirst) "local" else "download"} " +
-                    "fileMs=$fileMs totalMs=" +
+                    "fileMs=$fileMs syncMs=$syncMs totalMs=" +
                     "${SystemClock.elapsedRealtime() - openStarted}",
             )
             // Background, off the open path, detached so
@@ -1412,7 +1428,7 @@ fun ReaderScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     LoadingState(status)
-                    if (status == "Downloading book") {
+                    if (status.startsWith("Downloading book")) {
                         ThinProgressBar(
                             fraction = downloadProgress,
                             color = colors.accent,

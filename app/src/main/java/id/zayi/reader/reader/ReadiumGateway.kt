@@ -65,6 +65,21 @@ class OpenedBook(
 
 object ReadiumGateway {
 
+    /** One patched-copy rebuild at a time. Pre-warm and a
+     *  tap to open used to rebuild the same copy together
+     *  into the same .part file. */
+    private val readableLock = Any()
+
+    /**
+     * True when a chapter head uses epub: without declaring
+     * xmlns:epub, or declares nothing at all. The library
+     * generator is consistent per book, so the first chapter
+     * heads decide. The old scan read every chapter of a
+     * clean book on every open.
+     */
+    internal fun chapterHeadNeedsPatch(head: String): Boolean =
+        !head.contains("xmlns:epub")
+
     /** CSS family name for the user-imported font. */
     const val CUSTOM_FONT_FAMILY = "ZayiCustomFont"
 
@@ -82,7 +97,17 @@ object ReadiumGateway {
      * reliable route. The copy name carries the font hash, so a new
      * font makes a new copy and the old one is removed.
      */
-    internal fun ensureReadable(file: File, fontFile: File? = null): File {
+    internal fun ensureReadable(
+        file: File, fontFile: File? = null,
+        onPreparing: () -> Unit = {},
+    ): File = synchronized(readableLock) {
+        ensureReadableLocked(file, fontFile, onPreparing)
+    }
+
+    private fun ensureReadableLocked(
+        file: File, fontFile: File? = null,
+        onPreparing: () -> Unit = {},
+    ): File {
         val fontTag = fontFile?.let {
             "-" + Integer.toHexString(
                 (it.length() * 31 + it.lastModified()).hashCode())
@@ -99,18 +124,28 @@ object ReadiumGateway {
             ZipFile(file).use { zip ->
                 zip.entries().asSequence()
                     .filter { it.name.endsWith(".xhtml") || it.name.endsWith(".html") }
+                    .take(3)
                     .any { entry ->
-                        val text = zip.getInputStream(entry).readBytes()
-                            .toString(Charsets.UTF_8)
-                        text.contains("epub:") && !text.contains("xmlns:epub")
+                        val head = zip.getInputStream(entry).use { input ->
+                            val buf = ByteArray(4096)
+                            val read = input.read(buf)
+                            if (read <= 0) "" else
+                                String(buf, 0, read, Charsets.UTF_8)
+                        }
+                        chapterHeadNeedsPatch(head)
                     }
             }
         }.getOrDefault(false)
         if (!needsPatch) return file
+        onPreparing()
         val fontEntryName = fontFile?.let { "zayi-custom-font." + it.extension }
         val tmp = File(file.parentFile, patched.name + ".part")
         ZipFile(file).use { zip ->
             ZipOutputStream(tmp.outputStream().buffered()).use { out ->
+                // Fast level: rebuilding the readable copy
+                // after a merge rewrites the whole book on
+                // the open path. Time wins over size here.
+                out.setLevel(1)
                 val entries = zip.entries().toList()
                     .sortedBy { if (it.name == "mimetype") 0 else 1 }
                 for (entry in entries) {
@@ -189,8 +224,11 @@ object ReadiumGateway {
         return patched
     }
 
-    suspend fun open(context: Context, file: File, fontFile: File? = null): OpenedBook {
-        val readable = ensureReadable(file, fontFile)
+    suspend fun open(
+        context: Context, file: File, fontFile: File? = null,
+        onPreparing: () -> Unit = {},
+    ): OpenedBook {
+        val readable = ensureReadable(file, fontFile, onPreparing)
         val httpClient = DefaultHttpClient()
         val assetRetriever = AssetRetriever(context.contentResolver, httpClient)
         val url = AbsoluteUrl(readable.toURI().toString())

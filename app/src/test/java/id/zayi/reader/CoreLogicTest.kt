@@ -6,6 +6,7 @@ import id.zayi.reader.data.DEFAULT_SERVER_URL
 import id.zayi.reader.data.advancedServerField
 import id.zayi.reader.data.bookmarksAtPlace
 import id.zayi.reader.data.isValidEpubFile
+import id.zayi.reader.data.progressMergeStale
 import id.zayi.reader.data.parseChangelog
 import id.zayi.reader.data.isEinkDevice
 import id.zayi.reader.data.ReaderSettings
@@ -1785,5 +1786,18 @@ class CoreLogicTest {
         assertEquals("Reading place synced", syncStatusText(0))
         assertEquals("1 reading place waiting to sync", syncStatusText(1))
         assertEquals("3 reading places waiting to sync", syncStatusText(3))
+    }
+
+    @Test
+    fun openPathWaitsAreBounded() {
+        // Fresh merge at app start: open skips network wait.
+        assertEquals(false, progressMergeStale(10_000, 20_000, 45_000))
+        assertEquals(true, progressMergeStale(10_000, 60_000, 45_000))
+        assertEquals(true, progressMergeStale(0, 20_000, 45_000))
+        // Chapter head decides patch; no whole-book scan.
+        assertEquals(true, ReadiumGateway.chapterHeadNeedsPatch(
+            "<html><head><title>x</title>"))
+        assertEquals(false, ReadiumGateway.chapterHeadNeedsPatch(
+            "<html xmlns:epub=\"http://www.idpf.org/2007/ops\">"))
     }
 }

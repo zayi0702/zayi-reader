@@ -259,6 +259,10 @@ fun mergeProofreadDelta(
     val written = mutableSetOf<String>()
     ZipFile(local).use { zip ->
         ZipOutputStream(out.outputStream().buffered()).use { zos ->
+            // Fast level: a merge rewrites the whole book.
+            // Default compression made big books crawl on
+            // the open path. Size grows a little; time wins.
+            zos.setLevel(1)
             val mime = zip.getEntry("mimetype")
             val mimeBytes = if (mime != null) {
                 zip.getInputStream(mime).readBytes()
@@ -317,6 +321,10 @@ fun mergeEpubDelta(local: File, deltaZip: File, out: File): Boolean {
     val written = mutableSetOf<String>()
     ZipFile(local).use { zip ->
         ZipOutputStream(out.outputStream().buffered()).use { zos ->
+            // Fast level: a merge rewrites the whole book.
+            // Default compression made big books crawl on
+            // the open path. Size grows a little; time wins.
+            zos.setLevel(1)
             // EPUB rule: mimetype first, stored without compression.
             val mime = zip.getEntry("mimetype")
             val mimeBytes = if (mime != null) {

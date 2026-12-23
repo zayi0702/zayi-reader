@@ -126,6 +126,11 @@ fun isValidEpubFile(file: File, expectedBytes: Long = 0): Boolean {
     }
 }
 
+/** True when no progress merge ran inside [maxAgeMs]. */
+fun progressMergeStale(
+    lastMergeMs: Long, nowMs: Long, maxAgeMs: Long,
+): Boolean = lastMergeMs <= 0L || nowMs - lastMergeMs >= maxAgeMs
+
 /** Browse page facts for the result count line. */
 data class BrowseMeta(val totalPages: Long, val total: Long, val genres: List<String>)
 
@@ -457,10 +462,20 @@ class BookRepository(
     suspend fun downloadedFile(bookId: Long): File? {
         val row = db.downloads().download(bookId) ?: return null
         val file = File(row.filePath)
-        // Expected size: the download record, else the book card.
-        val expected = row.sizeBytes.takeIf { it > 0 }
-            ?: db.books().book(bookId)?.sizeBytes ?: 0
-        if (isValidEpubFile(file, expected)) return file
+        if (isValidEpubFile(file)) {
+            // Size drift is not damage. Merges replace the
+            // file before the row learns the new size, and
+            // evicting on mismatch deleted good books and
+            // forced a full re-download (Zen, 2026-12-23).
+            // Downloads land complete (.part, checked, then
+            // renamed), so a real EPUB here is kept and the
+            // row heals to the file on disk.
+            if (row.sizeBytes != file.length()) {
+                db.downloads().upsert(
+                    row.copy(sizeBytes = file.length()))
+            }
+            return file
+        }
         // Bad cached copy: evict it so the next open re-downloads
         // clean. No manual clear needed on the phone.
         file.delete()
@@ -1251,11 +1266,30 @@ class BookRepository(
         }
     }
 
+    @Volatile private var lastProgressMergeMs = 0L
+
     suspend fun mergeServerProgress() {
         api.allProgress().forEach {
             mergeProgress(it.bookId, it.chapterIndex, it.positionInChapter,
                 it.normalizedPercent, it.updatedAtMs, it.locatorJson)
         }
+        lastProgressMergeMs = System.currentTimeMillis()
+    }
+
+    /**
+     * Merge only when the last merge is old. App start and
+     * Home already merge; opening a book right after must
+     * not wait on the network again (Zen, 2026-12-23:
+     * opening took a long time). True when it merged.
+     */
+    suspend fun mergeServerProgressIfStale(
+        maxAgeMs: Long = 45_000L,
+    ): Boolean {
+        if (!progressMergeStale(
+                lastProgressMergeMs, System.currentTimeMillis(),
+                maxAgeMs)) return false
+        mergeServerProgress()
+        return true
     }
 
     /** Flush the offline queue. Returns true when the queue is empty. */

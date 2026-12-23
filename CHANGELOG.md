@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.17.4 — 2026-12-23
+
+- Books open fast again. Opening no longer waits on
+  a fresh place sync, and a busy server adds under a
+  second, not seconds.
+- Downloaded books stay downloaded. A size change
+  after new chapters merge no longer deletes the
+  book and downloads it again.
+- Preparing the readable copy and merging new
+  chapters are much faster on big books, and the
+  screen says what it is doing.
+
 ## 1.17.3 — 2026-12-23
 
 - Page shake fix. The page height no longer moves
