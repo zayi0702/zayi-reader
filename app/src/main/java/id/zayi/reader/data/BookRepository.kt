@@ -131,6 +131,36 @@ fun progressMergeStale(
     lastMergeMs: Long, nowMs: Long, maxAgeMs: Long,
 ): Boolean = lastMergeMs <= 0L || nowMs - lastMergeMs >= maxAgeMs
 
+/**
+ * Same place as stored. Opening a book emits its saved
+ * place; saving that again with a fresh time made a stale
+ * tablet place look newest and blocked the phone place
+ * (Zen, 2026-12-23). Unchanged saves do nothing.
+ */
+fun progressSaveUnchanged(
+    currentChapter: Long, currentPosition: Double,
+    chapter: Long, position: Double,
+): Boolean = currentChapter == chapter &&
+    kotlin.math.abs(currentPosition - position) < 0.0001
+
+/**
+ * Adopt a server place over the local place. Latest time
+ * wins. An explicit manual jump on another device is
+ * truth, even when it rewinds. A non-explicit big rewind
+ * never adopts: it is a stale device claiming newest.
+ * Same chapter keeps the local exact locator.
+ */
+fun progressMergeAdopts(
+    localChapter: Long, localUpdatedMs: Long,
+    serverChapter: Long, serverUpdatedMs: Long,
+    serverExplicit: Boolean,
+): Boolean {
+    if (serverUpdatedMs <= localUpdatedMs) return false
+    if (serverChapter == localChapter) return false
+    if (serverExplicit) return true
+    return serverChapter >= localChapter - 1
+}
+
 /** Browse page facts for the result count line. */
 data class BrowseMeta(val totalPages: Long, val total: Long, val genres: List<String>)
 
@@ -331,7 +361,7 @@ class BookRepository(
         for (card in all) {
             card.progress?.let {
                 mergeProgress(card.id, it.chapterIndex, it.positionInChapter,
-                    it.normalizedPercent, it.updatedAtMs, it.locatorJson)
+                    it.normalizedPercent, it.updatedAtMs, it.locatorJson, it.explicit)
             }
         }
         // Merge server progress into local state with the anti-rewind guard.
@@ -417,7 +447,7 @@ class BookRepository(
         if (seed != null) {
             mergeProgress(seed.bookId.takeIf { b -> b != 0L } ?: id,
                 seed.chapterIndex, seed.positionInChapter, seed.normalizedPercent,
-                seed.updatedAtMs, seed.locatorJson)
+                seed.updatedAtMs, seed.locatorJson, seed.explicit)
         } else {
             // No canonical row: fall back to the cached card position
             // (Moon+ continue data) so resume still works.
@@ -1186,22 +1216,20 @@ class BookRepository(
     ) {
         val now = System.currentTimeMillis()
         val current = db.progress().progress(bookId)
+        if (!explicit && current != null && progressSaveUnchanged(
+                current.chapterIndex, current.positionInChapter,
+                chapterIndex, positionInChapter)) {
+            // Opening emits the saved place. No fresh time,
+            // no queue push: a stale place must not claim
+            // to be newest (Zen, 2026-12-23).
+            return
+        }
         if (!explicit && current != null && chapterIndex < current.chapterIndex - 1 &&
             percent < current.percent - 0.02) {
-            // Anti-rewind guard: the place does not move back.
-            // A nearby percent still saves: TOC indexes replaced spine
-            // indexes, so the same place can carry a lower chapter number.
-            // The book was still just read. Its read time moves
-            // to now, so Home puts it first. The saved place
-            // stays the stored place.
-            db.progress().upsertProgress(current.copy(updatedAtMs = now))
-            val pendingExplicit = db.progress().queue()
-                .firstOrNull { it.bookId == bookId }?.explicit == true
-            db.progress().enqueue(
-                ProgressQueueEntity(bookId, current.chapterIndex,
-                    current.positionInChapter, current.percent, now,
-                    pendingExplicit, current.locatorJson))
-            SyncScheduler.enqueueProgressSync(context)
+            // Anti-rewind guard: the place does not move
+            // back, and its time does not move either.
+            // Bumping the time blocked the newer place
+            // from the other device.
             return
         }
         db.progress().upsertProgress(
@@ -1243,10 +1271,10 @@ class BookRepository(
 
     suspend fun deleteAnnotation(id: Long) = db.annotations().delete(id)
 
-    /** Latest timestamp wins; a big rewind needs to be newer by a clear margin. */
+    /** Latest time wins; explicit jumps adopt; stale rewinds never do. */
     private suspend fun mergeProgress(
         bookId: Long, chapterIndex: Long, position: Double, percent: Double,
-        updatedAtMs: Long, locatorJson: String?,
+        updatedAtMs: Long, locatorJson: String?, explicit: Boolean = false,
     ) {
         val local = db.progress().progress(bookId)
         if (local == null) {
@@ -1254,16 +1282,26 @@ class BookRepository(
                 ProgressEntity(bookId, chapterIndex, position, percent, updatedAtMs, locatorJson))
             return
         }
-        val serverNewer = updatedAtMs > local.updatedAtMs
-        val bigRewind = chapterIndex < local.chapterIndex - 1
-        // Same place, different counting (Moon+ spine index vs TOC index):
-        // keep the local canonical chapter so screens cannot disagree.
-        val samePlace = local.locatorJson != null &&
-            kotlin.math.abs(percent - local.percent) <= 0.02
-        if (serverNewer && !bigRewind && !samePlace) {
+        if (progressMergeAdopts(
+                local.chapterIndex, local.updatedAtMs,
+                chapterIndex, updatedAtMs, explicit)) {
             db.progress().upsertProgress(
                 ProgressEntity(bookId, chapterIndex, position, percent, updatedAtMs, locatorJson))
         }
+    }
+
+    /** Newest server place for one book, not adopted. For the prompt. */
+    suspend fun remoteProgress(bookId: Long) =
+        api.allProgress().filter { it.bookId == bookId }
+            .maxByOrNull { it.updatedAtMs }
+
+    /** Adopt a remote place the reader chose. No queue push back. */
+    suspend fun adoptRemotePlace(
+        bookId: Long, chapterIndex: Long, position: Double,
+        percent: Double, updatedAtMs: Long,
+    ) {
+        db.progress().upsertProgress(ProgressEntity(
+            bookId, chapterIndex, position, percent, updatedAtMs, null))
     }
 
     @Volatile private var lastProgressMergeMs = 0L
@@ -1271,7 +1309,8 @@ class BookRepository(
     suspend fun mergeServerProgress() {
         api.allProgress().forEach {
             mergeProgress(it.bookId, it.chapterIndex, it.positionInChapter,
-                it.normalizedPercent, it.updatedAtMs, it.locatorJson)
+                it.normalizedPercent, it.updatedAtMs, it.locatorJson,
+                it.explicit)
         }
         lastProgressMergeMs = System.currentTimeMillis()
     }
@@ -1304,6 +1343,8 @@ class BookRepository(
                     percent = item.percent,
                     updatedAt = item.updatedAtMs / 1000,
                     explicit = item.explicit,
+                    locator = "epub:${item.chapterIndex}:" +
+                        "%.4f".format(item.positionInChapter),
                 ))
                 db.progress().dequeue(item.bookId, item.updatedAtMs)
             } catch (e: ProgressConflictException) {

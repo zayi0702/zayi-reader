@@ -7,7 +7,10 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.view.PixelCopy
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -493,6 +496,11 @@ fun ReaderScreen(
     // Ghosting full refresh: null, then black, then white.
     var refreshFlash by remember { mutableStateOf<Color?>(null) }
     var hudText by remember { mutableStateOf<String?>(null) }
+    // Newer place on another device, found after open.
+    // Moon+ prompts; never a silent jump or overwrite.
+    var remotePrompt by remember(bookId) {
+        mutableStateOf<id.zayi.reader.data.api.ProgressDto?>(null) }
+    var remoteDismissedMs by remember(bookId) { mutableLongStateOf(0L) }
     var wordCounts by remember(bookId) { mutableStateOf<List<Long>?>(null) }
     // Keep-one-line context: bitmap of the line just left behind.
     var contextStrip by remember { mutableStateOf<Bitmap?>(null) }
@@ -845,15 +853,25 @@ fun ReaderScreen(
             // cap only: a busy server must not add seconds to
             // every open (Zen, 2026-12-23).
             val syncStarted = SystemClock.elapsedRealtime()
+            val placeBeforeSync = app.repository.localProgress(bookId)
             runCatching {
-                kotlinx.coroutines.withTimeoutOrNull(800) {
-                    app.repository.mergeServerProgressIfStale()
+                // Always check on open. The 45s fresh skip
+                // opened a stale place when the phone had
+                // just read (Zen, 2026-12-23). Cap keeps
+                // a busy server from holding the open.
+                kotlinx.coroutines.withTimeoutOrNull(1200) {
+                    app.repository.mergeServerProgress()
                 }
             }
             val syncMs =
                 SystemClock.elapsedRealtime() - syncStarted
             status = "Opening book"
             val local = app.repository.localProgress(bookId)
+            if (local != null && placeBeforeSync != null &&
+                local.chapterIndex != placeBeforeSync.chapterIndex) {
+                hudText = "Synced to chapter " +
+                    "${local.chapterIndex + 1} from your other device"
+            }
             val fontFile = FontStore.fontFile(context, storedReader.customFontFile)
             val opened = try {
                 ReadiumGateway.open(context, file, fontFile) {
@@ -958,7 +976,24 @@ fun ReaderScreen(
             // under an open book.
             kotlinx.coroutines.CoroutineScope(
                 kotlinx.coroutines.Dispatchers.IO).launch {
-                runCatching { app.repository.mergeServerProgress() }
+                // Open merge timed out or the phone read
+                // after it: prompt, Moon+ style. Adopting
+                // silently mid-read, or saving the stale
+                // page over it, loses the place.
+                runCatching {
+                    val remote = app.repository.remoteProgress(bookId)
+                    val mine = app.repository.localProgress(bookId)
+                    if (remote != null && mine != null &&
+                        remote.updatedAtMs > mine.updatedAtMs &&
+                        remote.updatedAtMs > remoteDismissedMs &&
+                        remote.chapterIndex != mine.chapterIndex &&
+                        (remote.explicit ||
+                            remote.chapterIndex >= mine.chapterIndex - 1)) {
+                        withContext(kotlinx.coroutines.Dispatchers.Main) {
+                            remotePrompt = remote
+                        }
+                    }
+                }
                 val notice = runCatching {
                     app.repository.stageDelta(bookId)
                 }.getOrNull()
@@ -1005,6 +1040,36 @@ fun ReaderScreen(
             }.getOrDefault(emptyList())
         }
         openBook()
+    }
+
+    // Returning to a book left open on the tablet: the
+    // phone may have read ahead. Prompt, never jump or
+    // overwrite in silence (Moon+ behaviour).
+    DisposableEffect(bookId) {
+        val owner = context as? ComponentActivity
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && book != null) {
+                scope.launch {
+                    runCatching {
+                        val remote =
+                            app.repository.remoteProgress(bookId)
+                        val mine =
+                            app.repository.localProgress(bookId)
+                        if (remote != null && mine != null &&
+                            remote.updatedAtMs > mine.updatedAtMs &&
+                            remote.updatedAtMs > remoteDismissedMs &&
+                            remote.chapterIndex != mine.chapterIndex &&
+                            (remote.explicit ||
+                                remote.chapterIndex >=
+                                    mine.chapterIndex - 1)) {
+                            remotePrompt = remote
+                        }
+                    }
+                }
+            }
+        }
+        owner?.lifecycle?.addObserver(observer)
+        onDispose { owner?.lifecycle?.removeObserver(observer) }
     }
 
     // Any reader setting change while reading goes to Readium,
@@ -1607,6 +1672,46 @@ fun ReaderScreen(
                         }
                     },
                     onEnd = { hudText = null },
+                )
+            }
+
+            remotePrompt?.let { remote ->
+                HouseAlertDialog(
+                    eink = eink,
+                    onDismissRequest = {
+                        remoteDismissedMs = remote.updatedAtMs
+                        remotePrompt = null
+                    },
+                    title = { Text("Newer place on another device") },
+                    text = {
+                        Text("Chapter ${remote.chapterIndex + 1} is " +
+                            "newer than this place. Go there?")
+                    },
+                    confirmButton = {
+                        HouseTextButton(onClick = {
+                            remotePrompt = null
+                            val opened = book
+                            val frag = fragment
+                            if (opened != null && frag != null) {
+                                ReadiumGateway.goToChapterPosition(
+                                    frag, opened, remote.chapterIndex,
+                                    remote.positionInChapter)
+                            }
+                            scope.launch {
+                                app.repository.adoptRemotePlace(
+                                    bookId, remote.chapterIndex,
+                                    remote.positionInChapter,
+                                    remote.normalizedPercent,
+                                    remote.updatedAtMs)
+                            }
+                        }) { Text("Go there") }
+                    },
+                    dismissButton = {
+                        HouseTextButton(onClick = {
+                            remoteDismissedMs = remote.updatedAtMs
+                            remotePrompt = null
+                        }) { Text("Stay here") }
+                    },
                 )
             }
 

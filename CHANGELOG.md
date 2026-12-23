@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.17.5 — 2026-12-23
+
+- Reading place sync fixed. Opening a book on a
+  second device no longer makes its old place look
+  newest, so phone and tablet open the same chapter.
+- Every open checks the other device place first.
+  The screen says when it synced to a newer chapter.
+- A newer place found while reading asks first,
+  like Moon+: Go there or Stay here. No silent jump,
+  no silent overwrite.
+- A manual chapter jump on another device is
+  followed, even when it goes back.
+
 ## 1.17.4 — 2026-12-23
 
 - Books open fast again. Opening no longer waits on

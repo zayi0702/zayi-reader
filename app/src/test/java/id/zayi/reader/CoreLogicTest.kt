@@ -6,7 +6,9 @@ import id.zayi.reader.data.DEFAULT_SERVER_URL
 import id.zayi.reader.data.advancedServerField
 import id.zayi.reader.data.bookmarksAtPlace
 import id.zayi.reader.data.isValidEpubFile
+import id.zayi.reader.data.progressMergeAdopts
 import id.zayi.reader.data.progressMergeStale
+import id.zayi.reader.data.progressSaveUnchanged
 import id.zayi.reader.data.parseChangelog
 import id.zayi.reader.data.isEinkDevice
 import id.zayi.reader.data.ReaderSettings
@@ -1799,5 +1801,25 @@ class CoreLogicTest {
             "<html><head><title>x</title>"))
         assertEquals(false, ReadiumGateway.chapterHeadNeedsPatch(
             "<html xmlns:epub=\"http://www.idpf.org/2007/ops\">"))
+    }
+
+    @Test
+    fun syncNeverLosesPlace() {
+        // Opening emits the saved place: unchanged, no
+        // fresh time claim by a stale tablet.
+        assertEquals(true, progressSaveUnchanged(100, 0.5, 100, 0.5))
+        assertEquals(false, progressSaveUnchanged(100, 0.5, 101, 0.0))
+        // Phone read ahead, newer: adopt.
+        assertEquals(true, progressMergeAdopts(100, 1000, 130, 2000, false))
+        // Older server row never rewinds local.
+        assertEquals(false, progressMergeAdopts(130, 2000, 100, 1000, false))
+        // Explicit jump back on phone, newer: adopt.
+        assertEquals(true, progressMergeAdopts(130, 1000, 40, 2000, true))
+        // Non-explicit big rewind claiming newest: refuse.
+        assertEquals(false, progressMergeAdopts(130, 1000, 40, 2000, false))
+        // Same chapter keeps local exact locator.
+        assertEquals(false, progressMergeAdopts(100, 1000, 100, 2000, false))
+        // One chapter back, newer, non-explicit: adopt.
+        assertEquals(true, progressMergeAdopts(100, 1000, 99, 2000, false))
     }
 }

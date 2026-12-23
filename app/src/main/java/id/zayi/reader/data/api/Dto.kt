@@ -351,6 +351,8 @@ data class ProgressWriteDto(
     @Serializable(with = FlexibleLong::class) val updatedAt: Long,
     /** True only for a manual jump. Automatic sync never rewinds. */
     val explicit: Boolean = false,
+    /** Chapter place text. Exact locator stays on device for now. */
+    val locator: String? = null,
 )
 
 @Serializable

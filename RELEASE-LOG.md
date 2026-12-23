@@ -1197,3 +1197,36 @@ page views included.
 - Proof: proofs-1173-page-shake.png Zen video
   frames. Not device proof of the fix. Zen device
   verdict final.
+
+## 1.17.4 — 2026-12-23
+
+Fast open fix (Zen: opening books long time, did update
+download book again). Answer: update itself deletes
+nothing (same key, files/books + DB v7 untouched), but
+open could re-download: downloadedFile evicted on exact
+size mismatch, and merges replace file before row size
+updates. Now size drift heals row, book kept. Open waits
+bounded: place sync skipped when fresh (45s), cap 800ms
+was 2500ms every open; staged merge wait cap 4s, defers
+to close/pre-warm. Readable-copy rebuild: first chapter
+heads decide patch (was whole-book scan on clean books),
+fast zip level, one rebuild at a time, status shows
+"Preparing book copy". Delta/proofread merges fast zip
+level. Download progress bar also for re-download.
+Server logs: library + Caddy keep no request log, so no
+server-side download evidence; d330 import job was busy
+that evening, sync cap likely hit.
+
+- Signed on Oracle. Tests 98 pass (87 CoreLogic + 11
+  EpubDelta), lintRelease pass, BUILD SUCCESSFUL.
+  APK 19,511,988 bytes, SHA-256
+  54ed395ca6f627893a7273fa97be574c73011166a3e769bb73df0d629d4abcb6,
+  cert CN=Zayi Reader SHA-256 2b162bd0…73b7 match,
+  versionCode 59, changelog inside, secret scan clean.
+- Mirror published first, verified live manifest 1.17.4,
+  full download SHA-256 match, Range 206.
+- GitHub source 215c4d15, release v1.17.4 asset digest
+  match.
+- Not device proof. Zen device verdict final: update,
+  open big book twice, second open should be fast and
+  show no download.
