@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.17.2 — 2026-12-23
+
+- Battery in reading mode is now a battery icon
+  with the percent inside it. Fill shows charge.
+  A bolt shows while charging. Every theme,
+  e-ink included, no overlap with the page.
+
 ## 1.17.1 — 2026-12-23
 
 - Reader bars no longer cover the page. Header sits

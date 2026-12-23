@@ -12,6 +12,8 @@ import id.zayi.reader.data.ReaderSettings
 import id.zayi.reader.data.TapAction
 import id.zayi.reader.data.forEink
 import id.zayi.reader.data.isDoubleTap
+import id.zayi.reader.data.batteryFillFraction
+import id.zayi.reader.data.batteryIconText
 import id.zayi.reader.data.batteryLabel
 import id.zayi.reader.data.edgeTapTogglesBars
 import id.zayi.reader.data.tapZone
@@ -1354,11 +1356,19 @@ class CoreLogicTest {
         assertFalse(edgeTapTogglesBars(0.98f, eink = true))
         assertTrue(edgeTapTogglesBars(0.02f, eink = false))
         assertFalse(edgeTapTogglesBars(0.5f, eink = false))
-        // Battery in the info row: percent only,
-        // nonsense hidden.
+        // Battery icon in the info row: percent inside
+        // the icon, fill matches, nonsense hidden.
+        assertEquals("31%", batteryIconText(31))
+        assertEquals("100%", batteryIconText(100))
+        assertEquals("", batteryIconText(-1))
+        assertEquals("", batteryIconText(101))
+        assertEquals(0.31f, batteryFillFraction(31), 0.001f)
+        assertEquals(1f, batteryFillFraction(100), 0.001f)
+        assertEquals(0f, batteryFillFraction(-1), 0.001f)
         assertEquals("Battery 31%", batteryLabel(31))
+        assertEquals("Battery 31%, charging",
+            batteryLabel(31, charging = true))
         assertEquals("", batteryLabel(-1))
-        assertEquals("", batteryLabel(101))
     }
 
     @Test

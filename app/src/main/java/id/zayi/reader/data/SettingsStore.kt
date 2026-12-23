@@ -459,6 +459,16 @@ fun edgeTapTogglesBars(
     !eink && xFraction in 0.25f..0.75f &&
         (yFraction < 1f / 8f || yFraction > 7f / 8f)
 
-/** Battery label. Word plus percent, never bare. */
-fun batteryLabel(percent: Int): String =
-    if (percent in 0..100) "Battery $percent%" else ""
+/** Battery label for accessibility. Word plus percent. */
+fun batteryLabel(percent: Int, charging: Boolean = false): String =
+    if (percent in 0..100)
+        "Battery $percent%" + if (charging) ", charging" else ""
+    else ""
+
+/** Percent text drawn inside the battery icon. */
+fun batteryIconText(percent: Int): String =
+    if (percent in 0..100) "$percent%" else ""
+
+/** Battery fill fraction, clamped. Bad readings hide. */
+fun batteryFillFraction(percent: Int): Float =
+    if (percent in 0..100) percent / 100f else 0f

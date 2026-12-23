@@ -1143,3 +1143,27 @@ taps. Moon+ 10.8 REA benchmark, no code copied.
 - Proof: proofs-1171-reader-bands.png geometry mock
   360/390 light/dark/e-ink bars open/closed with
   cutout. Not device proof. Y700/B6/Realme owed.
+
+## 1.17.2 — 2026-12-23
+
+Battery icon with percent inside (Zen): info row
+battery text replaced by 44x20dp battery icon,
+fill level, percent inside readable on fill and
+empty (clipped two-colour text), bolt while
+charging, red fill at 20% or under, e-ink square
+black/white. Cutout-safe row unchanged, no page
+overlap. Accessibility label "Battery N%,
+charging".
+
+- Signed on Oracle. Tests 96 pass (85 CoreLogic +
+  11 EpubDelta), lintRelease pass, BUILD SUCCESSFUL
+  3m59s. APK 19,511,748 bytes, SHA-256
+  4c7efd7976ceda279fca05efe1111ecaa1a6c22f3336a8edee89e990bd38b132,
+  cert CN=Zayi Reader SHA-256 2b162bd0…73b7 match,
+  versionCode 57, assets/CHANGELOG.md inside,
+  secret scan clean.
+- Mirror published first, verified live manifest
+  1.17.2, full download SHA-256 match, Range 206.
+- Proof: proofs-1172-battery-icon.png geometry mock
+  360/390 light/dark/sepia/e-ink, 61/charging/15/100.
+  Not device proof. Zen device verdict final.

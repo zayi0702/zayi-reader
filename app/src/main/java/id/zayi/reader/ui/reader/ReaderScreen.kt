@@ -9,6 +9,7 @@ import android.util.Log
 import android.view.PixelCopy
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
@@ -50,6 +51,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.FormatQuote
@@ -96,7 +98,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -130,6 +141,8 @@ import id.zayi.reader.data.extractNames
 import id.zayi.reader.data.recapChapterPlan
 import id.zayi.reader.data.forEink
 import id.zayi.reader.data.isDoubleTap
+import id.zayi.reader.data.batteryFillFraction
+import id.zayi.reader.data.batteryIconText
 import id.zayi.reader.data.batteryLabel
 import id.zayi.reader.data.edgeTapTogglesBars
 import id.zayi.reader.data.tapZone
@@ -152,6 +165,7 @@ import id.zayi.reader.reader.TtsController
 import id.zayi.reader.reader.ReaderPosition
 import id.zayi.reader.reader.ReadiumGateway
 import id.zayi.reader.ui.LocalEink
+import id.zayi.reader.ui.ReaderColors
 import id.zayi.reader.ui.ReaderTheme
 import id.zayi.reader.ui.einkFlingBehavior
 import id.zayi.reader.ui.common.HouseAlertDialog
@@ -194,6 +208,113 @@ internal fun pageGridRemainderDp(availableDp: Float, lineDp: Float): Float =
 // Bottom reserve is a small breathing margin only.
 internal fun pageBottomReserveDp(eink: Boolean): Float =
     if (eink) 4f else 8f
+
+/**
+ * Battery icon with the percent inside it (Zen,
+ * 2026-12-23). Fill level shows charge. Percent text
+ * is drawn twice: text colour on the empty part,
+ * page colour clipped to the filled part, so it
+ * stays readable at every level, every theme.
+ * E-ink: square, black fill, white text on fill.
+ * Bolt beside it while charging. Fixed size, so
+ * the info row never shifts or overlaps.
+ */
+@Composable
+private fun BatteryIcon(
+    percent: Int,
+    charging: Boolean,
+    colors: ReaderColors,
+    eink: Boolean,
+) {
+    if (percent !in 0..100) return
+    val label = batteryIconText(percent)
+    val fillColor = when {
+        eink -> Color.Black
+        percent <= 20 && !charging -> Color(0xFFD64541)
+        else -> colors.accent
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.semantics {
+            contentDescription = batteryLabel(percent, charging)
+        },
+    ) {
+        if (charging) {
+            Icon(
+                Icons.Filled.Bolt,
+                contentDescription = null,
+                tint = if (eink) Color.Black else colors.accent,
+                modifier = Modifier.size(14.dp),
+            )
+            Spacer(Modifier.width(2.dp))
+        }
+        Canvas(Modifier.size(width = 44.dp, height = 20.dp)) {
+            val capW = 3.dp.toPx()
+            val gap = 1.dp.toPx()
+            val bodyW = size.width - capW - gap
+            val bodyH = size.height
+            val radius = if (eink) 0f else 5.dp.toPx()
+            val inset = 2.dp.toPx()
+            val fillW = (bodyW - inset * 2) *
+                batteryFillFraction(percent)
+            // Charge fill first, outline over it.
+            if (fillW > 0f) {
+                drawRoundRect(
+                    color = fillColor,
+                    topLeft = Offset(inset, inset),
+                    size = Size(fillW, bodyH - inset * 2),
+                    cornerRadius = CornerRadius(
+                        maxOf(0f, radius - inset),
+                        maxOf(0f, radius - inset)),
+                )
+            }
+            drawRoundRect(
+                color = colors.text,
+                topLeft = Offset(0.75.dp.toPx(), 0.75.dp.toPx()),
+                size = Size(
+                    bodyW - 1.5.dp.toPx(),
+                    bodyH - 1.5.dp.toPx()),
+                cornerRadius = CornerRadius(radius, radius),
+                style = Stroke(width = 1.5.dp.toPx()),
+            )
+            // Terminal cap.
+            drawRoundRect(
+                color = colors.text,
+                topLeft = Offset(
+                    bodyW + gap, bodyH / 2 - 4.dp.toPx()),
+                size = Size(capW, 8.dp.toPx()),
+                cornerRadius = CornerRadius(
+                    if (eink) 0f else 1.5.dp.toPx(),
+                    if (eink) 0f else 1.5.dp.toPx()),
+            )
+            // Percent inside, readable on fill and empty.
+            val paint = android.graphics.Paint().apply {
+                isAntiAlias = true
+                textAlign = android.graphics.Paint.Align.CENTER
+                textSize = 11.sp.toPx()
+                typeface = android.graphics.Typeface.create(
+                    android.graphics.Typeface.DEFAULT,
+                    android.graphics.Typeface.BOLD)
+            }
+            val baseline = bodyH / 2 -
+                (paint.descent() + paint.ascent()) / 2
+            paint.color = colors.text.toArgb()
+            drawContext.canvas.nativeCanvas.drawText(
+                label, bodyW / 2, baseline, paint)
+            if (fillW > 0f) {
+                paint.color = colors.bg.toArgb()
+                clipRect(
+                    left = inset, top = inset,
+                    right = inset + fillW,
+                    bottom = bodyH - inset,
+                ) {
+                    drawContext.canvas.nativeCanvas.drawText(
+                        label, bodyW / 2, baseline, paint)
+                }
+            }
+        }
+    }
+}
 
 /** Reader bands in dp. One source for chrome and page. */
 internal data class ReaderBands(
@@ -1760,8 +1881,8 @@ fun ReaderScreen(
                 }
             }
             // One info row replaces the notification bar
-            // (Zen, 2026-12-23): progress, clock, battery.
-            // Every theme, labelled battery.
+            // (Zen, 2026-12-23): progress, clock, battery
+            // icon with percent inside. Every theme.
             // Read on entering the reader and on page
             // turns. No receiver, no timer, so e-ink
             // never wakes for the row alone. Progress
@@ -1771,10 +1892,16 @@ fun ReaderScreen(
                     val manager = context.getSystemService(
                         android.content.Context.BATTERY_SERVICE)
                         as? android.os.BatteryManager
-                    val battery = batteryLabel(
+                    val percent = manager?.getIntProperty(
+                        android.os.BatteryManager
+                            .BATTERY_PROPERTY_CAPACITY) ?: -1
+                    val charging = manager?.isCharging == true ||
                         manager?.getIntProperty(
                             android.os.BatteryManager
-                                .BATTERY_PROPERTY_CAPACITY) ?: -1)
+                                .BATTERY_PROPERTY_STATUS) ==
+                            android.os.BatteryManager
+                                .BATTERY_STATUS_CHARGING
+                    val battery = percent to charging
                     val now = java.util.Calendar.getInstance()
                     val clock = clockLabel(
                         now.get(java.util.Calendar.HOUR_OF_DAY),
@@ -1785,8 +1912,8 @@ fun ReaderScreen(
                 }
                 val (battery, clock) = batteryAndClock
                 // One info row, every theme (Zen, 2026-12-23):
-                // chapter and percent read, clock, labelled
-                // battery. Battery and clock never shrink;
+                // chapter and percent read, clock, battery
+                // icon. Battery and clock never shrink;
                 // chapter text yields first. Row sits in the
                 // cutout-safe top reserve, over no text.
                 val infoStyle = MaterialTheme.typography
@@ -1817,11 +1944,11 @@ fun ReaderScreen(
                         style = infoStyle, maxLines = 1,
                     )
                     Spacer(Modifier.width(12.dp))
-                    Text(
-                        battery, color = colors.text,
-                        style = infoStyle.copy(
-                            fontWeight = FontWeight.Bold),
-                        maxLines = 1,
+                    BatteryIcon(
+                        percent = battery.first,
+                        charging = battery.second,
+                        colors = colors,
+                        eink = eink,
                     )
                 }
             }
