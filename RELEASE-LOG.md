@@ -1167,3 +1167,33 @@ charging".
 - Proof: proofs-1172-battery-icon.png geometry mock
   360/390 light/dark/sepia/e-ink, 61/charging/15/100.
   Not device proof. Zen device verdict final.
+
+## 1.17.3 — 2026-12-23
+
+Page shake fix (Zen video, Ch. 1316, battery icon
+visible): frame audit 308 frames, text dx=0 dy=0
+after open, first line settles 213 to 197 px during
+open, scrollbar thumb flickers right edge, touch
+taps top. Root causes fixed: nav inset used visible
+navigationBars (page height moved as transient
+system bars came and went) — now ignoring
+visibility like status; any settings change sent
+Readium preferences (brightness/ruler/warm reflow)
+— now layout fields only, readerLayoutKey;
+AndroidView setLayerType on every recomposition —
+now only on change; WebView scrollbar and
+overscroll bounce — disabled recursively, late
+page views included.
+
+- Signed on Oracle. Tests 97 pass (86 CoreLogic +
+  11 EpubDelta), lintRelease pass, BUILD SUCCESSFUL
+  4m1s. APK 19,511,848 bytes, SHA-256
+  adcad5c670b36d05fc296507b833b9c16282fb8448042083f980fee4be5b7f95,
+  cert CN=Zayi Reader SHA-256 2b162bd0…73b7 match,
+  versionCode 58, assets/CHANGELOG.md inside,
+  secret scan clean.
+- Mirror published first, verified live manifest
+  1.17.3, full download SHA-256 match, Range 206.
+- Proof: proofs-1173-page-shake.png Zen video
+  frames. Not device proof of the fix. Zen device
+  verdict final.

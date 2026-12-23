@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.17.3 — 2026-12-23
+
+- Page shake fix. The page height no longer moves
+  when system bars come and go. Brightness, warm
+  filter, and ruler changes no longer reflow the
+  page. No scrollbar thumb or overscroll bounce
+  in reading mode. Layout stays stable.
+
 ## 1.17.2 — 2026-12-23
 
 - Battery in reading mode is now a battery icon

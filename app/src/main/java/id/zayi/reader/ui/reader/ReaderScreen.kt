@@ -30,7 +30,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.displayCutout
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -148,6 +148,7 @@ import id.zayi.reader.data.edgeTapTogglesBars
 import id.zayi.reader.data.tapZone
 import id.zayi.reader.data.fullRefreshDue
 import id.zayi.reader.data.shouldReapplyReaderPreferences
+import id.zayi.reader.data.readerLayoutKey
 import id.zayi.reader.data.warmActive
 import id.zayi.reader.data.formatRemaining
 import id.zayi.reader.data.findGlossaryInText
@@ -208,6 +209,32 @@ internal fun pageGridRemainderDp(availableDp: Float, lineDp: Float): Float =
 // Bottom reserve is a small breathing margin only.
 internal fun pageBottomReserveDp(eink: Boolean): Float =
     if (eink) 4f else 8f
+
+/**
+ * No scrollbar, no overscroll bounce in the page
+ * (Zen page shake, 2026-12-23). The WebView thumb
+ * flickered at the right edge on touch, and the
+ * overscroll glow moved the page on drags. Moon+
+ * full mode shows neither. Guarded: only views that
+ * still show them are touched, so repeat calls from
+ * layout changes cannot loop.
+ */
+internal fun stabilisePageView(view: android.view.View) {
+    if (view.isVerticalScrollBarEnabled) {
+        view.isVerticalScrollBarEnabled = false
+    }
+    if (view.isHorizontalScrollBarEnabled) {
+        view.isHorizontalScrollBarEnabled = false
+    }
+    if (view.overScrollMode != android.view.View.OVER_SCROLL_NEVER) {
+        view.overScrollMode = android.view.View.OVER_SCROLL_NEVER
+    }
+    if (view is android.view.ViewGroup) {
+        for (i in 0 until view.childCount) {
+            stabilisePageView(view.getChildAt(i))
+        }
+    }
+}
 
 /**
  * Battery icon with the percent inside it (Zen,
@@ -506,7 +533,12 @@ fun ReaderScreen(
     val statusPad = WindowInsets.statusBarsIgnoringVisibility
         .asPaddingValues()
     val cutoutPad = WindowInsets.displayCutout.asPaddingValues()
-    val navPad = WindowInsets.navigationBars.asPaddingValues()
+    // Ignoring visibility, like the status pad: the
+    // visible nav inset changed as transient system
+    // bars came and went, page height moved, and the
+    // page shook (Zen video, 2026-12-23).
+    val navPad = WindowInsets.navigationBarsIgnoringVisibility
+        .asPaddingValues()
     val topInset = maxOf(
         statusPad.calculateTopPadding(),
         cutoutPad.calculateTopPadding())
@@ -963,7 +995,10 @@ fun ReaderScreen(
     // not only the auto day/night theme flip. Scroll mode
     // toggled in the text sheet must reach the navigator even
     // when the theme did not change (Zen, 2026-12-18).
-    LaunchedEffect(readerSettings, fragment) {
+    // Layout fields only. Brightness, ruler and timer
+    // changes must not reflow the page (page shake).
+    val layoutKey = readerLayoutKey(readerSettings)
+    LaunchedEffect(layoutKey, fragment) {
         fragment?.let { ReadiumGateway.submitPreferences(it, readerSettings) }
     }
 
@@ -1409,27 +1444,38 @@ fun ReaderScreen(
                         else pageGridRemainderDp(availableDp, lineDp)
                     AndroidView(
                         update = { view ->
-                            // E-ink: the whole page renders grey,
-                            // book images included. Text is already
-                            // black on white, so nothing else moves.
-                            if (eink) {
-                                val paint = android.graphics.Paint()
-                                paint.colorFilter =
-                                    android.graphics.ColorMatrixColorFilter(
-                                        android.graphics.ColorMatrix()
-                                            .apply { setSaturation(0f) })
-                                view.setLayerType(
-                                    android.view.View.LAYER_TYPE_HARDWARE,
-                                    paint)
+                            // Only on change: setting the layer
+                            // type on every recomposition
+                            // invalidated the page and shook it.
+                            val want = if (eink) {
+                                android.view.View.LAYER_TYPE_HARDWARE
                             } else {
-                                view.setLayerType(
-                                    android.view.View.LAYER_TYPE_NONE, null)
+                                android.view.View.LAYER_TYPE_NONE
                             }
+                            if (view.layerType != want) {
+                                if (eink) {
+                                    val paint = android.graphics.Paint()
+                                    paint.colorFilter =
+                                        android.graphics.ColorMatrixColorFilter(
+                                            android.graphics.ColorMatrix()
+                                                .apply { setSaturation(0f) })
+                                    view.setLayerType(want, paint)
+                                } else {
+                                    view.setLayerType(want, null)
+                                }
+                            }
+                            stabilisePageView(view)
                         },
                         factory = { ctx ->
                             FragmentContainerView(ctx).apply {
                                 id = containerId
                                 containerView = this
+                                // Readium adds WebViews after
+                                // attach; stabilise each new
+                                // page view as it lays out.
+                                addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+                                    stabilisePageView(v)
+                                }
                                 post {
                                     val nav = fragment
                                     if (nav != null && !nav.isAdded) {

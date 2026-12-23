@@ -409,6 +409,24 @@ fun shouldReapplyReaderPreferences(
     lastChapter: Long?, chapter: Long,
 ): Boolean = lastChapter != null && lastChapter != chapter
 
+/**
+ * Layout-only key for Readium preferences (Zen page
+ * shake, 2026-12-23). Brightness, warm filter, ruler
+ * position, tap zones and timers are not page layout.
+ * Sending preferences for those reflowed the WebView
+ * under the reader, so the page shook on edge slides
+ * and ruler drags. Only fields Readium lays out with
+ * belong here.
+ */
+fun readerLayoutKey(settings: ReaderSettings): List<Any?> = listOf(
+    settings.theme, settings.fontScale, settings.lineHeight,
+    settings.pageMargins, settings.scroll,
+    settings.paragraphSpacing, settings.paragraphIndent,
+    settings.alignment, settings.fontChoice,
+    settings.customFontFile, settings.background,
+    settings.columns,
+)
+
 /** True when a ghosting full refresh is due after [turns] turns. */
 fun fullRefreshDue(turns: Int, every: Int): Boolean =
     every > 0 && turns >= every

@@ -19,6 +19,7 @@ import id.zayi.reader.data.edgeTapTogglesBars
 import id.zayi.reader.data.tapZone
 import id.zayi.reader.data.fullRefreshDue
 import id.zayi.reader.data.shouldReapplyReaderPreferences
+import id.zayi.reader.data.readerLayoutKey
 import id.zayi.reader.data.searchSnippets
 import id.zayi.reader.data.offlineStatusText
 import id.zayi.reader.data.finishEstimateDays
@@ -1342,6 +1343,25 @@ class CoreLogicTest {
         // Footer line fits: short form, no estimate tail.
         assertEquals("3 min in chapter · 250 h in book",
             formatRemaining(3.0, 15000.0))
+    }
+
+    @Test
+    fun nonLayoutSettingsDoNotReflowPage() {
+        // Zen page shake 2026-12-23: brightness, ruler
+        // and warm changes sent Readium preferences and
+        // reflowed the page. Layout key must ignore
+        // them and still catch real layout changes.
+        val base = ReaderSettings()
+        assertEquals(readerLayoutKey(base), readerLayoutKey(
+            base.copy(brightness = 0.5f, rulerPos = 0.9f,
+                blueLight = true, blueLightOpacity = 0.8f,
+                autoTurnSeconds = 30, ttsRate = 1.5f)))
+        assertTrue(readerLayoutKey(base) != readerLayoutKey(
+            base.copy(fontScale = 1.4)))
+        assertTrue(readerLayoutKey(base) != readerLayoutKey(
+            base.copy(scroll = true)))
+        assertTrue(readerLayoutKey(base) != readerLayoutKey(
+            base.copy(theme = ReaderTheme.LIGHT)))
     }
 
     @Test
