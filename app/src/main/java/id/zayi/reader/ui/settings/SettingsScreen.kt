@@ -40,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -64,7 +65,9 @@ import id.zayi.reader.data.sync.updateBadgeVersion
 import id.zayi.reader.data.sync.updateButtonLabel
 import id.zayi.reader.ui.AppTheme
 import id.zayi.reader.ui.ReaderTheme
+import id.zayi.reader.ui.CenteredContent
 import id.zayi.reader.ui.LocalEink
+import id.zayi.reader.ui.pagePaddingDp
 import id.zayi.reader.ui.einkFlingBehavior
 import id.zayi.reader.ui.common.HouseAlertDialog
 import id.zayi.reader.ui.common.displayPercent
@@ -182,13 +185,17 @@ fun SettingsScreen(
         }
     }
 
+    // Tablet: settings measure caps at 760dp, centred.
+    // Rows stop stretching across the whole screen.
+    CenteredContent(maxWidth = 760.dp) {
     Column(
         Modifier.fillMaxSize()
             .verticalScroll(
                 state.scrollState,
                 flingBehavior = einkFlingBehavior(),
             )
-            .padding(16.dp),
+            .padding(pagePaddingDp(
+                LocalConfiguration.current.screenWidthDp).dp),
     ) {
         Text("Settings", style = MaterialTheme.typography.headlineMedium)
 
@@ -719,6 +726,7 @@ fun SettingsScreen(
         }
         // Clear of the floating continue button at the end.
         Spacer(Modifier.height(96.dp))
+    }
     }
 
     if (confirmSignOut) {

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -55,6 +56,7 @@ import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -76,6 +78,7 @@ import id.zayi.reader.data.api.plainErrorMessage
 import id.zayi.reader.ui.House
 import id.zayi.reader.ui.LocalEink
 import id.zayi.reader.ui.einkFlingBehavior
+import id.zayi.reader.ui.pagePaddingDp
 import id.zayi.reader.ui.common.HouseMenu
 import id.zayi.reader.ui.common.BookRowCard
 import id.zayi.reader.ui.common.EmptyState
@@ -592,8 +595,13 @@ private fun RankingSelector(kind: String, onPick: (String) -> Unit) {
 private fun SearchEntry(onOpenSearch: () -> Unit) {
     val shape = RoundedCornerShape(
         if (LocalEink.current) 0.dp else House.RadiusCard)
+    val sidePad = pagePaddingDp(
+        LocalConfiguration.current.screenWidthDp).dp
+    Box(Modifier.fillMaxWidth().padding(
+        start = sidePad, end = sidePad, top = 16.dp),
+        contentAlignment = Alignment.Center) {
     Row(
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp)
+        Modifier.widthIn(max = 840.dp).fillMaxWidth()
             .heightIn(min = 56.dp)
             .shadow(
                 elevation = if (LocalEink.current) 0.dp else 2.dp,
@@ -624,6 +632,7 @@ private fun SearchEntry(onOpenSearch: () -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
+    }
 }
 
 @Composable
@@ -642,7 +651,9 @@ private fun BookRow(
         LazyRow(
             state = state,
             flingBehavior = einkFlingBehavior(),
-            contentPadding = PaddingValues(horizontal = 12.dp),
+            contentPadding = PaddingValues(horizontal =
+                (pagePaddingDp(LocalConfiguration.current
+                    .screenWidthDp) - 4).dp),
             // Cards are boxes. They must not stick to each
             // other (Zen, 2026-12-07). Same 12dp as skeletons.
             horizontalArrangement = Arrangement.spacedBy(12.dp),

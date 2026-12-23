@@ -40,6 +40,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -52,7 +53,10 @@ import id.zayi.reader.data.api.AUTH_ENDED_MESSAGE
 import id.zayi.reader.data.api.BookDetailDto
 import id.zayi.reader.data.api.isAuthError
 import id.zayi.reader.data.api.plainErrorMessage
+import id.zayi.reader.ui.CenteredContent
 import id.zayi.reader.ui.LocalEink
+import id.zayi.reader.ui.detailCoverWidthDp
+import id.zayi.reader.ui.pagePaddingDp
 import id.zayi.reader.ui.einkFlingBehavior
 import id.zayi.reader.ui.common.HouseAlertDialog
 import id.zayi.reader.ui.common.displayPercent
@@ -155,6 +159,9 @@ fun DetailScreen(
 
     val d = detail
     val title = d?.title ?: cached?.title
+    // Tablet: detail measure caps at 960dp, centred.
+    // Synopsis lines stay readable. Phone is unchanged.
+    CenteredContent(maxWidth = 960.dp) {
     Column(
         Modifier.fillMaxSize().safeDrawingPadding()
             .verticalScroll(
@@ -220,7 +227,10 @@ fun DetailScreen(
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                     BookCover(
                         card,
-                        Modifier.width(132.dp).aspectRatio(2f / 3f)
+                        Modifier.width(detailCoverWidthDp(
+                            LocalConfiguration.current
+                                .screenWidthDp).dp)
+                            .aspectRatio(2f / 3f)
                             .shadow(
                                 elevation = if (LocalEink.current) {
                                     0.dp
@@ -744,6 +754,7 @@ fun DetailScreen(
                 Spacer(Modifier.height(96.dp))
             }
         }
+    }
     }
 
     if (confirmDeleteDownload) {

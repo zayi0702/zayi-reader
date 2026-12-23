@@ -13,6 +13,17 @@ import id.zayi.reader.data.parseChangelog
 import id.zayi.reader.data.isEinkDevice
 import id.zayi.reader.data.ReaderSettings
 import id.zayi.reader.data.TapAction
+import id.zayi.reader.data.PageColumns
+import id.zayi.reader.ui.WindowClass
+import id.zayi.reader.ui.windowClass
+import id.zayi.reader.ui.pagePaddingDp
+import id.zayi.reader.ui.homeCardWidthDp
+import id.zayi.reader.ui.libraryColumnCount
+import id.zayi.reader.ui.detailCoverWidthDp
+import id.zayi.reader.ui.effectiveColumns
+import id.zayi.reader.ui.readerPageMaxWidthDp
+import id.zayi.reader.ui.chapterDrawerWidthDp
+import id.zayi.reader.ui.readerSheetMaxWidthDp
 import id.zayi.reader.data.forEink
 import id.zayi.reader.data.isDoubleTap
 import id.zayi.reader.data.batteryFillFraction
@@ -800,6 +811,48 @@ class CoreLogicTest {
         assertEquals(5, browseColumnCount(600))
         assertEquals(7, browseColumnCount(840))
         assertEquals(9, browseColumnCount(1024))
+    }
+
+    @Test
+    fun adaptiveLayoutsCoverPhoneEinkTablet() {
+        // Phone compact is unchanged.
+        assertEquals(WindowClass.COMPACT, windowClass(360))
+        assertEquals(16, pagePaddingDp(360))
+        assertEquals(132, homeCardWidthDp(360, eink = false))
+        assertEquals(1, libraryColumnCount(360))
+        assertEquals(132, detailCoverWidthDp(360))
+        assertEquals(320, chapterDrawerWidthDp(360))
+        assertEquals(0, readerSheetMaxWidthDp(360))
+        // Y700 / Tab portrait medium, landscape expanded.
+        assertEquals(WindowClass.MEDIUM, windowClass(800))
+        assertEquals(WindowClass.EXPANDED, windowClass(1280))
+        assertEquals(24, pagePaddingDp(800))
+        assertEquals(32, pagePaddingDp(1280))
+        assertEquals(148, homeCardWidthDp(800, eink = false))
+        assertEquals(164, homeCardWidthDp(1280, eink = false))
+        assertEquals(2, libraryColumnCount(800))
+        assertEquals(220, detailCoverWidthDp(1280))
+        assertEquals(400, chapterDrawerWidthDp(1280))
+        assertEquals(720, readerSheetMaxWidthDp(1280))
+        // E-ink keeps phone card size at any width.
+        assertEquals(132, homeCardWidthDp(800, eink = true))
+        assertEquals(132, homeCardWidthDp(1280, eink = true))
+        // Reader columns: AUTO two only wide landscape.
+        assertEquals(1, effectiveColumns(
+            PageColumns.AUTO, 800, 1280))
+        assertEquals(2, effectiveColumns(
+            PageColumns.AUTO, 1280, 800))
+        assertEquals(1, effectiveColumns(
+            PageColumns.ONE, 1280, 800))
+        assertEquals(1, effectiveColumns(
+            PageColumns.TWO, 600, 900))
+        assertEquals(2, effectiveColumns(
+            PageColumns.TWO, 800, 1280))
+        // One column caps measure; two columns full width.
+        assertEquals(760, readerPageMaxWidthDp(
+            PageColumns.AUTO, 800, 1280))
+        assertEquals(0, readerPageMaxWidthDp(
+            PageColumns.AUTO, 1280, 800))
     }
 
     @Test

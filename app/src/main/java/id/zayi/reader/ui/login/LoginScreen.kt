@@ -57,6 +57,7 @@ import id.zayi.reader.data.advancedServerField
 import id.zayi.reader.data.cleanServerInput
 import id.zayi.reader.data.api.ApiException
 import id.zayi.reader.data.sync.SyncScheduler
+import id.zayi.reader.ui.CenteredContent
 import id.zayi.reader.ui.LocalEink
 import id.zayi.reader.ui.einkFlingBehavior
 import id.zayi.reader.ui.common.PrimaryAction
@@ -211,6 +212,8 @@ fun LoginScreen(onLoggedIn: () -> Unit) {
         }
     }
 
+    // Tablet: sign-in form caps at 520dp, centred.
+    CenteredContent(maxWidth = 520.dp) {
     Column(
         Modifier.fillMaxSize().safeDrawingPadding()
             .verticalScroll(
@@ -471,6 +474,7 @@ fun LoginScreen(onLoggedIn: () -> Unit) {
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
     }
 }
 

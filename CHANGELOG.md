@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.17.6 — 2026-12-23
+
+- Phone, e-ink, and tablet layouts are all tuned.
+  Phone layout is unchanged. E-ink keeps black and
+  white, big targets, and no animation.
+- Tablet Home shelves use bigger covers and wider
+  side padding. Browse keeps more books per row.
+  Library downloads use two columns on tablet.
+- Book details, Settings, and sign-in stop
+  stretching across a tablet screen. They sit
+  centred at a readable width, with a bigger
+  detail cover.
+- Tablet reading: one page caps at a readable
+  line width and centres. Side margins still turn
+  pages. Two pages use the full width in
+  landscape. Chapter drawer and reading sheets
+  get tablet widths.
+
 ## 1.17.5 — 2026-12-23
 
 - Reading place sync fixed. Opening a book on a

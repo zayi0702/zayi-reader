@@ -44,6 +44,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
@@ -169,6 +170,10 @@ import id.zayi.reader.reader.TtsController
 import id.zayi.reader.reader.ReaderPosition
 import id.zayi.reader.reader.ReadiumGateway
 import id.zayi.reader.ui.LocalEink
+import id.zayi.reader.ui.chapterDrawerWidthDp
+import id.zayi.reader.ui.pagePaddingDp
+import id.zayi.reader.ui.readerPageMaxWidthDp
+import id.zayi.reader.ui.readerSheetMaxWidthDp
 import id.zayi.reader.ui.ReaderColors
 import id.zayi.reader.ui.ReaderTheme
 import id.zayi.reader.ui.einkFlingBehavior
@@ -569,6 +574,9 @@ fun ReaderScreen(
     val bottomBand = bands.bottomBand.dp
     val pageTopReserve = bands.pageTopReserve.dp
     val pageBottomReserve = bands.pageBottomReserve.dp
+    val config = androidx.compose.ui.platform
+        .LocalConfiguration.current
+    val sheetCapDp = readerSheetMaxWidthDp(config.screenWidthDp)
     // Keep-one-line strip gets its own reserved band at the
     // top of the page, sized from the current font and line
     // spacing, so pagination never shifts when it appears.
@@ -1246,7 +1254,8 @@ fun ReaderScreen(
             else MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f),
         drawerContent = {
             ModalDrawerSheet(
-                modifier = Modifier.width(320.dp),
+                modifier = Modifier.width(chapterDrawerWidthDp(
+                    config.screenWidthDp).dp),
                 drawerContainerColor = colors.panel,
                 drawerContentColor = colors.text,
                 drawerShape = RoundedCornerShape(if (eink) 0.dp else 12.dp),
@@ -1523,6 +1532,17 @@ fun ReaderScreen(
                         pageBottomReserve.value
                     val remainderDp = if (readerSettings.scroll) 0f
                         else pageGridRemainderDp(availableDp, lineDp)
+                    // Tablet one-column measure cap. Two
+                    // columns use full width. Phone and
+                    // Bigme are under the cap: no change.
+                    val pageCapDp = readerPageMaxWidthDp(
+                        readerSettings.columns,
+                        maxWidth.value.toInt(),
+                        maxHeight.value.toInt())
+                    val pageWidth = if (pageCapDp > 0 &&
+                        maxWidth.value > pageCapDp) {
+                        pageCapDp.dp
+                    } else maxWidth
                     AndroidView(
                         update = { view ->
                             // Only on change: setting the layer
@@ -1569,7 +1589,9 @@ fun ReaderScreen(
                                 }
                             }
                         },
-                        modifier = Modifier.fillMaxSize().padding(
+                        modifier = Modifier.align(Alignment.Center)
+                            .width(pageWidth).fillMaxHeight()
+                            .padding(
                             start = leftInset, end = rightInset,
                             top = pageTopReserve + stripBand +
                                 (remainderDp / 2).dp,
@@ -1577,6 +1599,42 @@ fun ReaderScreen(
                                 (remainderDp / 2).dp,
                         ),
                     )
+                }
+            }
+
+            // Capped tablet page: side margins still turn
+            // pages with the saved left and right actions.
+            if (book != null) {
+                val capDp = readerPageMaxWidthDp(
+                    readerSettings.columns,
+                    config.screenWidthDp, config.screenHeightDp)
+                if (capDp > 0 && config.screenWidthDp > capDp + 48) {
+                    val marginDp = (config.screenWidthDp - capDp) / 2
+                    listOf(
+                        Alignment.CenterStart to readerSettings.tapLeft,
+                        Alignment.CenterEnd to readerSettings.tapRight,
+                    ).forEach { (align, action) ->
+                        Box(
+                            Modifier.align(align)
+                                .width(marginDp.dp).fillMaxHeight()
+                                .clickable(
+                                    interactionSource = remember {
+                                        androidx.compose.foundation
+                                            .interaction
+                                            .MutableInteractionSource()
+                                    },
+                                    indication = null,
+                                ) {
+                                    when (action) {
+                                        TapAction.BACK -> turn(false)
+                                        TapAction.FORWARD -> turn(true)
+                                        TapAction.BARS ->
+                                            chrome = !chrome
+                                        TapAction.OFF -> Unit
+                                    }
+                                },
+                        )
+                    }
                 }
             }
 
@@ -2128,7 +2186,8 @@ fun ReaderScreen(
                             start = 16.dp, end = 16.dp,
                             bottom = if (chrome) bottomBand + 8.dp
                                 else bottomInset + 16.dp)
-                        .fillMaxWidth().heightIn(min = 56.dp)
+                        .widthIn(max = 760.dp).fillMaxWidth()
+                        .heightIn(min = 56.dp)
                         .background(
                             colors.panel,
                             RoundedCornerShape(if (eink) 0.dp else 12.dp))
@@ -2232,6 +2291,9 @@ fun ReaderScreen(
             onDismissRequest = { showTextSheet = false },
             // Open fully. The half-open sheet hid the toggles below the
             // fold with no clear scroll cue (defect 7).
+            modifier = if (sheetCapDp > 0) {
+                Modifier.widthIn(max = sheetCapDp.dp)
+            } else Modifier,
             sheetState = readerSheetState(eink),
             dragHandle = if (eink) null else {
                 { androidx.compose.material3.BottomSheetDefaults
@@ -2269,6 +2331,9 @@ fun ReaderScreen(
     if (showRecapSheet) {
         ModalBottomSheet(
             onDismissRequest = { showRecapSheet = false },
+            modifier = if (sheetCapDp > 0) {
+                Modifier.widthIn(max = sheetCapDp.dp)
+            } else Modifier,
             sheetState = readerSheetState(eink),
             dragHandle = if (eink) null else {
                 { androidx.compose.material3.BottomSheetDefaults
@@ -2436,6 +2501,9 @@ fun ReaderScreen(
     if (showSearchSheet) {
         ModalBottomSheet(
             onDismissRequest = { showSearchSheet = false },
+            modifier = if (sheetCapDp > 0) {
+                Modifier.widthIn(max = sheetCapDp.dp)
+            } else Modifier,
             sheetState = readerSheetState(eink),
             dragHandle = if (eink) null else {
                 { androidx.compose.material3.BottomSheetDefaults
@@ -2573,6 +2641,9 @@ fun ReaderScreen(
     if (showListenSheet) {
         ModalBottomSheet(
             onDismissRequest = { showListenSheet = false },
+            modifier = if (sheetCapDp > 0) {
+                Modifier.widthIn(max = sheetCapDp.dp)
+            } else Modifier,
             sheetState = readerSheetState(eink),
             dragHandle = if (eink) null else {
                 { androidx.compose.material3.BottomSheetDefaults
@@ -2687,6 +2758,9 @@ fun ReaderScreen(
     if (showNotesSheet) {
         ModalBottomSheet(
             onDismissRequest = { showNotesSheet = false },
+            modifier = if (sheetCapDp > 0) {
+                Modifier.widthIn(max = sheetCapDp.dp)
+            } else Modifier,
             sheetState = readerSheetState(eink),
             dragHandle = if (eink) null else {
                 { androidx.compose.material3.BottomSheetDefaults

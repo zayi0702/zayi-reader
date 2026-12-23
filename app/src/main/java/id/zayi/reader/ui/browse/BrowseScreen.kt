@@ -58,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
@@ -82,6 +83,7 @@ import id.zayi.reader.data.api.plainErrorMessage
 import id.zayi.reader.ui.House
 import id.zayi.reader.ui.LocalEink
 import id.zayi.reader.ui.einkFlingBehavior
+import id.zayi.reader.ui.pagePaddingDp
 import id.zayi.reader.ui.common.HouseMenu
 import id.zayi.reader.ui.common.BookGridCard
 import id.zayi.reader.ui.common.EmptyState
@@ -694,6 +696,8 @@ fun BrowseScreen(
         }
     }
 
+    val sidePad = (pagePaddingDp(
+        LocalConfiguration.current.screenWidthDp) - 4).dp
     Column(Modifier.fillMaxSize()) {
         // Row one: search. Then two rows of two dropdowns:
         // Genre and Status, Proofread and Sort. Four in one
@@ -734,14 +738,14 @@ fun BrowseScreen(
                 reload()
             }),
             modifier = Modifier.fillMaxWidth()
-                .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 8.dp)
+                .padding(start = sidePad, end = sidePad, top = 12.dp, bottom = 8.dp)
                 .height(52.dp).focusRequester(searchFocus)
                 .semantics { contentDescription = "Search title or author" },
         )
 
         Row(
             Modifier.fillMaxWidth()
-                .padding(horizontal = 12.dp)
+                .padding(horizontal = sidePad)
                 .semantics {
                     // The count has no row of its own now. A
                     // screen reader still hears it here.
@@ -859,7 +863,7 @@ fun BrowseScreen(
 
         Row(
             Modifier.fillMaxWidth()
-                .padding(start = 12.dp, end = 12.dp, top = 8.dp),
+                .padding(start = sidePad, end = sidePad, top = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1021,7 +1025,7 @@ fun BrowseScreen(
                 if (LocalEink.current) 0.dp else House.Radius)
             Row(
                 Modifier.fillMaxWidth()
-                    .padding(start = 12.dp, end = 12.dp, top = 8.dp)
+                    .padding(start = sidePad, end = sidePad, top = 8.dp)
                     .clip(noteShape)
                     .background(
                         MaterialTheme.colorScheme.surfaceVariant)
@@ -1069,7 +1073,7 @@ fun BrowseScreen(
                         userScrollEnabled = !LocalEink.current,
                         flingBehavior = einkFlingBehavior(),
                         contentPadding = PaddingValues(
-                            start = 12.dp, end = 12.dp,
+                            start = sidePad, end = sidePad,
                             // Bottom space clears the floating
                             // continue button.
                             top = 8.dp, bottom = 96.dp),

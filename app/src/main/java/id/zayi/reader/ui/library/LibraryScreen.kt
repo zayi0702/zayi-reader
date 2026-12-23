@@ -17,9 +17,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
@@ -40,6 +41,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,6 +54,8 @@ import id.zayi.reader.data.formatMinutes
 import id.zayi.reader.data.summarizeSessions
 import id.zayi.reader.ui.LocalEink
 import id.zayi.reader.ui.einkFlingBehavior
+import id.zayi.reader.ui.libraryColumnCount
+import id.zayi.reader.ui.pagePaddingDp
 import id.zayi.reader.ui.common.HouseAlertDialog
 import id.zayi.reader.ui.common.SegmentedChoice
 import id.zayi.reader.ui.common.BookCover
@@ -72,7 +76,7 @@ import kotlinx.coroutines.launch
 class LibraryState {
     var query by mutableStateOf("")
     var sort by mutableStateOf("recent")
-    val listState = LazyListState()
+    val listState = LazyGridState()
     // Last shown downloads, cards, and stats. A return to
     // Library shows these at once and refreshes behind
     // them, instead of a loading screen and blank rows.
@@ -143,9 +147,13 @@ fun LibraryScreen(
         if (totalBytes != null) state.totalBytes = totalBytes
     }
 
+    val widthDp = LocalConfiguration.current.screenWidthDp
+    val sidePad = pagePaddingDp(widthDp).dp
     Column(Modifier.fillMaxSize()) {
         Text("Library", style = MaterialTheme.typography.headlineMedium,
-            modifier = Modifier.padding(16.dp))
+            modifier = Modifier.padding(
+                start = sidePad, end = sidePad,
+                top = 16.dp, bottom = 16.dp))
         Text(
             if (downloadList.isNullOrEmpty()) {
                 "Downloaded books stay on this device."
@@ -157,14 +165,14 @@ fun LibraryScreen(
             },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 16.dp),
+            modifier = Modifier.padding(horizontal = sidePad),
         )
         Spacer(Modifier.height(8.dp))
         stats?.let { st ->
             if (appSettings.showStats && st.totalMinutes >= 1.0) {
                 Column(
                     Modifier.fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .padding(horizontal = sidePad, vertical = 8.dp)
                         .clip(RoundedCornerShape(
                             if (LocalEink.current) 0.dp else 16.dp))
                         .background(MaterialTheme.colorScheme.surface)
@@ -243,12 +251,12 @@ fun LibraryScreen(
                 value = query, onValueChange = { query = it },
                 label = { Text("Search downloads") }, singleLine = true,
                 modifier = Modifier.fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .padding(horizontal = sidePad, vertical = 8.dp)
                     .heightIn(min = 56.dp),
             )
             // Segmented choice, not chips: chips animate their
             // check mark, which ghosts on e-ink.
-            Box(Modifier.padding(horizontal = 16.dp)) {
+            Box(Modifier.padding(horizontal = sidePad)) {
                 SegmentedChoice(
                     labels = listOf("Recent", "Title", "Progress"),
                     selectedIndex = listOf("recent", "title", "progress")
@@ -298,18 +306,23 @@ fun LibraryScreen(
             // Rows carry 4dp above and below (8dp between
             // boxes). The list padding makes the first and
             // last row keep the same gap from the edges.
-            LazyColumn(
+            // Tablet: two download columns. Phone and
+            // narrow e-ink keep one column.
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(
+                    libraryColumnCount(widthDp)),
                 Modifier.fillMaxSize(), state = state.listState,
                 flingBehavior = einkFlingBehavior(),
-                // Bottom space clears the floating button.
                 contentPadding = PaddingValues(
+                    start = sidePad - 4.dp,
+                    end = sidePad - 4.dp,
                     top = 4.dp, bottom = 96.dp),
             ) {
                 items(visible, key = { it.bookId }) { download ->
                     val card = cards[download.bookId]
                     Row(
                         Modifier.fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                            .padding(horizontal = 4.dp, vertical = 4.dp)
                             .clip(RoundedCornerShape(
                                 if (LocalEink.current) 0.dp else 16.dp))
                             .background(

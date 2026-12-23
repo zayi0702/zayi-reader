@@ -67,6 +67,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -88,6 +89,8 @@ import id.zayi.reader.ZayiApp
 import id.zayi.reader.data.BookCard
 import id.zayi.reader.ui.House
 import id.zayi.reader.ui.LocalEink
+import id.zayi.reader.ui.homeCardWidthDp
+import id.zayi.reader.ui.pagePaddingDp
 
 /**
  * Cover with an honest placeholder below the image layer. The placeholder
@@ -469,7 +472,8 @@ fun BookRowCard(
         animationSpec = tween(120), label = "cardScale",
     )
     Column(
-        Modifier.width(132.dp)
+        Modifier.width(homeCardWidthDp(
+            LocalConfiguration.current.screenWidthDp, eink).dp)
             .scale(cardScale)
             .clip(cardShape)
             .combinedClickable(
@@ -631,7 +635,12 @@ fun BookGridCard(book: BookCard, onClick: () -> Unit) {
 @Composable
 fun SectionTitle(text: String) {
     Row(
-        Modifier.padding(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 10.dp),
+        Modifier.padding(
+            start = pagePaddingDp(
+                LocalConfiguration.current.screenWidthDp).dp,
+            end = pagePaddingDp(
+                LocalConfiguration.current.screenWidthDp).dp,
+            top = 28.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // Copper spine tick: the identity mark on every shelf.
@@ -904,9 +913,14 @@ fun SkeletonRow(showProgress: Boolean = false) {
         MaterialTheme.typography.bodySmall, 1)
     val barShape = RoundedCornerShape(
         if (LocalEink.current) 0.dp else 6.dp)
-    Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        repeat(4) {
-            Column(Modifier.width(132.dp)) {
+    Row(
+        Modifier.padding(horizontal = pagePaddingDp(
+            LocalConfiguration.current.screenWidthDp).dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        repeat(6) {
+            Column(Modifier.width(homeCardWidthDp(
+                LocalConfiguration.current.screenWidthDp,
+                LocalEink.current).dp)) {
                 Box(
                     Modifier.fillMaxWidth().aspectRatio(2f / 3f)
                         .clip(RoundedCornerShape(if (LocalEink.current) 0.dp else House.Radius))
