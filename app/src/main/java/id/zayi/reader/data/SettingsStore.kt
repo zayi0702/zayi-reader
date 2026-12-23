@@ -75,8 +75,8 @@ data class ReaderSettings(
     /** Centre bars need a double tap, so one accidental tap does nothing. */
     val doubleTapCentreBars: Boolean = true,
     /**
-     * E-ink tap zones: left 20% back, middle shows or hides
-     * the bars, right 35% forward. The middle must include
+     * E-ink tap zones: left 25% back, middle shows or hides
+     * the bars, right 45% forward. The middle must include
      * the centre of the page, or a centre double tap can
      * never reach reading mode (Zen, 2026-12-11).
      */
@@ -344,8 +344,16 @@ const val SETTINGS_WRITE_DELAY_MS = 400L
  * are kept, so leaving e-ink colours restores them.
  */
 fun ReaderSettings.forEink(): ReaderSettings =
-    if (theme == ReaderTheme.EINK) copy(scroll = false, einkZones = true)
-    else this
+    if (theme == ReaderTheme.EINK) copy(
+        scroll = false, einkZones = true,
+        // Full page (Zen screenshot 2026-12-23): no strip
+        // band, narrow margins, tight spacing. Saved colour
+        // choices return when e-ink colours end.
+        keepOneLine = false,
+        pageMargins = minOf(pageMargins, 0.5),
+        paragraphSpacing = minOf(paragraphSpacing, 0.35),
+        lineHeight = minOf(lineHeight, 1.4),
+    ) else this
 
 /** One page tap: what it does, and whether it hit the centre zone. */
 data class TapZone(val action: TapAction, val centre: Boolean)
@@ -353,7 +361,7 @@ data class TapZone(val action: TapAction, val centre: Boolean)
 /**
  * Which tap zone [xFraction] (0 left edge, 1 right edge) falls
  * in. E-ink zones keep the centre of the page in the bars zone:
- * left 20% back, right 35% forward, everything between is the
+ * left 25% back, right 45% forward, everything between is the
  * centre. The old e-ink forward zone started at 40%, so the
  * middle of the page turned pages and a centre double tap
  * could never show or hide the bars (Zen, 2026-12-11).
@@ -367,8 +375,8 @@ fun tapZone(xFraction: Float, settings: ReaderSettings): TapZone =
         xFraction > 0.75f -> TapZone(TapAction.OFF, centre = false)
         else -> TapZone(settings.tapCentre, centre = true)
     } else if (settings.einkZones) when {
-        xFraction < 0.2f -> TapZone(TapAction.BACK, centre = false)
-        xFraction > 0.65f -> TapZone(TapAction.FORWARD, centre = false)
+        xFraction < 0.25f -> TapZone(TapAction.BACK, centre = false)
+        xFraction > 0.55f -> TapZone(TapAction.FORWARD, centre = false)
         else -> TapZone(TapAction.BARS, centre = true)
     } else when {
         xFraction < 0.25f -> TapZone(settings.tapLeft, centre = false)
@@ -437,3 +445,16 @@ fun formatRemaining(chapterMinutes: Double?, bookMinutes: Double?): String {
 fun warmActive(hour: Int, startHour: Int, endHour: Int): Boolean =
     if (startHour <= endHour) hour in startHour until endHour
     else hour >= startHour || hour < endHour
+
+/**
+ * Top/bottom edge taps toggle the bars in colour themes.
+ * E-ink: never. A right tap near an edge must turn the
+ * page, not open bars (Zen, 2026-12-23). Centre double
+ * tap is the e-ink way to the bars.
+ */
+fun edgeTapTogglesBars(yFraction: Float, eink: Boolean): Boolean =
+    !eink && (yFraction < 1f / 8f || yFraction > 7f / 8f)
+
+/** Battery label for the reader info row. Percent only. */
+fun batteryLabel(percent: Int): String =
+    if (percent in 0..100) "$percent%" else ""

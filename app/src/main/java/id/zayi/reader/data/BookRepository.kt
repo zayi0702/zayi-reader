@@ -1191,14 +1191,18 @@ class BookRepository(
         }
         db.progress().upsertProgress(
             ProgressEntity(bookId, chapterIndex, positionInChapter, percent, now, locatorJson))
+        val pendingExplicit = db.progress().queue()
+            .firstOrNull { it.bookId == bookId }?.explicit == true
         db.progress().enqueue(
             ProgressQueueEntity(bookId, chapterIndex, positionInChapter, percent, now,
-                explicit, locatorJson))
+                explicit || pendingExplicit, locatorJson))
         SyncScheduler.enqueueProgressSync(context)
     }
 
     suspend fun localProgress(bookId: Long): ProgressEntity? =
         db.progress().progress(bookId)
+
+    suspend fun pendingProgressCount(): Int = db.progress().queueCount()
 
     // ---- Sessions and annotations ---------------------------------------
 

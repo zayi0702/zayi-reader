@@ -43,6 +43,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.activity.ComponentActivity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -96,6 +100,8 @@ class HomeState {
     var error by mutableStateOf<String?>(null)
     var authError by mutableStateOf(false)
     var loadedOnce by mutableStateOf(false)
+    var lastRefreshMs by mutableStateOf(0L)
+    var syncNote by mutableStateOf<String?>(null)
     val listState = LazyListState()
     private val rowStates = mutableMapOf<String, LazyListState>()
     fun rowState(title: String): LazyListState =
@@ -146,8 +152,15 @@ fun HomeScreen(
         appSettings.rowArrowsMode, pointerShowsArrows.value)
 
     suspend fun refresh() {
+        state.lastRefreshMs = System.currentTimeMillis()
+        // Send offline places first, then read other devices.
+        runCatching { app.repository.flushProgressQueue() }
+        val pending = runCatching {
+            app.repository.pendingProgressCount()
+        }.getOrDefault(0)
         try {
             rows = app.repository.refreshHome()
+            state.syncNote = syncStatusText(pending)
             state.rankingByKind = state.rankingByKind +
                 (rows.ranking.kind to rows.ranking)
             error = null
@@ -156,6 +169,8 @@ fun HomeScreen(
             // Plain words only. A dead sign-in shows even over
             // saved rows, with its button. Other trouble shows
             // only when there is nothing saved to read.
+            state.syncNote = if (pending > 0) syncStatusText(pending)
+                else "Reading place will sync when online"
             authError = isAuthError(e)
             if (authError) error = AUTH_ENDED_MESSAGE
             else if (rows.isEmpty) error = plainErrorMessage(e)
@@ -201,6 +216,21 @@ fun HomeScreen(
                 app.repository.homeWithLocalProgress(rows)
             }.getOrDefault(rows)
         }
+    }
+
+    // App process can stay alive for days on a tablet. Returning
+    // to foreground must fetch Continue again, or phone progress
+    // never appears. Cached rows stay visible; refresh is async.
+    val lifecycleOwner = context as ComponentActivity
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && state.loadedOnce &&
+                shouldRefreshOnResume(state.lastRefreshMs, System.currentTimeMillis())) {
+                scope.launch { refresh() }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     val pullState = androidx.compose.material3.pulltorefresh
@@ -268,6 +298,17 @@ fun HomeScreen(
                                 else "Refresh")
                         }
                     }
+                }
+            }
+            state.syncNote?.let { note ->
+                item(key = "sync-note") {
+                    Text(
+                        note,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(
+                            start = 16.dp, end = 16.dp, top = 12.dp),
+                    )
                 }
             }
             item(key = "search") { SearchEntry(onOpenSearch) }
@@ -686,3 +727,15 @@ fun rowArrowsVisible(mode: RowArrowsMode, pointerShowsArrows: Boolean): Boolean 
         RowArrowsMode.ALWAYS -> true
         RowArrowsMode.NEVER -> false
     }
+
+/** Foreground refresh throttle: instant return, no request storm. */
+fun shouldRefreshOnResume(lastMs: Long, nowMs: Long): Boolean =
+    lastMs == 0L || nowMs - lastMs >= 15_000L
+
+
+/** Plain sync status. No technical words. */
+fun syncStatusText(pending: Int): String = when {
+    pending <= 0 -> "Reading place synced"
+    pending == 1 -> "1 reading place waiting to sync"
+    else -> "$pending reading places waiting to sync"
+}

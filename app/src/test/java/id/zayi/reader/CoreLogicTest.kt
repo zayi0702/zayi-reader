@@ -12,6 +12,8 @@ import id.zayi.reader.data.ReaderSettings
 import id.zayi.reader.data.TapAction
 import id.zayi.reader.data.forEink
 import id.zayi.reader.data.isDoubleTap
+import id.zayi.reader.data.batteryLabel
+import id.zayi.reader.data.edgeTapTogglesBars
 import id.zayi.reader.data.tapZone
 import id.zayi.reader.data.fullRefreshDue
 import id.zayi.reader.data.shouldReapplyReaderPreferences
@@ -20,6 +22,8 @@ import id.zayi.reader.data.offlineStatusText
 import id.zayi.reader.data.finishEstimateDays
 import id.zayi.reader.ui.ReaderTheme
 import id.zayi.reader.ui.browse.browsePageTarget
+import id.zayi.reader.ui.home.shouldRefreshOnResume
+import id.zayi.reader.ui.home.syncStatusText
 import id.zayi.reader.ui.common.displayPercent
 import id.zayi.reader.data.cleanServerInput
 import id.zayi.reader.data.resolveServerUrl
@@ -80,7 +84,9 @@ import id.zayi.reader.ui.common.formatCoverBadge
 import id.zayi.reader.ui.common.formatChapterShort
 import id.zayi.reader.ui.common.formatChapters
 import id.zayi.reader.ui.common.formatChaptersShort
+import id.zayi.reader.ui.common.clockLabel
 import id.zayi.reader.ui.common.formatPercent
+import id.zayi.reader.ui.common.readerProgressLabel
 import id.zayi.reader.ui.common.proofreadArrivesNote
 import id.zayi.reader.ui.common.proofreadBadge
 import id.zayi.reader.ui.common.proofreadDetailLine
@@ -122,9 +128,6 @@ import id.zayi.reader.data.recapChapterPlan
 import id.zayi.reader.ui.home.rowArrowsVisible
 import id.zayi.reader.ui.reader.DrawerCloseMode
 import id.zayi.reader.ui.reader.drawerCloseMode
-import id.zayi.reader.ui.reader.EINK_BARS_BUTTON_BOTTOM_DP
-import id.zayi.reader.ui.reader.EINK_BARS_BUTTON_GAP_DP
-import id.zayi.reader.ui.reader.EINK_BARS_BUTTON_HEIGHT_DP
 import id.zayi.reader.ui.reader.pageBottomReserveDp
 import id.zayi.reader.ui.reader.pageGridRemainderDp
 import org.junit.Assert.assertEquals
@@ -1292,18 +1295,68 @@ class CoreLogicTest {
     }
 
     @Test
-    fun einkBarsButtonBandIsReservedFromPage() {
-        // Zen 2026-12-11: the corner Bars button sat over
-        // the last line. The e-ink page reserve must hold
-        // the whole button plus a clear gap above it.
-        assertEquals(
-            EINK_BARS_BUTTON_BOTTOM_DP +
-                EINK_BARS_BUTTON_HEIGHT_DP +
-                EINK_BARS_BUTTON_GAP_DP,
-            pageBottomReserveDp(eink = true), 0.001f)
-        assertTrue(pageBottomReserveDp(eink = true) >= 72f)
-        // Colour themes keep the small breathing margin.
+    fun einkPageIsFullHeightNoBarsBand() {
+        // Zen 2026-12-23: Bars button wasted 72dp and sat
+        // in the right tap zone. Reserve is 4dp now.
+        assertEquals(4f, pageBottomReserveDp(eink = true), 0.001f)
         assertEquals(8f, pageBottomReserveDp(eink = false), 0.001f)
+    }
+
+    @Test
+    fun einkRightTapTurnsPageEvenAtEdges() {
+        val eink = ReaderSettings(theme = ReaderTheme.EINK).forEink()
+        // Right 45% is next page, centre stays bars.
+        assertEquals(TapAction.FORWARD, tapZone(0.6f, eink).action)
+        assertEquals(TapAction.BACK, tapZone(0.1f, eink).action)
+        assertEquals(TapAction.BARS, tapZone(0.5f, eink).action)
+        // Edge taps never steal a page turn in e-ink.
+        assertFalse(edgeTapTogglesBars(0.02f, eink = true))
+        assertFalse(edgeTapTogglesBars(0.98f, eink = true))
+        assertTrue(edgeTapTogglesBars(0.02f, eink = false))
+        assertFalse(edgeTapTogglesBars(0.5f, eink = false))
+        // Battery in the info row: percent only,
+        // nonsense hidden.
+        assertEquals("31%", batteryLabel(31))
+        assertEquals("", batteryLabel(-1))
+        assertEquals("", batteryLabel(101))
+    }
+
+    @Test
+    fun einkInfoRowShowsClockAndProgress() {
+        // Zen 2026-12-23: one row info. Battery, time,
+        // progress. Clock follows the device choice.
+        assertEquals("03:46", clockLabel(3, 46, true))
+        assertEquals("23:05", clockLabel(23, 5, true))
+        assertEquals("3:46 AM", clockLabel(3, 46, false))
+        assertEquals("12:00 PM", clockLabel(12, 0, false))
+        assertEquals("12:05 AM", clockLabel(0, 5, false))
+        assertEquals("", clockLabel(24, 0, true))
+        assertEquals("", clockLabel(3, 60, true))
+        // Progress is chapter plus percent read, from
+        // the live position. No position, no invention.
+        assertEquals("Ch. 374 · 58% read",
+            readerProgressLabel(373, 0.576))
+        assertEquals("Ch. 1 · Under 1% read",
+            readerProgressLabel(0, 0.0037))
+        assertEquals("", readerProgressLabel(null, null))
+    }
+
+    @Test
+    fun einkFullPageCapsMarginsAndStrip() {
+        val saved = ReaderSettings(
+            theme = ReaderTheme.EINK, pageMargins = 1.0,
+            paragraphSpacing = 0.6, lineHeight = 1.5,
+            keepOneLine = true)
+        val effective = saved.forEink()
+        assertEquals(0.5, effective.pageMargins, 0.001)
+        assertEquals(0.35, effective.paragraphSpacing, 0.001)
+        assertEquals(1.4, effective.lineHeight, 0.001)
+        assertFalse(effective.keepOneLine)
+        // Narrower saved choices stay untouched.
+        val narrow = saved.copy(pageMargins = 0.5, lineHeight = 1.3)
+            .forEink()
+        assertEquals(0.5, narrow.pageMargins, 0.001)
+        assertEquals(1.3, narrow.lineHeight, 0.001)
     }
 
     @Test
@@ -1653,5 +1706,14 @@ class CoreLogicTest {
         val oldSnap = oldJson.decodeFromString<BrowseSnapshot>(
             """{"key":"k","books":[]}""")
         assertNull(oldSnap.proofread)
+    }
+
+    @org.junit.Test fun resumeRefreshThrottle() {
+        org.junit.Assert.assertTrue(shouldRefreshOnResume(0, 1000))
+        org.junit.Assert.assertFalse(shouldRefreshOnResume(1000, 5000))
+        org.junit.Assert.assertTrue(shouldRefreshOnResume(1000, 16000))
+        assertEquals("Reading place synced", syncStatusText(0))
+        assertEquals("1 reading place waiting to sync", syncStatusText(1))
+        assertEquals("3 reading places waiting to sync", syncStatusText(3))
     }
 }

@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.17.0 — 2026-12-23
+
+- E-ink reader fills the page. No Bars button, no
+  notification bar. One slim row shows chapter and
+  percent read, the time, and battery.
+  Right tap turns the page, even at the edges.
+  Double-tap the middle for the bars.
+- Continue sync fix, offline queue flush first,
+  visible sync status, tap zone preview. No ads.
+
+## 1.16.2 — 2026-12-22
+
+- Continue sync fix. Returning to the app refreshes
+  Continue. Opening a book syncs your place first.
+  Phone reading now shows on tablet.
+
 ## 1.16.1 — 2026-12-18
 
 - Proofread badges on Continue cards now show in full.
@@ -825,3 +841,4 @@ Reader display depth, from the Moon+ feature study adopt list.
 - First signed release. Library, browse, search, detail, downloads,
   Readium reader, progress sync, daily digest, GitHub Releases
   updates, e-ink basic mode.
+

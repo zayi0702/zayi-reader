@@ -1072,3 +1072,49 @@ highlight not shipped. E-ink device proof pending.
   Own-server mirror published first, verified live:
   manifest 1.16.0, full download 19,511,380 bytes
   SHA-256 match, Range 206. Device proof pending.
+
+## 1.16.1 — 2026-12-18 (premium UI)
+
+Premium UI pass shipped in the 1.16.0 build above and
+kept in 1.16.1: cover-first shelves with spine edge and
+shadow, house buttons with pressed/hover/focus/disabled/
+loading states, labelled Continue pill, quiet bottom bar,
+copper spine tick on section heads, designed empty/loading
+states, shape scale 6/10/14/16/24 (e-ink square). 1.16.1
+fixes proofread chips ellipsised beside the info button
+(found on Realme proof of 1.16.0).
+
+- Tests 91 pass, lintRelease pass, BUILD SUCCESSFUL on
+  PC. APK 19,511,408 bytes, SHA-256
+  521b67eaeea634b50d67ca059bbb7e7ecc1bb072b709cd3a159fd13117d41c06,
+  apksigner CN=Zayi Reader, versionCode 53. Secret scan
+  clean. Desktop fuill copy made. Mirror published
+  first, verified live 1.16.1 + Range 206. GitHub
+  release v1.16.1 asset digest verified.
+- Device proof: Realme dark Home/Browse/Library viewed
+  (proofs/premium-20261218). Light/sepia/e-ink, 360/390,
+  Detail/Settings/Reader and the 1.16.1 chip fix not
+  device verified: shared-device contention, then ADB
+  refused. Zen verdict final.
+
+## 1.17.0 — 2026-12-23
+
+E-ink full page (no Bars button, one info row chapter/percent/
+clock/battery, edge taps turn page, centre double-tap bars),
+Continue sync fix, offline queue flush before Home read, visible
+sync status, tap-zone preview. No ads.
+
+- Signed on Oracle after encrypted keystore move from PC
+  (Zen approved; PC original kept, ciphertext backup on d330,
+  no plaintext transfer). Cert SHA-256
+  2b162bd06419586fb70dda9bc620ac01cb19624f12533e4dd1d3af1f99b373b7
+  matches live 1.16.1, CN=Zayi Reader.
+- Tests 95 pass, lintRelease pass, BUILD SUCCESSFUL on Oracle.
+  APK 19,511,592 bytes, SHA-256
+  bf5559bac21dfd473b81244ca9ebff15bf6d86e581174af2e01255897443da1a,
+  assets/CHANGELOG.md inside, secret scan clean, versionCode 55.
+- Mirror published first, verified live manifest 1.17.0, full
+  download SHA-256 match, Range 206. Desktop fuill copy made.
+  GitHub release v1.17.0 asset digest verified.
+- Device proof pending: Y700/Bigme B6 update not yet done.
+  Exact locator sync still needs server work.

@@ -237,6 +237,9 @@ interface ProgressDao {
 
     @Query("SELECT COUNT(*) FROM progress_queue")
     fun queueCountFlow(): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM progress_queue")
+    suspend fun queueCount(): Int
 }
 
 @Database(

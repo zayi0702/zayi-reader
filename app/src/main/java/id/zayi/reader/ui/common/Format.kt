@@ -45,6 +45,31 @@ fun formatPercent(percent: Double?): String = when {
     else -> "${kotlin.math.round(percent.coerceIn(0.0, 1.0) * 100).toInt()}% read"
 }
 
+/**
+ * Clock for the e-ink info row. The device 12/24-hour
+ * choice decides the form. Bad values show nothing.
+ */
+fun clockLabel(hour: Int, minute: Int, use24Hour: Boolean): String {
+    if (hour !in 0..23 || minute !in 0..59) return ""
+    if (use24Hour) {
+        return String.format(Locale.US, "%02d:%02d", hour, minute)
+    }
+    val suffix = if (hour < 12) "AM" else "PM"
+    val hour12 = (hour + 11) % 12 + 1
+    return String.format(Locale.US, "%d:%02d %s", hour12, minute, suffix)
+}
+
+/**
+ * Progress for the e-ink info row: chapter and percent
+ * read, from the live reader position. No position yet
+ * shows nothing. It never invents a place.
+ */
+fun readerProgressLabel(chapterIndex: Long?, percent: Double?): String =
+    listOfNotNull(
+        chapterIndex?.let { formatChapterShort(it) },
+        formatPercent(percent).ifEmpty { null },
+    ).joinToString(" · ")
+
 fun statusLabel(status: String): String = when (status.lowercase()) {
     "ongoing" -> "Ongoing"
     "completed", "complete" -> "Completed"
