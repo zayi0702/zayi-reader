@@ -1,3 +1,13 @@
+## 1.17.9 — 2026-12-25
+
+- Previous chapter and Next chapter buttons are
+  deleted. The bottom bar is progress and position
+  only again, with no wasted button row.
+- Right tap at a chapter end still jumps to the
+  next chapter. Left tap at a chapter start still
+  jumps back. Chapter list, tap and swipe stay.
+- Long links still wrap inside the page.
+
 ## 1.17.8 — 2026-12-25
 
 - Right tap at a chapter end no longer sticks. If a

@@ -1267,3 +1267,36 @@ APK 19,528,940 bytes, SHA-256
 741d9b2d7951216e789f5426174c4a0f83a971d9bcaf7377a019240b8edbecbb.
 Mirror live verified. GitHub source 270b6846,
 release v1.17.7 digest match. Device proof owed.
+
+## 1.17.8 — 2026-12-25
+
+Next-chapter tap fix (Zen screenshot: Carefree Path of
+Dreams Chapter 36 end, right tap stuck, chapter list
+jump worked, Patreon URL off right edge). Wrap CSS in
+readable copy (.fixed2), stuck-turn recovery jumps next
+chapter at chapter end or shows Next chapter button,
+Previous/Next chapter buttons in bottom bar, PixelCopy
+tap timeout. See NEXT-CHAPTER-1178-20261225.md.
+Tests 102 pass, lint pass, signed Oracle build, cert
+CN=Zayi Reader SHA-256 2b162bd0…73b7 match, APK
+19,545,480 bytes, SHA-256
+18d77696246b82032ab746a764bf3defdf77756acbeea2a8425975387bdc2d00.
+Mirror live verified manifest/download hash/Range 206.
+Device proof owed: Zen right tap Chapter 36 to 37.
+
+## 1.17.9 — 2026-12-25
+
+Zen order: delete Next chapter button, and Previous
+chapter button. Removed bottom-bar Previous/Next row
+and stuck-turn recovery button bar; bottom band back
+to 44dp (62dp with remaining time), no wasted row.
+Kept 1.17.8 fixes: right tap chapter-end auto jump,
+left tap chapter-start auto jump, long URL wrap,
+PixelCopy timeout. Chapter list/tap/swipe unchanged.
+Tests 102 pass, lint pass, signed Oracle, cert
+CN=Zayi Reader SHA-256 2b162bd0…73b7, APK
+19,545,560 bytes, SHA-256
+bfbcf6b7b5a6a7073ce9b9f6cc87e37390bf0c9306de4d00faba438d5f63a2ff.
+Mirror live verified manifest/download Range 206.
+Geometry proof proofs-1179-no-chapter-buttons.png.
+Device proof owed.

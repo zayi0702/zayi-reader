@@ -1394,6 +1394,18 @@ class CoreLogicTest {
                 }
             }
         }
+        // No chapter button row (Zen, 2026-12-25):
+        // bottom band is progress/position only.
+        assertEquals(44f, readerBands(
+            chrome = true, eink = false,
+            showRemainingTime = false,
+            topSafeDp = 0f, bottomSafeDp = 0f).bottomBand,
+            0.001f)
+        assertEquals(62f, readerBands(
+            chrome = true, eink = false,
+            showRemainingTime = true,
+            topSafeDp = 0f, bottomSafeDp = 0f).bottomBand,
+            0.001f)
         // Edge toggle is centre only: bottom-right turns.
         assertTrue(edgeTapTogglesBars(0.98f, false, 0.5f))
         assertFalse(edgeTapTogglesBars(0.98f, false, 0.9f))

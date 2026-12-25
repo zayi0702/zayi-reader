@@ -380,11 +380,12 @@ internal fun readerBands(
 ): ReaderBands {
     val info = maxOf(24f, topSafeDp)
     val top = info + 49f
-    // +52: visible Previous / Next chapter buttons.
-    // A stuck tap must have a button recovery, not
-    // only the chapter list (Zen, 2026-12-25).
+    // No Previous / Next chapter buttons (Zen,
+    // 2026-12-25: delete both). Tap, swipe and the
+    // chapter list cross chapters. Bottom band is
+    // progress and position only, no wasted row.
     val bottom = (if (showRemainingTime) 62f else 44f) +
-        52f + bottomSafeDp
+        bottomSafeDp
     return if (chrome) ReaderBands(
         topBand = top, bottomBand = bottom,
         pageTopReserve = top, pageBottomReserve = bottom,
@@ -518,7 +519,6 @@ fun ReaderScreen(
     // Ghosting full refresh: null, then black, then white.
     var refreshFlash by remember { mutableStateOf<Color?>(null) }
     var hudText by remember { mutableStateOf<String?>(null) }
-    var stuckTurn by remember { mutableStateOf<Boolean?>(null) }
     var turnToken by remember { mutableIntStateOf(0) }
     // Newer place on another device, found after open.
     // Moon+ prompts; never a silent jump or overwrite.
@@ -673,26 +673,10 @@ fun ReaderScreen(
         }
     }
 
-    fun jumpChapter(delta: Long) {
-        val opened = book ?: return
-        val frag = fragment ?: return
-        val current = position?.chapterIndex ?: return
-        val target = current + delta
-        if (target !in 0 until opened.chapters.size.toLong()) {
-            hudText = if (delta > 0) "End of book" else "Start of book"
-            return
-        }
-        stuckTurn = null
-        contextStrip = null
-        ReadiumGateway.goToChapter(frag, opened, target)
-        hudText = "Chapter ${target + 1}"
-    }
-
     fun turn(forward: Boolean) {
         val frag = fragment ?: return
         val before = position
         val token = ++turnToken
-        stuckTurn = null
         fun doTurn() {
             if (forward) ReadiumGateway.goForward(frag, animated = !eink)
             else ReadiumGateway.goBackward(frag, animated = !eink)
@@ -700,8 +684,8 @@ fun ReaderScreen(
             // Stuck-turn recovery (Zen, 2026-12-25): right
             // tap at the end of Chapter 36 did nothing,
             // chapter list worked. If the locator does not
-            // move, jump the chapter boundary, or show the
-            // visible chapter buttons as recovery.
+            // move at a chapter boundary, jump it.
+            // No chapter buttons (Zen, 2026-12-25).
             val opened = book
             if (before != null && opened != null) {
                 scope.launch {
@@ -720,13 +704,10 @@ fun ReaderScreen(
                         contextStrip = null
                         ReadiumGateway.goToChapter(frag, opened, jump)
                         hudText = "Chapter ${jump + 1}"
-                    } else if (before.chapterIndex ==
-                        after.chapterIndex &&
-                        kotlin.math.abs(before.positionInChapter -
-                            after.positionInChapter) <= 0.0001
-                    ) {
-                        stuckTurn = forward
                     }
+                    // Mid-chapter stuck: no button bar
+                    // (Zen deleted both chapter buttons).
+                    // Never auto-skip unread pages.
                 }
             }
         }
@@ -2184,31 +2165,6 @@ fun ReaderScreen(
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Spacer(Modifier.height(4.dp))
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement =
-                            androidx.compose.foundation.layout
-                                .Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        HouseTextButton(
-                            onClick = { jumpChapter(-1) },
-                            enabled = (position?.chapterIndex ?: 0) > 0,
-                        ) {
-                            Text("‹ Previous chapter",
-                                color = colors.text)
-                        }
-                        HouseTextButton(
-                            onClick = { jumpChapter(1) },
-                            enabled = book != null &&
-                                (position?.chapterIndex ?: 0) + 1 <
-                                (book?.chapters?.size ?: 0),
-                        ) {
-                            Text("Next chapter ›",
-                                color = colors.text)
-                        }
-                    }
                     }
                 }
             }
@@ -2282,46 +2238,6 @@ fun ReaderScreen(
                         colors = colors,
                         eink = eink,
                     )
-                }
-            }
-            // Stuck-turn recovery bar: visible button when
-            // a tap did not move the page (Zen, 2026-12-25).
-            stuckTurn?.let { forward ->
-                Row(
-                    Modifier.align(Alignment.BottomCenter)
-                        .padding(
-                            start = 16.dp, end = 16.dp,
-                            bottom = if (chrome) bottomBand + 8.dp
-                                else bottomInset + 16.dp)
-                        .widthIn(max = 760.dp).fillMaxWidth()
-                        .heightIn(min = 56.dp)
-                        .background(
-                            colors.panel,
-                            RoundedCornerShape(if (eink) 0.dp else 12.dp))
-                        .border(
-                            1.dp, colors.line,
-                            RoundedCornerShape(if (eink) 0.dp else 12.dp))
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        if (forward) "End of this page?"
-                        else "Start of this page?",
-                        color = colors.text,
-                        style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier.weight(1f),
-                    )
-                    HouseTextButton(onClick = {
-                        jumpChapter(if (forward) 1 else -1)
-                    }) {
-                        Text(
-                            if (forward) "Next chapter ›"
-                            else "‹ Previous chapter",
-                            color = colors.accent)
-                    }
-                    HouseTextButton(onClick = { stuckTurn = null }) {
-                        Text("Stay", color = colors.muted)
-                    }
                 }
             }
             // Listen mini bar: while the voice plays or is paused,
