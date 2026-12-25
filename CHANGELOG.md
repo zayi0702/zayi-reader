@@ -1,3 +1,16 @@
+## 1.17.8 — 2026-12-25
+
+- Right tap at a chapter end no longer sticks. If a
+  page turn does not move, the reader jumps to the
+  next chapter, or shows a Next chapter button.
+- Previous chapter and Next chapter buttons now sit
+  in the bottom bar, always visible with the bars.
+- Long links wrap inside the page. A long Patreon
+  address no longer runs off the right edge or
+  widens the page.
+- A page tap can no longer vanish while the
+  keep-one-line strip is captured.
+
 # Changelog
 
 ## 1.17.7 — 2026-12-23

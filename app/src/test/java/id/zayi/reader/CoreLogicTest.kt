@@ -31,6 +31,7 @@ import id.zayi.reader.data.batteryIconText
 import id.zayi.reader.data.batteryLabel
 import id.zayi.reader.data.edgeTapTogglesBars
 import id.zayi.reader.data.tapZone
+import id.zayi.reader.data.stuckTurnChapterJump
 import id.zayi.reader.data.fullRefreshDue
 import id.zayi.reader.data.shouldReapplyReaderPreferences
 import id.zayi.reader.data.readerLayoutKey
@@ -1875,5 +1876,47 @@ class CoreLogicTest {
         assertEquals(false, progressMergeAdopts(100, 1000, 100, 2000, false))
         // One chapter back, newer, non-explicit: adopt.
         assertEquals(true, progressMergeAdopts(100, 1000, 99, 2000, false))
+    }
+
+    @Test
+    fun stuckTapAtChapterEndJumpsNextChapter() {
+        // Zen 2026-12-25: right tap stuck at end of
+        // Chapter 36 (index 35), list jump worked.
+        assertEquals(36L, stuckTurnChapterJump(
+            forward = true, beforeChapter = 35,
+            beforePosition = 0.95, afterChapter = 35,
+            afterPosition = 0.95, chapterCount = 1200))
+        // Normal page turn moved: no jump.
+        assertEquals(null, stuckTurnChapterJump(
+            forward = true, beforeChapter = 35,
+            beforePosition = 0.95, afterChapter = 36,
+            afterPosition = 0.0, chapterCount = 1200))
+        // Stuck mid-chapter: no silent skip.
+        assertEquals(null, stuckTurnChapterJump(
+            forward = true, beforeChapter = 35,
+            beforePosition = 0.40, afterChapter = 35,
+            afterPosition = 0.40, chapterCount = 1200))
+        // Back at chapter start: previous chapter.
+        assertEquals(34L, stuckTurnChapterJump(
+            forward = false, beforeChapter = 35,
+            beforePosition = 0.0, afterChapter = 35,
+            afterPosition = 0.0, chapterCount = 1200))
+        // Last chapter end: nowhere to jump.
+        assertEquals(null, stuckTurnChapterJump(
+            forward = true, beforeChapter = 1199,
+            beforePosition = 0.99, afterChapter = 1199,
+            afterPosition = 0.99, chapterCount = 1200))
+    }
+
+    @Test
+    fun longUrlWrapsInsidePage() {
+        val html = "<html><head><title>x</title></head>" +
+            "<body><p>https://www.patreon.com/carefreepath</p></body></html>"
+        val out = ReadiumGateway.injectReaderCss(html)
+        assertTrue(out.contains("zayi-wrap-css"))
+        assertTrue(out.contains("overflow-wrap:anywhere"))
+        assertTrue(out.contains("word-break:break-all"))
+        // Idempotent: second pass adds nothing.
+        assertEquals(out, ReadiumGateway.injectReaderCss(out))
     }
 }

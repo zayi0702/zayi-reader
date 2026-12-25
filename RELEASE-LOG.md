@@ -1254,3 +1254,16 @@ Mirror live verified (manifest, download hash, Range
 206). GitHub source a54cea2b, release v1.17.6 asset
 digest match. Device proof owed: phone, Y700,
 Tab A11+, Bigme.
+
+## 1.17.7 — 2026-12-23
+
+Tablet audit fixes: resolved reader columns (AUTO
+wide landscape only, never phone/e-ink), keep-one-line
+off in two-page mode, Browse load-more three rows,
+Home arrow one visible page, sharper big covers,
+e-ink dialog cap 560dp, Library three columns wide
+landscape. Tests 100 pass, lint pass, signed Oracle.
+APK 19,528,940 bytes, SHA-256
+741d9b2d7951216e789f5426174c4a0f83a971d9bcaf7377a019240b8edbecbb.
+Mirror live verified. GitHub source 270b6846,
+release v1.17.7 digest match. Device proof owed.

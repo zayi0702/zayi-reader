@@ -97,6 +97,26 @@ object ReadiumGateway {
      * reliable route. The copy name carries the font hash, so a new
      * font makes a new copy and the old one is removed.
      */
+    /**
+     * Wrap CSS for every chapter: long URLs and words
+     * wrap inside the page, media never exceed the page
+     * width. Without it one Patreon URL made the column
+     * wider than the screen (Zen screenshot 2026-12-25).
+     */
+    internal fun injectReaderCss(html: String): String {
+        if (html.contains("zayi-wrap-css")) return html
+        val style = "<style id=\"zayi-wrap-css\">" +
+            "html,body{max-width:100%!important;overflow-x:hidden!important}" +
+            "p,div,span,li,td,th,a{overflow-wrap:anywhere!important;" +
+            "word-break:break-word!important}" +
+            "a{word-break:break-all!important}" +
+            "img,video,table,pre{max-width:100%!important;height:auto!important}" +
+            "pre{white-space:pre-wrap!important}</style>"
+        return if (html.contains("</head>")) {
+            html.replaceFirst("</head>", "$style</head>")
+        } else html
+    }
+
     internal fun ensureReadable(
         file: File, fontFile: File? = null,
         onPreparing: () -> Unit = {},
@@ -114,13 +134,17 @@ object ReadiumGateway {
         } ?: ""
         val patched = File(
             file.parentFile,
-            file.nameWithoutExtension + ".fixed$fontTag.epub",
+            file.nameWithoutExtension + ".fixed2$fontTag.epub",
         )
         if (patched.exists() && patched.length() > 0 &&
             patched.lastModified() >= file.lastModified() &&
             (fontFile == null || patched.lastModified() >= fontFile.lastModified())
         ) return patched
-        val needsPatch = fontFile != null || runCatching {
+        // Always patch: the wrap CSS below must reach
+        // every book. A long unbreakable URL widened the
+        // page column past the screen and the right tap
+        // could not leave the chapter (Zen, 2026-12-25).
+        val needsPatch = true || fontFile != null || runCatching {
             ZipFile(file).use { zip ->
                 zip.entries().asSequence()
                     .filter { it.name.endsWith(".xhtml") || it.name.endsWith(".html") }
@@ -162,6 +186,7 @@ object ReadiumGateway {
                                 "<html xmlns:epub=\"http://www.idpf.org/2007/ops\"",
                             )
                         }
+                        text = injectReaderCss(text)
                         if (fontEntryName != null &&
                             !text.contains(CUSTOM_FONT_FAMILY)) {
                             val depth = entry.name.count { it == '/' }

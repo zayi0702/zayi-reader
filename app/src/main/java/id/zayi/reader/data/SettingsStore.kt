@@ -392,6 +392,38 @@ fun tapZone(xFraction: Float, settings: ReaderSettings): TapZone =
  */
 fun doubleTapWindowMs(eink: Boolean): Long = if (eink) 900L else 400L
 
+/**
+ * Chapter to jump to when a page turn did not move the
+ * locator at all (Zen, 2026-12-25: right tap stuck at
+ * the end of Chapter 36, chapter list worked). Forward
+ * at the chapter end goes to the next chapter; back at
+ * the chapter start goes to the previous chapter. A
+ * stuck turn in mid-chapter returns null: the visible
+ * chapter buttons are the recovery there, never a
+ * silent skip over unread pages.
+ */
+fun stuckTurnChapterJump(
+    forward: Boolean,
+    beforeChapter: Long,
+    beforePosition: Double,
+    afterChapter: Long,
+    afterPosition: Double,
+    chapterCount: Int,
+): Long? {
+    if (beforeChapter != afterChapter ||
+        kotlin.math.abs(beforePosition - afterPosition) > 0.0001
+    ) return null
+    return if (forward) {
+        if (beforePosition >= 0.80 &&
+            beforeChapter + 1 < chapterCount
+        ) beforeChapter + 1 else null
+    } else {
+        if (beforePosition <= 0.05 && beforeChapter > 0) {
+            beforeChapter - 1
+        } else null
+    }
+}
+
 /** True when a centre tap at [nowMs] completes a double tap. */
 fun isDoubleTap(lastTapMs: Long, nowMs: Long, eink: Boolean): Boolean =
     lastTapMs > 0L && nowMs - lastTapMs in 1..doubleTapWindowMs(eink)
